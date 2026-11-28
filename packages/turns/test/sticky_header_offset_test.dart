@@ -60,4 +60,62 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'a sticky header pushed out by the next one keeps moving with the content '
+    'until it has left the view',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = _viewport;
+      addTearDown(tester.view.reset);
+      final controller = TurnScrollController();
+      addTearDown(controller.dispose);
+      const listTop = 100.0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: _viewport),
+            child: Padding(
+              padding: const EdgeInsets.only(top: listTop),
+              child: TurnScrollView<int>.sectioned(
+                controller: controller,
+                itemCount: 100,
+                itemId: (i) => 'm$i',
+                sectionId: (i) => i ~/ 10,
+                // The sticky line sits below the top edge of the list.
+                padding: const EdgeInsets.only(top: 10),
+                autoScrollMotion: const Motion.instant(),
+                sectionHeaderBuilder: (context, section, isSticky) => SizedBox(
+                  key: ValueKey('hdr:$section:${isSticky ? 's' : 'i'}'),
+                  height: 30,
+                ),
+                itemBuilder: (context, i) => const SizedBox(height: 60),
+              ),
+            ),
+          ),
+        ),
+      );
+      unawaited(controller.scrollTo('m45', animate: false));
+      await tester.pumpAndSettle();
+
+      final outgoing = find.byKey(const ValueKey('hdr:4:s'));
+      double? last;
+      // Scroll up 1px at a time until the header of section 4 is gone.
+      while (outgoing.evaluate().isNotEmpty) {
+        final rect = tester.getRect(outgoing);
+        if (last != null) {
+          expect(rect.top, lessThanOrEqualTo(last), reason: 'never jumps back');
+          expect(rect.top, greaterThanOrEqualTo(last - 1.5), reason: 'no jump');
+        }
+        last = rect.top;
+        controller.jumpTo(controller.position.pixels + 1);
+        await tester.pump();
+      }
+      // It only went once nothing of it was left inside the list.
+      expect(last! + 30, lessThanOrEqualTo(listTop + 1.5));
+      expect(find.byKey(const ValueKey('hdr:5:s')), findsOneWidget);
+    },
+  );
 }

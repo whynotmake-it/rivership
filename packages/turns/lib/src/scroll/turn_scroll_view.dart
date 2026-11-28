@@ -325,22 +325,40 @@ class _StickyHeaderState<S extends Object> {
     this.section,
     this.stuckHeaderItemId,
     this.pushOffset = 0,
+    this.outgoingSection,
+    this.outgoingOffset = 0,
   });
 
   final S? section;
   final Object? stuckHeaderItemId;
   final double pushOffset;
 
+  /// The previous section's sticky header, still sliding out above
+  /// [section]'s: once pushed off the sticky line it rides on the content
+  /// until it has left the viewport (only when the overlay sits below the
+  /// viewport's top edge).
+  final S? outgoingSection;
+
+  /// Where [outgoingSection]'s header is, relative to the sticky line.
+  final double outgoingOffset;
+
   @override
   bool operator ==(Object other) =>
       other is _StickyHeaderState<S> &&
       other.section == section &&
       other.stuckHeaderItemId == stuckHeaderItemId &&
-      (other.pushOffset - pushOffset).abs() <= 0.25;
+      (other.pushOffset - pushOffset).abs() <= 0.25 &&
+      other.outgoingSection == outgoingSection &&
+      (other.outgoingOffset - outgoingOffset).abs() <= 0.25;
 
   @override
-  int get hashCode =>
-      Object.hash(section, stuckHeaderItemId, pushOffset.round());
+  int get hashCode => Object.hash(
+    section,
+    stuckHeaderItemId,
+    pushOffset.round(),
+    outgoingSection,
+    outgoingOffset.round(),
+  );
 }
 
 /// State of [TurnScrollView].
@@ -796,11 +814,29 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       fallbackHeight: fallbackHeight,
     );
 
+    // The header that was just pushed off the sticky line keeps riding on top
+    // of the one that pushed it, until it is out of the viewport.
+    S? outgoingSection;
+    var outgoingOffset = 0.0;
+    for (final e in entries) {
+      if (e.id != stuckHeaderItemId) continue;
+      if (e.index > 0 && e.slotTop > 0) {
+        final stickyH = _stickyHeaderHeight > 0
+            ? _stickyHeaderHeight
+            : fallbackHeight;
+        outgoingSection = sectionOf(e.index - 1);
+        outgoingOffset = e.slotTop - (pinY + stickyH);
+      }
+      break;
+    }
+
     _setStickyState(
       _StickyHeaderState<S>(
         section: activeSection,
         stuckHeaderItemId: stuckHeaderItemId,
         pushOffset: pushOffset,
+        outgoingSection: outgoingSection,
+        outgoingOffset: outgoingOffset,
       ),
     );
   }
@@ -1694,22 +1730,42 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                     if (section == null) return const SizedBox.shrink();
                     // Pushed up, the sticky header slides out at the edge of
                     // the viewport like the content does, not at its own top.
+                    final outgoing = sticky.outgoingSection;
                     return ClipRect(
                       clipper: _ViewportClipper(
                         left: effectiveLeft,
                         top: _stickyTop,
                         right: effectiveRight,
                       ),
-                      child: Transform.translate(
-                        offset: Offset(0, sticky.pushOffset),
-                        child: _StickyHeightObserver(
-                          onHeight: _onStickyHeaderHeight,
-                          child: widget.sectionHeaderBuilder!(
-                            context,
-                            section,
-                            true,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Transform.translate(
+                            offset: Offset(0, sticky.pushOffset),
+                            child: _StickyHeightObserver(
+                              onHeight: _onStickyHeaderHeight,
+                              child: widget.sectionHeaderBuilder!(
+                                context,
+                                section,
+                                true,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (outgoing != null)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: Transform.translate(
+                                offset: Offset(0, sticky.outgoingOffset),
+                                child: widget.sectionHeaderBuilder!(
+                                  context,
+                                  outgoing,
+                                  true,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     );
                   },
