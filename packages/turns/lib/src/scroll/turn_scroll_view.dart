@@ -155,10 +155,8 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Builds the inline (`isSticky: false`) and the sticky (`isSticky: true`)
   /// header widget for a section (set by [TurnScrollView.sectioned]).
   ///
-  /// When [stickySectionHeaders] is `true`, the sticky overlay is clipped with
-  /// [ClipRect] during push-up transitions; floating pills with drop shadows
-  /// should include small vertical padding inside the header widget so shadows
-  /// are not clipped.
+  /// When [stickySectionHeaders] is `true`, the sticky overlay is clipped to
+  /// the viewport while the next header pushes it out, like the content.
   final TurnSectionHeaderBuilder<S>? sectionHeaderBuilder;
 
   /// Builds what an inline section header shows while it is stuck: while the
@@ -1664,7 +1662,14 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                   builder: (context, sticky, _) {
                     final section = sticky.section;
                     if (section == null) return const SizedBox.shrink();
+                    // Pushed up, the sticky header slides out at the edge of
+                    // the viewport like the content does, not at its own top.
                     return ClipRect(
+                      clipper: _ViewportClipper(
+                        left: effectiveLeft,
+                        top: _stickyTop,
+                        right: effectiveRight,
+                      ),
                       child: Transform.translate(
                         offset: Offset(0, sticky.pushOffset),
                         child: _StickyHeightObserver(
@@ -1785,4 +1790,33 @@ class _RenderStickyHeightObserver extends RenderProxyBox {
     super.performLayout();
     onHeight(size.height);
   }
+}
+
+/// Clips the sticky overlay to the viewport around it: the overlay sits
+/// [left], [top] and [right] in from the viewport's edges.
+class _ViewportClipper extends CustomClipper<Rect> {
+  const _ViewportClipper({
+    required this.left,
+    required this.top,
+    required this.right,
+  });
+
+  final double left;
+  final double top;
+  final double right;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+    -left,
+    -top,
+    size.width + right,
+    // Nothing pushes the overlay down: leave room below it for a shadow.
+    size.height * 2,
+  );
+
+  @override
+  bool shouldReclip(_ViewportClipper oldClipper) =>
+      oldClipper.left != left ||
+      oldClipper.top != top ||
+      oldClipper.right != right;
 }
