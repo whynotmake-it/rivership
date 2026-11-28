@@ -62,7 +62,7 @@ void main() {
       expect(distance(), closeTo(0, 1));
 
       count.value = 31;
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(distance(), closeTo(0, 1));
     },
   );

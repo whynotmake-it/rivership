@@ -107,8 +107,15 @@ class CustomTurnScrollView extends StatefulWidget {
   /// Whether the view stays at the bottom when the user is at the bottom and
   /// the content grows or shrinks.
   ///
-  /// Any scroll by the user releases it; coming to rest at the bottom again
-  /// re-arms it. Defaults to `false`.
+  /// The view flies after the bottom with [autoScrollMotion], redirecting as
+  /// the content keeps growing; with [Motion.instant] or reduced motion it
+  /// stays exactly at the bottom on every frame instead. With a [pinnedId],
+  /// the pinned turn holds its place while it fits, and the view follows the
+  /// bottom once it outgrows the screen.
+  ///
+  /// Any scroll by the user releases it; coming to rest at the bottom again,
+  /// or [TurnScrollController.scrollToBottom], re-arms it. Defaults to
+  /// `false`.
   final bool followBottom;
 
   /// How the scroll view clips its content (see
@@ -352,6 +359,17 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
           }
         }
         return mounted && epoch == navEpoch;
+      }
+
+      // A view that follows the bottom flies after it: the bottom it lands on
+      // is wherever the content has grown to by then.
+      if (widget.followBottom) {
+        final bottom = BottomAnchor(settling: false);
+        setAnchor(bottom);
+        final future = followBottomFlight(pos, bottom, motion: flightMotion);
+        endNavigation(epoch);
+        final arrived = await future;
+        return arrived && mounted && identical(anchor, bottom);
       }
 
       // Freeze where the content ends, not the offset, so a bottom inset that

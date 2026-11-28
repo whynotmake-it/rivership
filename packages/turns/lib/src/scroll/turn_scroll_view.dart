@@ -280,11 +280,24 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   final ScrollCacheExtent? scrollCacheExtent;
 
   /// Whether the view stays at the bottom when the user is at the bottom and
-  /// the content grows (a new item, an embed finishing loading) or shrinks.
+  /// the content grows (a new item, a streaming reply, an embed finishing
+  /// loading) or shrinks.
   ///
-  /// Any scroll by the user releases it; coming to rest at the bottom again
-  /// re-arms it. Defaults to `false`: content that grows at the bottom then
-  /// leaves the offset alone, which is what [pinnedId] relies on.
+  /// The view flies after the bottom with [autoScrollMotion], redirecting as
+  /// the content keeps growing, so a streaming reply is followed smoothly
+  /// rather than line by line. With [Motion.instant] or reduced motion it
+  /// stays exactly at the bottom on every frame instead.
+  ///
+  /// With a [pinnedId], the pinned turn comes first: its prompt flies to the
+  /// top and holds there while the reply fits below it. Once the reply
+  /// outgrows the screen, the view follows the bottom from there. Leave this
+  /// `false` to keep the prompt in place and let a long reply run off the
+  /// bottom.
+  ///
+  /// Any scroll by the user releases it, and so does an app's `jumpTo`;
+  /// coming to rest at the bottom again, or
+  /// [TurnScrollController.scrollToBottom], re-arms it. Defaults to `false`:
+  /// content that grows at the bottom leaves the offset alone.
   final bool followBottom;
 
   /// How the scroll view clips its content (see
@@ -1308,6 +1321,23 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       _backOffForGlide(pos, travel);
     }
 
+    // A view that follows the bottom flies after it: the bottom it lands on is
+    // wherever the content has grown to by then.
+    if (widget.followBottom) {
+      final bottom = BottomAnchor(settling: false);
+      setAnchor(bottom);
+      final future = followBottomFlight(
+        pos,
+        bottom,
+        motion: flightMotion,
+        estimate: () => _estimatedBottomOffset(pos),
+      );
+      endNavigation(epoch);
+      syncAutoScrolling();
+      final arrived = await future;
+      return arrived && mounted && identical(anchor, bottom);
+    }
+
     // Freeze where the content ends, not the offset: the bottom inset may
     // still be growing (a keyboard opening) and must count when it lands. A
     // frozen end also keeps a streaming reply from being chased.
@@ -1693,7 +1723,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     }
 
     return TurnScrollScope(
-      topClearance: effectiveTop,
+      // The space reserved below a pinned turn counts the sticky overlay
+      // above it, like the pin's resting place does.
+      topClearance: effectiveTop + extraTopObstruction,
       bottomClearance: effectiveBottom,
       onItemLayout: onItemLayout,
       onItemDetach: onItemDetach,

@@ -270,6 +270,10 @@ class TurnScrollController extends ScrollController {
   /// unmeasured items as they lay out and freezes as soon as the last item
   /// lays out, so newly streaming tokens never cause jittery chasing.
   ///
+  /// In a view that follows the bottom (`followBottom`), the flight follows it
+  /// instead: it lands wherever the content has grown to by then, and the
+  /// view keeps following from there.
+  ///
   /// Pass [motion] to override the scroll view's `autoScrollMotion` for this
   /// flight. Under `MediaQuery.disableAnimationsOf(context)`, the transition
   /// always jumps instantaneously.

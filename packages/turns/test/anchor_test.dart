@@ -295,4 +295,89 @@ void main() {
       expect(h.distanceFromBottom, closeTo(0, 1));
     },
   );
+
+  testWidgets(
+    'with followBottom, a pinned prompt holds its place while the reply fits, '
+    'then the view springs after the reply once it outgrows the screen, and '
+    'lets go when the user scrolls',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _Scene(heights: List.filled(20, 80), followBottom: true),
+        motion: const CupertinoMotion.smooth(),
+      );
+
+      // Send: a prompt and an empty reply, the prompt pinned.
+      h.update(
+        (s) => s
+          ..heights.addAll([44, 20])
+          ..pinnedId = 'm20',
+      );
+      await tester.pumpAndSettle();
+      final pinned = h.top('m20');
+      expect(h.controller.isPinActive.value, isTrue);
+
+      // The reply streams in. While it fits, the prompt stays put.
+      Future<void> stream(double to) async {
+        while (h.scene.heights[21] < to) {
+          h.update((s) => s.heights[21] += 12);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      await stream(300);
+      await tester.pumpAndSettle();
+      expect(h.top('m20'), closeTo(pinned, 1));
+
+      // It outgrows the screen: the view follows it, without a jump on any
+      // frame bigger than the growth itself.
+      var lastPixels = h.controller.position.pixels;
+      while (h.scene.heights[21] < 1400) {
+        h.update((s) => s.heights[21] += 12);
+        await tester.pump(const Duration(milliseconds: 16));
+        final pixels = h.controller.position.pixels;
+        expect(pixels, greaterThanOrEqualTo(lastPixels - 0.5));
+        lastPixels = pixels;
+      }
+      await tester.pumpAndSettle();
+      expect(h.distanceFromBottom, closeTo(0, 1));
+      final prompt = find.byKey(const ValueKey('box:m20'));
+      expect(
+        prompt.evaluate().isEmpty || h.top('m20') < 0,
+        isTrue,
+        reason: 'the prompt scrolled off the top',
+      );
+
+      // The user scrolls up to read: the reply no longer pulls them down.
+      await _userDrag(tester, 300);
+      final reading = h.controller.position.pixels;
+      await stream(1600);
+      await tester.pumpAndSettle();
+      expect(h.controller.position.pixels, closeTo(reading, 1));
+    },
+  );
+
+  testWidgets(
+    'with followBottom, a reply that outgrows the screen while the pin is '
+    'still flying lands at the bottom',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _Scene(heights: List.filled(20, 80), followBottom: true),
+        motion: const CupertinoMotion.smooth(),
+      );
+      h.update(
+        (s) => s
+          ..heights.addAll([44, 20])
+          ..pinnedId = 'm20',
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(h.controller.isAutoScrolling.value, isTrue);
+      // A long answer arrives in one go, mid-flight.
+      h.update((s) => s.heights[21] = 2000);
+      await tester.pumpAndSettle();
+      expect(h.distanceFromBottom, closeTo(0, 1));
+    },
+  );
 }
