@@ -38,7 +38,12 @@ final class FreeAnchor extends TurnViewAnchor {
 @internal
 final class BottomAnchor extends TurnViewAnchor {
   /// Creates a bottom anchor.
-  BottomAnchor({required this.settling});
+  BottomAnchor({required this.settling, this.lead = 0});
+
+  /// How far short of the bottom to settle: where a long flight's glide
+  /// starts, so the frame after a teleport already shows that place and never
+  /// the bottom itself.
+  final double lead;
 
   /// Whether the bottom extent is still being measured.
   bool settling;
@@ -81,13 +86,17 @@ final class PinAnchor extends TurnViewAnchor {
 @internal
 final class ItemAnchor extends TurnViewAnchor {
   /// Creates an item anchor.
-  const ItemAnchor(this.id, this.alignment);
+  const ItemAnchor(this.id, this.alignment, {this.lead = 0});
 
   /// Identity of the item.
   final Object id;
 
   /// Usable-viewport alignment, `0.0` top to `1.0` bottom.
   final double alignment;
+
+  /// How far short of the item to settle, in scroll offset (signed: the
+  /// direction the flight comes from): where a long flight's glide starts.
+  final double lead;
 }
 
 /// Shared scroll engine mixin backing `TurnScrollView` and
@@ -786,11 +795,12 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
               maxScrollExtent <= minScrollExtent ||
               bottom.passes >= maxBottomSettlePasses) {
             bottom.settling = false;
-            if (!widgetFollowBottom) {
+            // Settled short of the bottom, a flight takes it from here.
+            if (!widgetFollowBottom || bottom.lead != 0) {
               setAnchor(const FreeAnchor(), sync: false);
             }
           }
-          return maxScrollExtent;
+          return maxScrollExtent - bottom.lead;
         }
         // Following without a flight: the bottom, at once.
         if (followsInstantly) return maxScrollExtent;
@@ -948,9 +958,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         maxScrollExtent > minScrollExtent;
     final current = _anchor;
     // A flight to an item or a pin aims at a place measured from the top, so
-    // the inset leaves it alone. A flight to the bottom moves with the inset:
-    // its target does, and what is on screen should not come apart from the
-    // composer while the keyboard moves under it.
+    // the inset leaves it alone. A flight to the bottom moves with the inset
+    // where that carries the content the way the flight goes: see below.
     final flyingToBottom =
         bottomFlightEpoch == navEpoch || current is BottomAnchor;
     if (atTop ||
@@ -965,6 +974,21 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     // for a pinned turn the maximum does not move by the inset, so shifting by
     // the inset would carry the reader away from the bottom.
     if (wasAtMax) return maxScrollExtent;
+
+    // On its way to the bottom, the content only ever moves up. A bottom edge
+    // coming up (a keyboard opening) carries it up with the edge, so nothing
+    // above the composer is covered. A bottom edge going down (a keyboard
+    // closing) would carry it down, against the flight: the content stays
+    // where it is instead, the space below fills with what comes next, and
+    // the flight carries on. It never rests past the bottom.
+    final inFlight =
+        (pos != null && pos.isTrackingTarget) ||
+        (current is BottomAnchor && current.flightPending);
+    if (flyingToBottom && inFlight && bottomEdgeDelta < 0) {
+      return shifted || nextPixels > maxScrollExtent
+          ? nextPixels.clamp(minScrollExtent, maxScrollExtent)
+          : null;
+    }
 
     return (nextPixels + bottomEdgeDelta).clamp(
       minScrollExtent,

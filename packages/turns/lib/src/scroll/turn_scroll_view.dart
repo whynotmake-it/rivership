@@ -1170,13 +1170,15 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   }) {
     final idx = _indexOfId(anchor.id, hint: _indexHints[anchor.id]);
     if (idx < 0) return null;
-    final target = _estimatedOffsetFor(
-      idx,
-      alignment: anchor.alignment,
-      minScrollExtent: minScrollExtent,
-      maxScrollExtent: maxScrollExtent,
-      viewportDimension: viewportDimension,
-    );
+    final target =
+        _estimatedOffsetFor(
+          idx,
+          alignment: anchor.alignment,
+          minScrollExtent: minScrollExtent,
+          maxScrollExtent: maxScrollExtent,
+          viewportDimension: viewportDimension,
+        ) -
+        anchor.lead;
     // An item at the top that has no header above it is placed exactly by the
     // first estimate: nothing left to measure.
     if (anchor.alignment == 0 && !_isSectionStart(idx) && !_hasStickyHeaders) {
@@ -1278,9 +1280,19 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// Jumps to the bottom, teleporting when the last item isn't laid out.
   ///
   /// Cost is O(viewport) layout however far away the bottom is.
-  Future<bool> _jumpToBottom(TurnScrollPosition pos, int epoch) async {
+  /// Jumps to the bottom, or [lead] short of it: where a long flight's glide
+  /// starts. The first frame shows that place, never the bottom.
+  Future<bool> _jumpToBottom(
+    TurnScrollPosition pos,
+    int epoch, {
+    double lead = 0,
+  }) async {
+    double landing() => (pos.maxScrollExtent - lead).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
     if (hasExactBottomExtent()) {
-      programmaticJumpTo(pos, pos.maxScrollExtent);
+      programmaticJumpTo(pos, landing());
       return true;
     }
     final nextCenter = _tailCenterIndex();
@@ -1293,18 +1305,28 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       _centerItemId = widget.itemId(nextCenter);
       _builtWithAbove = nextCenter > 0;
       _pendingCenterShift = 0;
-      setAnchor(BottomAnchor(settling: true), sync: false);
+      setAnchor(BottomAnchor(settling: true, lead: lead), sync: false);
     });
     syncAutoScrolling();
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
     }
-    programmaticJumpTo(pos, pos.maxScrollExtent);
+    if (lead != 0) {
+      // Where the glide starts was shown; the flight takes it from there,
+      // aiming at the bottom as it is by then.
+      if (anchor case BottomAnchor(settling: true)) {
+        setAnchor(const FreeAnchor());
+      }
+      return true;
+    }
+    programmaticJumpTo(pos, landing());
     return mounted && epoch == navEpoch;
   }
 
-  /// Jumps to [itemId] at [alignment], teleporting when it isn't laid out.
+  /// Jumps to [itemId] at [alignment], teleporting when it isn't laid out,
+  /// or [lead] short of it (in scroll offset): where a long flight's glide
+  /// starts. The first frame shows that place, never the item itself.
   ///
   /// Cost is O(viewport) layout plus an O(distance) arithmetic estimate over
   /// cached extents, however far away the item is.
@@ -1313,8 +1335,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     int epoch,
     Object itemId,
     int targetIndex,
-    double alignment,
-  ) async {
+    double alignment, {
+    double lead = 0,
+  }) async {
+    double clamped(double offset) =>
+        offset.clamp(pos.minScrollExtent, pos.maxScrollExtent);
     final exact = exactOffsetFor(
       itemId,
       alignment: alignment,
@@ -1323,7 +1348,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       viewportDimension: pos.viewportDimension,
     );
     if (exact != null) {
-      programmaticJumpTo(pos, exact);
+      programmaticJumpTo(pos, clamped(exact - lead));
       return true;
     }
 
@@ -1341,8 +1366,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       clamp: false,
     );
 
-    final target = ItemAnchor(itemId, alignment);
-    pos.correctPixels(initialOffset);
+    final target = ItemAnchor(itemId, alignment, lead: lead);
+    pos.correctPixels(initialOffset - lead);
     setState(() {
       _resetItemLists();
       _centerIndex = nextCenter;
@@ -1354,6 +1379,12 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
+    }
+    if (lead != 0) {
+      // Where the glide starts was shown; the flight takes it from there,
+      // aiming at the item as it is measured by then.
+      if (identical(anchor, target)) setAnchor(const FreeAnchor());
+      return true;
     }
     final refined =
         exactOffsetFor(
@@ -1370,8 +1401,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
           maxScrollExtent: pos.maxScrollExtent,
           viewportDimension: pos.viewportDimension,
         );
-    if ((refined - pos.pixels).abs() > 0.5) {
-      programmaticJumpTo(pos, refined);
+    final landing = clamped(refined - lead);
+    if ((landing - pos.pixels).abs() > 0.5) {
+      programmaticJumpTo(pos, landing);
     } else {
       syncAutoScrolling();
     }
@@ -1379,16 +1411,10 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return mounted && epoch == navEpoch;
   }
 
-  /// After a long-flight teleport, steps back [_glideViewports] against
-  /// [travel] so the remaining flight still reads as motion.
-  void _backOffForGlide(TurnScrollPosition pos, double travel) {
-    final back =
-        pos.pixels - travel.sign * pos.viewportDimension * _glideViewports;
-    programmaticJumpTo(
-      pos,
-      back.clamp(pos.minScrollExtent, pos.maxScrollExtent),
-    );
-  }
+  /// Where a long flight of [travel] lands its teleport: [_glideViewports]
+  /// short of the target, so the rest still reads as motion.
+  double _glideLead(TurnScrollPosition pos, double travel) =>
+      travel.sign * pos.viewportDimension * _glideViewports;
 
   bool _isLongFlight(TurnScrollPosition pos, double travel) =>
       travel.abs() > pos.viewportDimension * _maxFlightViewports;
@@ -1410,12 +1436,15 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final travel = pos.maxScrollExtent - pos.pixels;
     if (!hasExactBottomExtent() && _isLongFlight(pos, travel)) {
       beginNavigation(epoch);
-      final landed = await _jumpToBottom(pos, epoch);
+      final landed = await _jumpToBottom(
+        pos,
+        epoch,
+        lead: _glideLead(pos, travel),
+      );
       if (!landed) {
         endNavigation(epoch);
         return false;
       }
-      _backOffForGlide(pos, travel);
     }
 
     // A view that follows the bottom flies after it: the bottom it lands on is
@@ -1530,12 +1559,12 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
           itemId,
           targetIndex,
           clampedAlignment,
+          lead: _glideLead(pos, travel),
         );
         if (!landed) {
           endNavigation(epoch);
           return false;
         }
-        _backOffForGlide(pos, travel);
       }
     }
 
