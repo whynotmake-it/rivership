@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coil/coil.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -33,6 +35,63 @@ const _messages = [
 
 class _KeyboardConceptState extends State<KeyboardConcept> {
   var _open = false;
+  final _keeps = TurnScrollController();
+  final _shifts = TurnScrollController();
+  final _code = ValueNotifier(_codeFor(goToLatest: false));
+
+  List<TurnScrollController> get _both => [_keeps, _shifts];
+
+  static String _codeFor({required bool goToLatest}) => goToLatest
+      ? '// The composer gains focus: go to the latest message while the\n'
+            '// keyboard opens. It lands above the keyboard either way.\n'
+            'focusNode.addListener(() {\n'
+            '  if (focusNode.hasFocus) controller.scrollToBottom();\n'
+            '});'
+      : 'TurnScrollView(\n'
+            '  // Off by default: the content keeps its offset.\n'
+            '  shiftWithBottomEdge: true,\n'
+            '  ...\n'
+            ')';
+
+  @override
+  void dispose() {
+    _keeps.dispose();
+    _shifts.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _toggle() => setState(() {
+    _open = !_open;
+    _code.value = _codeFor(goToLatest: false);
+  });
+
+  /// Moves both chats away from the latest message, as if reading.
+  void _scrollUp() {
+    for (final c in _both) {
+      if (!c.hasClients) continue;
+      final p = c.position;
+      unawaited(
+        c.animateTo(
+          (p.pixels - 260).clamp(p.minScrollExtent, p.maxScrollExtent),
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  /// Opens the keyboard and, at the same time, flies to the latest message:
+  /// what an app does when its composer gains focus.
+  void _focusAndGoToLatest() {
+    setState(() {
+      _open = true;
+      _code.value = _codeFor(goToLatest: true);
+    });
+    for (final c in _both) {
+      unawaited(c.scrollToBottom());
+    }
+  }
 
   @override
   Widget build(BuildContext context) => ConceptPage(
@@ -45,8 +104,24 @@ class _KeyboardConceptState extends State<KeyboardConcept> {
           _open ? LucideIcons.keyboardOff : LucideIcons.keyboard,
           size: 14,
         ),
-        onPressed: () => setState(() => _open = !_open),
+        onPressed: _toggle,
         child: Text(_open ? 'Close the keyboard' : 'Open the keyboard'),
+      ),
+      CoilButton(
+        key: const Key('concept.keyboard.focus'),
+        variant: CoilButtonVariant.secondary,
+        size: CoilSize.compact,
+        leading: const Icon(LucideIcons.textCursorInput, size: 14),
+        onPressed: _open ? null : _focusAndGoToLatest,
+        child: const Text('Focus, go to latest'),
+      ),
+      CoilButton(
+        key: const Key('concept.keyboard.up'),
+        variant: CoilButtonVariant.ghost,
+        size: CoilSize.compact,
+        leading: const Icon(LucideIcons.arrowUp, size: 14),
+        onPressed: _scrollUp,
+        child: const Text('Scroll up'),
       ),
     ],
     stage: SingleMotionBuilder(
@@ -57,6 +132,7 @@ class _KeyboardConceptState extends State<KeyboardConcept> {
         children: [
           Expanded(
             child: _Phone(
+              controller: _keeps,
               shift: false,
               keyboard: progress.clamp(0, 1),
             ),
@@ -67,6 +143,7 @@ class _KeyboardConceptState extends State<KeyboardConcept> {
           ),
           Expanded(
             child: _Phone(
+              controller: _shifts,
               shift: true,
               keyboard: progress.clamp(0, 1),
             ),
@@ -75,20 +152,20 @@ class _KeyboardConceptState extends State<KeyboardConcept> {
       ),
     ),
     stageHeight: 500,
-    code: ValueNotifier(
-      'TurnScrollView(\n'
-      '  // Off by default: the content keeps its offset.\n'
-      '  shiftWithBottomEdge: true,\n'
-      '  ...\n'
-      ')',
-    ),
+    code: _code,
   );
 }
 
 /// One chat with a composer and a keyboard that slides up by [keyboard]
 /// (0 closed, 1 open).
 class _Phone extends StatefulWidget {
-  const _Phone({required this.shift, required this.keyboard});
+  const _Phone({
+    required this.controller,
+    required this.shift,
+    required this.keyboard,
+  });
+
+  final TurnScrollController controller;
 
   final bool shift;
   final double keyboard;
@@ -98,15 +175,9 @@ class _Phone extends StatefulWidget {
 }
 
 class _PhoneState extends State<_Phone> {
-  final _controller = TurnScrollController();
+  TurnScrollController get _controller => widget.controller;
 
   static const _composerHeight = 52.0;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {

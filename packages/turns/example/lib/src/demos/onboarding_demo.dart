@@ -264,7 +264,10 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
       required int index,
       required String title,
       required List<Widget> slivers,
-    }) => SliverMainAxisGroup(
+    }) => _StepGroup(
+      // Each step takes at least a screen under the collapsed hero, so the
+      // steps are scrolled through, whatever the window's height.
+      minExtentBelow: _heroMin,
       slivers: [
         SliverToBoxAdapter(
           child: SizedBox(key: _sectionKeys[index], height: 12),
@@ -1086,4 +1089,46 @@ class _RenderMeasureHeight extends RenderProxyBox {
       WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
     }
   }
+}
+
+/// A step: its slivers in a [SliverMainAxisGroup], followed by enough empty
+/// space that the step is at least as tall as the viewport less
+/// [minExtentBelow] (what stays pinned above it).
+///
+/// The space is worked out during layout: a marker at the start of the
+/// group notes where it begins, and the space at its end measures how far
+/// the content has come since.
+class _StepGroup extends StatelessWidget {
+  _StepGroup({required this.slivers, required this.minExtentBelow});
+
+  final List<Widget> slivers;
+  final double minExtentBelow;
+  final _start = _StepStart();
+
+  @override
+  Widget build(BuildContext context) => SliverMainAxisGroup(
+    slivers: [
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          _start.offset = constraints.precedingScrollExtent;
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        },
+      ),
+      ...slivers,
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final used = constraints.precedingScrollExtent - _start.offset;
+          final target = constraints.viewportMainAxisExtent - minExtentBelow;
+          return SliverToBoxAdapter(
+            child: SizedBox(height: math.max(0, target - used)),
+          );
+        },
+      ),
+    ],
+  );
+}
+
+/// Where a [_StepGroup] starts, noted during layout.
+class _StepStart {
+  double offset = 0;
 }

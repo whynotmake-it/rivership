@@ -38,6 +38,7 @@ const _history = [
 
 const _prompt = 'Walk me through what to watch after a release.';
 
+/// Long enough to outgrow the stage on any screen, so following kicks in.
 const _reply =
     'Start with the error rate. Compare it with the same hour last week '
     'rather than the last hour, because traffic shapes differ by day.\n\n'
@@ -49,6 +50,15 @@ const _reply =
     'Fourth, the business numbers: sign-ups, checkouts, messages sent. They '
     'catch what the technical ones miss, like a button that renders but '
     'does nothing.\n\n'
+    'Fifth, the logs. Search for new error messages rather than counting '
+    'old ones: a release introduces failures that have never been seen, '
+    'and they hide in the noise of the familiar ones.\n\n'
+    'Sixth, the clients. Mobile apps cache aggressively, so a breaking API '
+    'change can look fine for an hour and then fail as caches expire. '
+    'Watch the error rate per app version, not only the total.\n\n'
+    'Seventh, the people. Tell support what changed and what it might '
+    'break, so the first confused customer is recognized as a signal '
+    'rather than as noise.\n\n'
     'Finally, keep the rollback one command away for the first day, and '
     'write down who decides to use it.';
 
@@ -110,7 +120,7 @@ class _FollowingConceptState extends State<FollowingConcept> {
     }
     _stream = Timer.periodic(const Duration(milliseconds: 40), (timer) {
       if (!mounted) return;
-      setState(() => _written = math.min(_reply.length, _written + 9));
+      setState(() => _written = math.min(_reply.length, _written + 14));
       if (_written >= _reply.length) timer.cancel();
     });
     _startSampling();
@@ -195,6 +205,7 @@ class _FollowingConceptState extends State<FollowingConcept> {
         itemBuilder: (context, i) {
           final item = items[i];
           return CoilChatMessage(
+            entrance: CoilChatMessageEntrance.none,
             sender: item.mine ? CoilChatSender.user : CoilChatSender.assistant,
             child: Text(item.text.isEmpty ? '…' : item.text),
           );

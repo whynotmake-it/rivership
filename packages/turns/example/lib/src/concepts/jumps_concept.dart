@@ -87,6 +87,13 @@ class _JumpsConceptState extends State<JumpsConcept> {
     setState(() => jump.trail.add(range));
   }
 
+  /// The row [delta] rows from the one at the top of the screen.
+  int _nearby(int delta) {
+    final visible = _visible.value;
+    final from = visible == null ? _count - 1 : (visible.$1 + visible.$2) ~/ 2;
+    return (from + delta).clamp(0, _count - 1);
+  }
+
   Future<void> _go(int? index) async {
     final from = _visible.value ?? (_count - 1, _count - 1);
     final target = index ?? _count - 1;
@@ -98,10 +105,11 @@ class _JumpsConceptState extends State<JumpsConcept> {
         'await flight.ended; // looks done: highlight, focus, follow up\n'
         'await flight;       // the spring has come to rest';
     final built = <int>{};
+    final jump = _Jump(from: from, to: target, built: built, trail: [from]);
     setState(() {
       _building = built;
       _target = target;
-      _jump = _Jump(from: from, to: target, built: built, trail: [from]);
+      _jump = jump;
     });
     final clock = Stopwatch()..start();
     setState(() => _timing = null);
@@ -111,9 +119,11 @@ class _JumpsConceptState extends State<JumpsConcept> {
     final ended = flight.ended.then((_) => clock.elapsedMilliseconds);
     await flight;
     final settled = clock.elapsedMilliseconds;
+    // A later jump took over: what is on screen is its, not ours.
+    if (!identical(_jump, jump)) return;
     _timing = (ended: await ended, settled: settled);
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (!mounted || !identical(_jump, jump)) return;
     setState(() => _building = null);
   }
 
@@ -127,11 +137,21 @@ class _JumpsConceptState extends State<JumpsConcept> {
     return ConceptPage(
       routeName: turnsJumpsRouteName,
       actions: [
-        for (final (index, label) in const [
-          (0, '#0'),
-          (5000, '#5,000'),
-          (9000, '#9,000'),
+        // Short jumps fly the whole way: cheap, there is little in between.
+        for (final (delta, label, icon) in const [
+          (-20, 'Up 20', LucideIcons.arrowUp),
+          (20, 'Down 20', LucideIcons.arrowDown),
         ])
+          CoilButton(
+            key: Key('concept.jumps.by$delta'),
+            variant: CoilButtonVariant.secondary,
+            size: CoilSize.compact,
+            leading: Icon(icon, size: 14),
+            onPressed: () => unawaited(_go(_nearby(delta))),
+            child: Text(label),
+          ),
+        // Far jumps teleport next to the target, then glide in.
+        for (final (index, label) in const [(5000, '#5,000'), (0, '#0')])
           CoilButton(
             key: Key('concept.jumps.$index'),
             variant: CoilButtonVariant.secondary,

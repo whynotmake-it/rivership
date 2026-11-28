@@ -281,6 +281,7 @@ class _PinningConceptState extends State<PinningConcept> {
             return KeyedSubtree(
               key: item.key,
               child: CoilChatMessage(
+                entrance: CoilChatMessageEntrance.none,
                 sender: item.mine
                     ? CoilChatSender.user
                     : CoilChatSender.assistant,

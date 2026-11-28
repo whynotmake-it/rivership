@@ -28,50 +28,67 @@ const _lines = [
   'Calling it a day.',
 ];
 
-enum _WhileStuck {
-  hide('Hide it'),
-  rule('Keep the rule');
+/// Three common kinds of date header.
+enum _Style {
+  /// A centered pill (WhatsApp): the stuck one simply hides.
+  pill('Pill'),
 
-  const _WhileStuck(this.label);
+  /// A line with a pill in a gap (Slack): the stuck one keeps its line.
+  line('Line + pill'),
+
+  /// A full-width bar (iOS lists): the stuck one hides.
+  bar('Bar');
+
+  const _Style(this.label);
 
   final String label;
 }
 
 class _SectionsConceptState extends State<SectionsConcept> {
-  var _whileStuck = _WhileStuck.rule;
+  var _style = _Style.line;
   var _showValues = true;
 
   static const _perDay = 8;
 
-  static const _stuckLine =
-      '  stuckSectionHeaderBuilder: (context, day) => DayHeader(day),\n';
-
-  String get _code =>
+  String get _code => switch (_style) {
+    _Style.pill =>
       'TurnScrollView.sectioned(\n'
-      '  sectionHeaderBuilder: (context, day) => DayHeader(day),\n'
-      '${_whileStuck == _WhileStuck.rule ? _stuckLine : ''}'
-      '  ...\n'
-      ')\n'
-      '\n'
-      '// In DayHeader:\n'
-      'final sticky = TurnSectionHeader.isStickyOf(context);\n'
-      'final stuck = TurnSectionHeader.isStuckOf(context);\n'
-      'final slot = TurnSectionHeader.slotOffsetOf(context);';
+          '  sectionHeaderBuilder: (context, day) => DayPill(day),\n'
+          '  // No stuckSectionHeaderBuilder: a stuck header hides.\n'
+          ')',
+    _Style.line =>
+      'TurnScrollView.sectioned(\n'
+          '  sectionHeaderBuilder: (context, day) => DayLine(day),\n'
+          '  // While stuck, the same header: it keeps the line and hides\n'
+          '  // the pill, which TurnSectionHeader.isStuckOf tells it.\n'
+          '  stuckSectionHeaderBuilder: (context, day) => DayLine(day),\n'
+          ')',
+    _Style.bar =>
+      'TurnScrollView.sectioned(\n'
+          '  sectionHeaderBuilder: (context, day) => DayBar(day),\n'
+          ')\n'
+          '\n'
+          '// In DayBar: a shadow only once it sticks.\n'
+          'final sticky = TurnSectionHeader.isStickyOf(context);',
+  };
 
   @override
   Widget build(BuildContext context) {
-    Widget header(BuildContext context, int day) =>
-        _DayHeader(label: _days[day], showValues: _showValues);
+    Widget header(BuildContext context, int day) => _DayHeader(
+      label: _days[day],
+      style: _style,
+      showValues: _showValues,
+    );
     return ConceptPage(
       routeName: turnsSectionsRouteName,
       actions: [
         SizedBox(
           width: 280,
-          child: PlaygroundChoice<_WhileStuck>(
-            label: 'While its pill sticks, the header',
-            value: _whileStuck,
-            options: {for (final w in _WhileStuck.values) w: w.label},
-            onChanged: (v) => setState(() => _whileStuck = v),
+          child: PlaygroundChoice<_Style>(
+            label: 'Header',
+            value: _style,
+            options: {for (final w in _Style.values) w: w.label},
+            onChanged: (v) => setState(() => _style = v),
           ),
         ),
       ],
@@ -91,9 +108,7 @@ class _SectionsConceptState extends State<SectionsConcept> {
         sectionHeaderSpacing: 4,
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
         sectionHeaderBuilder: header,
-        stuckSectionHeaderBuilder: _whileStuck == _WhileStuck.rule
-            ? header
-            : null,
+        stuckSectionHeaderBuilder: _style == _Style.line ? header : null,
         itemBuilder: (context, i) => CoilChatMessage(
           entrance: CoilChatMessageEntrance.none,
           sender: i.isEven ? CoilChatSender.assistant : CoilChatSender.user,
@@ -110,9 +125,14 @@ class _SectionsConceptState extends State<SectionsConcept> {
 /// only the pill, lifting off as its day scrolls under it. While stuck, the
 /// rule with an empty gap the pill slots back into.
 class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.label, required this.showValues});
+  const _DayHeader({
+    required this.label,
+    required this.style,
+    required this.showValues,
+  });
 
   final String label;
+  final _Style style;
   final bool showValues;
 
   @override
@@ -124,24 +144,27 @@ class _DayHeader extends StatelessWidget {
       child: ColoredBox(color: colors.border, child: const SizedBox(height: 1)),
     );
     final pill = _Pill(label: label, liftsOff: sticky);
+    final look = switch (style) {
+      _Style.bar => _Bar(label: label, liftsOff: sticky),
+      _Style.pill => pill,
+      _Style.line when sticky => pill,
+      _Style.line => Row(
+        children: [
+          rule(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Visibility.maintain(visible: !stuck, child: pill),
+          ),
+          rule(),
+        ],
+      ),
+    };
     return SizedBox(
       height: 44,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (sticky)
-            pill
-          else
-            Row(
-              children: [
-                rule(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Visibility.maintain(visible: !stuck, child: pill),
-                ),
-                rule(),
-              ],
-            ),
+          look,
           // A stuck header reads what its sticky copy shows over it.
           if (showValues && !stuck)
             const PositionedDirectional(
@@ -229,6 +252,47 @@ class _Pill extends StatelessWidget {
         child: Text(
           label,
           style: text.caption.copyWith(fontWeight: text.emphasis),
+        ),
+      ),
+    );
+  }
+}
+
+/// A full-width bar with the day at the start. It gains a shadow as its
+/// day scrolls under it when it [liftsOff] (the sticky copy).
+class _Bar extends StatelessWidget {
+  const _Bar({required this.label, required this.liftsOff});
+
+  final String label;
+  final bool liftsOff;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = CoilTheme.of(context).colors;
+    final text = CoilTheme.textOf(context);
+    final lift = liftsOff
+        ? (-TurnSectionHeader.slotOffsetOf(context) / 16).clamp(0.0, 1.0)
+        : 0.0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaces[2],
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [
+          BoxShadow(
+            color: colors.shadowColor.withValues(alpha: 0.18 * lift),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            label,
+            style: text.caption.copyWith(fontWeight: text.emphasis),
+          ),
         ),
       ),
     );
