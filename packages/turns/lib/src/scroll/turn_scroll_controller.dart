@@ -599,10 +599,20 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
             correctPixels(clamped);
             if (activity case final TargetTrackingScrollActivity tracking) {
               tracking.shiftBy(shift);
-            } else if (activity is BallisticScrollActivity) {
-              // Cancel any overscroll ballistic started by super before we
-              // snapped pixels back in-bounds.
-              goIdle();
+            } else if (activity case final BallisticScrollActivity ballistic) {
+              final wasInRange =
+                  preClampPixels != null &&
+                  preClampPixels >= minScrollExtent - 0.5 &&
+                  preClampPixels <= maxScrollExtent + 0.5;
+              if (wasInRange) {
+                // A fling: carry on from the shifted offset at the speed it
+                // has, as Flutter does when a scroll view is resized.
+                goBallistic(ballistic.velocity);
+              } else {
+                // A bounce back from past an edge, started by super before
+                // the offset was put back in range: nothing left to do.
+                goIdle();
+              }
             }
             delegate?.onMetricsChanged(pixels, maxScrollExtent);
             return false;
