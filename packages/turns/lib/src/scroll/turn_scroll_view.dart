@@ -1850,6 +1850,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                         right: effectiveRight,
                       ),
                       child: Stack(
+                        // The header gets the overlay's full width, as when
+                        // it was the only child.
+                        fit: StackFit.passthrough,
                         clipBehavior: Clip.none,
                         children: [
                           Transform.translate(

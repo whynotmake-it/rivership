@@ -124,4 +124,44 @@ void main() {
       expect(find.byKey(const ValueKey('hdr:5:s')), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'a sticky header is as wide as its inline copy',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = _viewport;
+      addTearDown(tester.view.reset);
+      final controller = TurnScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: _viewport),
+            child: TurnScrollView<int>.sectioned(
+              controller: controller,
+              itemCount: 100,
+              itemId: (i) => 'm$i',
+              sectionId: (i) => i ~/ 10,
+              autoScrollMotion: const Motion.instant(),
+              // No width of its own: it takes what it is given.
+              sectionHeaderBuilder: (context, section) => SizedBox(
+                key: ValueKey('pill:$section:${_sticky(context)}'),
+                height: 30,
+              ),
+              itemBuilder: (context, i) => const SizedBox(height: 60),
+            ),
+          ),
+        ),
+      );
+      unawaited(controller.scrollTo('m45', animate: false));
+      await tester.pumpAndSettle();
+
+      final sticky = tester.getRect(find.byKey(const ValueKey('pill:4:true')));
+      final inline = tester.getRect(find.byKey(const ValueKey('pill:5:false')));
+      expect(sticky.left, closeTo(inline.left, 0.5));
+      expect(sticky.width, closeTo(inline.width, 0.5));
+    },
+  );
 }
