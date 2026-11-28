@@ -698,6 +698,8 @@ class _ChatState extends State<_Chat> {
                             edgeFades: CoilEdgeFades.none,
                             keyboard: false,
                             child: TurnScrollView<Object>(
+                              // Messages stay above the keyboard.
+                              shiftWithBottomEdge: true,
                               controller: _controller,
                               itemCount: _messages.length,
                               itemId: (i) => _messages[i].id,

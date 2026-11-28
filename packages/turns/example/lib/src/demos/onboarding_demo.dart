@@ -211,6 +211,8 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
                 edgeFades: CoilEdgeFades.none,
                 keyboard: false,
                 child: CustomTurnScrollView(
+                  // Messages stay above the keyboard.
+                  shiftWithBottomEdge: true,
                   controller: _controller,
                   pinnedId: _pinnedId,
                   initialAtBottom: false,

@@ -15,10 +15,13 @@ const _composerHeight = 60.0;
 enum _Layout { inset, shrink }
 
 class _Chat {
-  _Chat(this.tester, this.layout);
+  _Chat(this.tester, this.layout, {required this.shift});
 
   final WidgetTester tester;
   final _Layout layout;
+
+  /// Whether the content moves with the keyboard (`shiftWithBottomEdge`).
+  final bool shift;
   final controller = TurnScrollController();
   final keyboard = ValueNotifier<double>(0);
   final count = ValueNotifier<int>(200);
@@ -60,6 +63,7 @@ class _Chat {
           builder: (context, _) {
             final list = TurnScrollView(
               controller: controller,
+              shiftWithBottomEdge: shift,
               itemCount: count.value,
               itemId: (i) => 'm$i',
               autoScrollMotion: const CupertinoMotion.smooth(),
@@ -192,14 +196,21 @@ class _FlightLog {
 
 void main() {
   for (final layout in _Layout.values) {
-    for (final far in [false, true]) {
-      final setup = '${layout.name} keyboard, ${far ? 'far' : 'near'} up';
+    for (final (far, shift) in [
+      (false, false),
+      (true, false),
+      (false, true),
+      (true, true),
+    ]) {
+      final setup =
+          '${layout.name} keyboard, ${far ? 'far' : 'near'} up, '
+          '${shift ? 'shifting with it' : 'not shifting'}';
 
       testWidgets(
         '$setup: focusing the composer flies to the bottom while the keyboard '
         'opens, in one motion that ends above it',
         (tester) async {
-          final chat = _Chat(tester, layout);
+          final chat = _Chat(tester, layout, shift: shift);
           await chat.pump();
           // The app scrolls to the bottom when the composer gains focus.
           chat.composerFocus.addListener(() {
@@ -236,7 +247,7 @@ void main() {
         '$setup: sending while the keyboard closes shows the new message once, '
         'and the view only moves toward it',
         (tester) async {
-          final chat = _Chat(tester, layout);
+          final chat = _Chat(tester, layout, shift: shift);
           await chat.pump();
           chat.keyboard.value = _keyboardHeight;
           await tester.pumpAndSettle();

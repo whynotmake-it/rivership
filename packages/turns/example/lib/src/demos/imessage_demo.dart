@@ -355,6 +355,8 @@ class _IMessageDemoState extends State<IMessageDemo> {
                         edgeFades: CoilEdgeFades.none,
                         keyboard: false,
                         child: TurnScrollView<DateTime>.sectioned(
+                          // Messages stay above the keyboard.
+                          shiftWithBottomEdge: true,
                           controller: _controller,
                           itemCount: _messages.length,
                           itemId: (i) => _messages[i].id,

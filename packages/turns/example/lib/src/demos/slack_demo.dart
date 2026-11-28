@@ -282,6 +282,8 @@ class _SlackDemoState extends State<SlackDemo> {
                             semanticLabel:
                                 '#engineering-scroll channel messages',
                             child: TurnScrollView<DateTime>.sectioned(
+                              // Messages stay above the keyboard.
+                              shiftWithBottomEdge: true,
                               controller: _controller,
                               itemCount: _messages.length,
                               itemId: (i) => _messages[i].id,

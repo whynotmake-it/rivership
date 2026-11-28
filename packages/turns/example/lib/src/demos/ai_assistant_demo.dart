@@ -588,6 +588,8 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
                       keyboard: false,
                       child: TurnScrollView<Object>(
                         controller: _controller,
+                        // Messages stay above the keyboard.
+                        shiftWithBottomEdge: true,
                         itemCount: _messages.length,
                         itemId: (i) => _messages[i].id,
                         pinnedId: _newTurn.pins ? _pinnedId : null,

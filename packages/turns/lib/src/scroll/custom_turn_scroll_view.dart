@@ -36,6 +36,7 @@ class CustomTurnScrollView extends StatefulWidget {
     this.physics,
     this.scrollCacheExtent,
     this.followBottom = false,
+    this.shiftWithBottomEdge = false,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -118,6 +119,22 @@ class CustomTurnScrollView extends StatefulWidget {
   /// `false`.
   final bool followBottom;
 
+  /// Whether the content moves with the bottom edge of the view when that
+  /// edge moves: a keyboard opening or closing under a view that extends
+  /// behind it, the view itself getting shorter or taller (a composer laid
+  /// out below it, lifted by the keyboard), the bottom safe area, or the
+  /// bottom padding changing.
+  ///
+  /// When `true`, what sat just above the edge stays just above it, the way
+  /// a chat keeps its latest messages above a keyboard that opens; a view
+  /// resting at the bottom stays at the bottom. When `false` (the default),
+  /// the content keeps its offset like any scroll view, and only never rests
+  /// past the bottom: a keyboard opening covers what was under it.
+  ///
+  /// A view that follows the bottom ([followBottom]) stays at the bottom
+  /// either way, and a fling carries on through the change.
+  final bool shiftWithBottomEdge;
+
   /// How the scroll view clips its content (see
   /// [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
@@ -153,6 +170,9 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
 
   @override
   bool get widgetFollowBottom => widget.followBottom;
+
+  @override
+  bool get widgetShiftWithBottomEdge => widget.shiftWithBottomEdge;
 
   @override
   int get maxBottomSettlePasses => _maxInitialPasses;

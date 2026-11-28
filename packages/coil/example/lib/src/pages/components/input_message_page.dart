@@ -627,6 +627,8 @@ class _ConversationState extends State<_Conversation> {
                   edgeFades: CoilEdgeFades.none,
                   keyboard: false,
                   child: TurnScrollView<Object>(
+                    // Messages stay above the keyboard.
+                    shiftWithBottomEdge: true,
                     controller: _controller,
                     itemCount: _messages.length,
                     itemId: (i) => _messages[i].id,

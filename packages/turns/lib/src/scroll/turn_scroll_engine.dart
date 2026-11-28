@@ -192,6 +192,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// user is at the bottom.
   bool get widgetFollowBottom;
 
+  /// Whether the content moves with the bottom edge of the view when that
+  /// edge moves (a keyboard, the view's own height, the safe area, padding).
+  bool get widgetShiftWithBottomEdge;
+
   /// Monotonic counter invalidating in-flight async navigation coroutines.
   int navEpoch = 0;
 
@@ -924,10 +928,11 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     });
   }
 
-  /// Applies keyboard/bottom-edge inset anchoring for a free (unanchored)
-  /// view.
+  /// Moves the content with the bottom edge of the view when it moves, for
+  /// a view that shifts with it (`shiftWithBottomEdge`) or follows the
+  /// bottom; otherwise only keeps the offset from resting past the bottom.
   ///
-  /// A view that was at the bottom stays at the bottom when the inset moves.
+  /// A view that was at the bottom stays at the bottom when the edge moves.
   double? applyBottomEdgeDelta({
     required double nextPixels,
     required bool shifted,
@@ -950,13 +955,21 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
 
     final pos = turnPosition;
+    final current = _anchor;
+    // Unless asked to, or following the bottom, the content keeps its offset
+    // like any scroll view's; it only never rests past the bottom.
+    if (!widgetShiftWithBottomEdge && current is! BottomAnchor) {
+      return shifted || nextPixels > maxScrollExtent
+          ? nextPixels.clamp(minScrollExtent, maxScrollExtent)
+          : null;
+    }
+
     // A view resting on its top edge (opened at the top, or scrolled all the
     // way up) keeps its top when the bottom inset changes: shifting would
     // scroll the reader away from what they are looking at.
     final atTop =
         nextPixels <= minScrollExtent + 0.5 &&
         maxScrollExtent > minScrollExtent;
-    final current = _anchor;
     // A flight to an item or a pin aims at a place measured from the top, so
     // the inset leaves it alone. A flight to the bottom moves with the inset
     // where that carries the content the way the flight goes: see below.

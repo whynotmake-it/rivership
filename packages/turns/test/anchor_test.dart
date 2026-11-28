@@ -56,6 +56,7 @@ Future<_Harness> _pump(
   WidgetTester tester,
   _Scene initial, {
   Motion motion = const Motion.instant(),
+  bool shiftWithBottomEdge = false,
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -83,6 +84,7 @@ Future<_Harness> _pump(
             itemId: (i) => 'm$i',
             pinnedId: s.pinnedId,
             followBottom: s.followBottom,
+            shiftWithBottomEdge: shiftWithBottomEdge,
             autoScrollMotion: motion,
             padding: const EdgeInsets.fromLTRB(16, 40, 16, 20),
             itemSpacing: 12,
@@ -378,6 +380,53 @@ void main() {
       h.update((s) => s.heights[21] = 2000);
       await tester.pumpAndSettle();
       expect(h.distanceFromBottom, closeTo(0, 1));
+    },
+  );
+
+  testWidgets(
+    'a fling keeps coasting while the keyboard opens under it',
+    (tester) async {
+      // Where a fling from the bottom comes to rest, with and without the
+      // keyboard opening while it coasts.
+      Future<double> flingAndRest({required bool openKeyboard}) async {
+        // A chat that keeps its messages above the keyboard.
+        final h = await _pump(
+          tester,
+          _Scene(heights: List.filled(200, 80)),
+          shiftWithBottomEdge: true,
+        );
+        final start = h.controller.position.pixels;
+        await tester.fling(
+          find.byType(TurnScrollView),
+          const Offset(0, 300),
+          2000,
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        var shift = 0.0;
+        if (openKeyboard) {
+          for (var frame = 1; frame <= 12; frame++) {
+            final before = h.scene.keyboard;
+            h.update((s) => s.keyboard = 300.0 * frame / 12);
+            shift += h.scene.keyboard - before;
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(
+            h.controller.position.isScrollingNotifier.value,
+            isTrue,
+            reason: 'the fling stopped when the keyboard moved',
+          );
+        }
+        await tester.pumpAndSettle();
+        // How far the fling carried the content, without the keyboard's part.
+        final travel = start - (h.controller.position.pixels - shift);
+        await tester.pumpWidget(const SizedBox.shrink());
+        return travel;
+      }
+
+      final undisturbed = await flingAndRest(openKeyboard: false);
+      expect(undisturbed, greaterThan(500));
+      final withKeyboard = await flingAndRest(openKeyboard: true);
+      expect(withKeyboard, closeTo(undisturbed, undisturbed * 0.05));
     },
   );
 }

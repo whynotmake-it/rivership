@@ -297,6 +297,8 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
                   NotificationListener<TurnScrollNotification>(
                     onNotification: _onTurnScroll,
                     child: TurnScrollView<DateTime>.sectioned(
+                      // Messages stay above the keyboard.
+                      shiftWithBottomEdge: true,
                       key: ValueKey('whatsapp.thread.$_viewEpoch'),
                       controller: _controller,
                       itemCount: _messages.length,
