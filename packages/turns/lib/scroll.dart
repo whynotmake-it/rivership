@@ -7,6 +7,8 @@
 /// - [CustomTurnScrollView] and [SliverTurnList]: forward-only sliver viewport
 ///   for arbitrary Flutter slivers (`SliverAppBar`, `SliverMainAxisGroup`,
 ///   `SliverPersistentHeader`) with offscreen `scrollTo` and `scrollToBottom`.
+/// - [TurnSectionHeader]: where a section header is and what it is doing
+///   (sticky, stuck, how far from the sticky line), in its `context`.
 /// - [TurnScrollController], [TurnScrollNotification], [TurnScrollScope],
 ///   [TurnScrollItem], [SliverTurnStage], and [TurnAnchorConfig].
 /// - [TurnScrollFuture]: what `scrollTo` and `scrollToBottom` return, with
@@ -22,6 +24,7 @@ export 'src/scroll/turn_scroll_controller.dart' hide TurnScrollDelegate;
 export 'src/scroll/turn_scroll_motion.dart';
 export 'src/scroll/turn_scroll_notification.dart';
 export 'src/scroll/turn_scroll_view.dart';
+export 'src/scroll/turn_section_header.dart' hide TurnSectionHeaderScope;
 export 'src/scroll/turn_sliver.dart'
     hide
         RenderTurnItemExtentObserver,

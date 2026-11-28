@@ -31,9 +31,9 @@ void main() {
             itemId: (i) => 'm$i',
             sectionId: (i) => i ~/ 10,
             autoScrollMotion: const Motion.instant(),
-            sectionHeaderBuilder: (context, day, isSticky) => SizedBox(
+            sectionHeaderBuilder: (context, day) => SizedBox(
               height: 30,
-              child: isSticky
+              child: TurnSectionHeader.isStickyOf(context)
                   ? pill(day)
                   : Stack(children: [Text('rule $day'), pill(day)]),
             ),

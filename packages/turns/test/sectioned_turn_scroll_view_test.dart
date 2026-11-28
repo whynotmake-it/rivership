@@ -17,6 +17,8 @@ class _SectionedItem {
 
 String _formatDay(DateTime d) => '${d.year}-${d.month}-${d.day}';
 
+bool _sticky(BuildContext context) => TurnSectionHeader.isStickyOf(context);
+
 void main() {
   testWidgets(
     'TurnScrollView.sectioned renders inline headers outside TurnScrollItem, '
@@ -64,18 +66,17 @@ void main() {
               itemSpacing: 20,
               sectionHeaderSpacing: 12,
               autoScrollMotion: const Motion.instant(),
-              sectionHeaderBuilder: (context, DateTime day, bool isPinned) =>
-                  SizedBox(
-                    key: ValueKey(
-                      'hdr:${_formatDay(day)}:'
-                      '${isPinned ? 'pinned' : 'inline'}',
-                    ),
-                    height: 32,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(_formatDay(day)),
-                    ),
-                  ),
+              sectionHeaderBuilder: (context, DateTime day) => SizedBox(
+                key: ValueKey(
+                  'hdr:${_formatDay(day)}:'
+                  '${_sticky(context) ? 'pinned' : 'inline'}',
+                ),
+                height: 32,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(_formatDay(day)),
+                ),
+              ),
               itemBuilder: (context, i) => SizedBox(
                 key: ValueKey('box:${items[i].id}'),
                 height: items[i].height,
@@ -199,8 +200,10 @@ void main() {
             leadingSlivers: const [
               SliverToBoxAdapter(child: SizedBox(height: 150)),
             ],
-            sectionHeaderBuilder: (context, section, isPinned) => SizedBox(
-              key: ValueKey('sec:$section:${isPinned ? 'pinned' : 'inline'}'),
+            sectionHeaderBuilder: (context, section) => SizedBox(
+              key: ValueKey(
+                'sec:$section:${_sticky(context) ? 'pinned' : 'inline'}',
+              ),
               height: 30,
               child: Text(section),
             ),
@@ -279,9 +282,9 @@ void main() {
               applyBottomPadding: false,
               padding: const EdgeInsets.only(bottom: 100),
               itemSpacing: 16,
-              sectionHeaderBuilder: (context, section, isPinned) => SizedBox(
+              sectionHeaderBuilder: (context, section) => SizedBox(
                 key: ValueKey(
-                  'pill:$section:${isPinned ? 'pinned' : 'inline'}',
+                  'pill:$section:${_sticky(context) ? 'pinned' : 'inline'}',
                 ),
                 height: 32,
                 child: Text(section),

@@ -7,6 +7,8 @@ import 'package:turns/scroll.dart';
 
 const _viewport = Size(390, 800);
 
+bool _sticky(BuildContext context) => TurnSectionHeader.isStickyOf(context);
+
 void main() {
   testWidgets(
     'the sticky header sits at stickyHeaderTopOffset, and scrollTo clears it '
@@ -31,8 +33,10 @@ void main() {
             stickyHeaderTopOffset: offset,
             padding: const EdgeInsets.only(top: 100),
             autoScrollMotion: const Motion.instant(),
-            sectionHeaderBuilder: (context, section, isSticky) => SizedBox(
-              key: ValueKey('hdr:$section:${isSticky ? 's' : 'i'}'),
+            sectionHeaderBuilder: (context, section) => SizedBox(
+              key: ValueKey(
+                'hdr:$section:${_sticky(context) ? 's' : 'i'}',
+              ),
               height: 30,
             ),
             itemBuilder: (context, i) =>
@@ -87,8 +91,10 @@ void main() {
                 // The sticky line sits below the top edge of the list.
                 padding: const EdgeInsets.only(top: 10),
                 autoScrollMotion: const Motion.instant(),
-                sectionHeaderBuilder: (context, section, isSticky) => SizedBox(
-                  key: ValueKey('hdr:$section:${isSticky ? 's' : 'i'}'),
+                sectionHeaderBuilder: (context, section) => SizedBox(
+                  key: ValueKey(
+                    'hdr:$section:${_sticky(context) ? 's' : 'i'}',
+                  ),
                   height: 30,
                 ),
                 itemBuilder: (context, i) => const SizedBox(height: 60),

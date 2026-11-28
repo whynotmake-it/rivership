@@ -326,11 +326,8 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
                           ),
                         ),
                       ],
-                      sectionHeaderBuilder: (context, day, isSticky) =>
-                          _DatePillHeader(
-                            label: _formatDay(day),
-                            isSticky: isSticky,
-                          ),
+                      sectionHeaderBuilder: (context, day) =>
+                          _DatePillHeader(label: _formatDay(day)),
                       itemBuilder: (context, index) {
                         final message = _messages[index];
                         final prev = index > 0 ? _messages[index - 1] : null;
@@ -679,13 +676,14 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
 }
 
 class _DatePillHeader extends StatelessWidget {
-  const _DatePillHeader({required this.label, required this.isSticky});
+  const _DatePillHeader({required this.label});
 
   final String label;
-  final bool isSticky;
 
   @override
   Widget build(BuildContext context) {
+    // The sticky copy floats over the messages: give it a shadow.
+    final isSticky = TurnSectionHeader.isStickyOf(context);
     final colors = CoilTheme.of(context).colors;
     final text = CoilTheme.textOf(context);
     final isDark = colors.brightness == Brightness.dark;
@@ -693,7 +691,6 @@ class _DatePillHeader extends StatelessWidget {
         ? const Color(0xFF182229)
         : colors.surfaces[2].withValues(alpha: 0.96);
 
-    // Vertical padding keeps the soft shadow inside ClipRect during push-up.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Center(

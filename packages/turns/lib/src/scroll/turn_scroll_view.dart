@@ -11,26 +11,19 @@ import 'package:turns/src/scroll/turn_child_delegate.dart';
 import 'package:turns/src/scroll/turn_extent_estimator.dart';
 import 'package:turns/src/scroll/turn_scroll_controller.dart';
 import 'package:turns/src/scroll/turn_scroll_engine.dart';
+import 'package:turns/src/scroll/turn_section_header.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
 
 /// Signature for building a section header in [TurnScrollView.sectioned].
 ///
-/// Called with `isSticky: false` for each inline section header that scrolls
-/// with the timeline, and, when [TurnScrollView.stickySectionHeaders] is
-/// `true`, with `isSticky: true` for the sticky copy kept at the top.
-///
-/// Use [isSticky] to adapt the presentation between the two: a hairline
-/// divider with a date pill inline, say, while only a shadowed pill is sticky.
-// Callback signature intentionally mirrors Flutter sliver/header builders with
-// a trailing positional boolean state flag (`isSticky`).
+/// The same builder builds a section's inline header, which scrolls with the
+/// timeline, and, when [TurnScrollView.stickySectionHeaders] is `true`, its
+/// sticky copy held at the top. Most headers look the same in both roles.
+/// To adapt, read the role and position from [context] with
+/// [TurnSectionHeader]: [TurnSectionHeader.isStickyOf] for a shadowed pill
+/// only while sticky, say, or [TurnSectionHeader.slotOffsetOf] to blend
+/// between looks while scrolling.
 typedef TurnSectionHeaderBuilder<S> =
-    // ignore: avoid_positional_boolean_parameters
-    Widget Function(BuildContext context, S section, bool isSticky);
-
-/// Signature for building what an inline section header shows while it is
-/// stuck: while the sticky copy of the same section is shown at the top in its
-/// place (see [TurnScrollView.stuckSectionHeaderBuilder]).
-typedef TurnStuckSectionHeaderBuilder<S> =
     Widget Function(BuildContext context, S section);
 
 /// A first-principles, turn-anchored bidirectional scroll view built for AI
@@ -152,8 +145,9 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// [TurnScrollView.sectioned]).
   final S Function(int index)? sectionId;
 
-  /// Builds the inline (`isSticky: false`) and the sticky (`isSticky: true`)
-  /// header widget for a section (set by [TurnScrollView.sectioned]).
+  /// Builds the header of a section, inline and as the sticky copy (set by
+  /// [TurnScrollView.sectioned]); [TurnSectionHeader] in its `context` says
+  /// which, and where the header is.
   ///
   /// When [stickySectionHeaders] is `true`, the sticky overlay is clipped to
   /// the viewport while the next header pushes it out, like the content.
@@ -165,13 +159,15 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Defaults to `null`: the stuck inline header is hidden (it keeps its
   /// space), so a header never shows twice. Pass a builder when only part of
   /// the inline header is repeated by the sticky copy: a divider with a rule,
-  /// a label and a date pill, whose sticky copy is only the pill, returns the
-  /// rule and the label here.
+  /// a label and a date pill, whose sticky copy is only the pill, keeps the
+  /// rule and the label. [TurnSectionHeader.isStuckOf] is `true` in what it
+  /// builds, so passing [sectionHeaderBuilder] here too lets one header
+  /// widget handle all three roles.
   ///
   /// What it builds must be as tall as the inline header, or the timeline
   /// shifts when a header sticks. Return the same widget type as
   /// [sectionHeaderBuilder] does inline to keep the header's `State`.
-  final TurnStuckSectionHeaderBuilder<S>? stuckSectionHeaderBuilder;
+  final TurnSectionHeaderBuilder<S>? stuckSectionHeaderBuilder;
 
   /// Whether to pin the active section header at the top clearance while
   /// scrolling.
@@ -424,6 +420,23 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   var _stickySyncScheduled = false;
   TurnScrollController? _stickyListenedController;
 
+  /// What the mounted inline headers show in their [TurnSectionHeader],
+  /// keyed by the id of the item that starts their section.
+  final _inlineHeaderData = <Object, ValueNotifier<TurnSectionHeaderData>>{};
+
+  /// What the sticky copy shows in its [TurnSectionHeader].
+  final _stickyHeaderData = ValueNotifier(
+    const TurnSectionHeaderData(isSticky: true),
+  );
+
+  /// What the outgoing sticky copy (sliding out above the sticky one) shows.
+  final _outgoingHeaderData = ValueNotifier(
+    const TurnSectionHeaderData(
+      isSticky: true,
+      slotOffset: double.negativeInfinity,
+    ),
+  );
+
   /// One-shot pixel adjustment applied in [adjustPixelsOnDimensions] when
   /// the viewport center key moves between `_topKey` and `_belowKey` (or items
   /// move across `_centerIndex`) so visible items stay frozen to 0.0px.
@@ -528,6 +541,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void dispose() {
     _detachStickyListener();
     _stickyState.dispose();
+    _stickyHeaderData.dispose();
+    _outgoingHeaderData.dispose();
     _mountedSectionHeaders.clear();
     _indexHints.clear();
     disposeEngine();
@@ -780,6 +795,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         pinY: pinY,
         fallbackHeight: _meanSectionHeaderExtent,
       );
+      _publishHeaderData(
+        entries: entries,
+        pinY: pinY,
+        stuckHeaderItemId: null,
+        pushOffset: pushOffset,
+        outgoingOffset: null,
+      );
       _setStickyState(
         _StickyHeaderState<S>(
           section: activeSection,
@@ -830,6 +852,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       break;
     }
 
+    _publishHeaderData(
+      entries: entries,
+      pinY: pinY,
+      stuckHeaderItemId: stuckHeaderItemId,
+      pushOffset: pushOffset,
+      outgoingOffset: outgoingSection == null ? null : outgoingOffset,
+    );
     _setStickyState(
       _StickyHeaderState<S>(
         section: activeSection,
@@ -839,6 +868,38 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         outgoingOffset: outgoingOffset,
       ),
     );
+  }
+
+  /// Tells each built header where it is: the inline ones where their slot is
+  /// relative to the sticky line, the sticky copy the same for its section,
+  /// and how far it is pushed.
+  void _publishHeaderData({
+    required List<({int index, Object id, double slotTop, bool hasHeader})>
+    entries,
+    required double pinY,
+    required Object? stuckHeaderItemId,
+    required double pushOffset,
+    required double? outgoingOffset,
+  }) {
+    var stickySlot = double.negativeInfinity;
+    for (final e in entries) {
+      if (!e.hasHeader) continue;
+      final slot = e.slotTop - pinY;
+      if (e.id == stuckHeaderItemId) stickySlot = slot;
+      final inline = _inlineHeaderData[e.id];
+      if (inline != null) {
+        inline.value = inline.value.copyWith(slotOffset: slot);
+      }
+    }
+    _stickyHeaderData.value = _stickyHeaderData.value.copyWith(
+      slotOffset: stickySlot,
+      pushOffset: pushOffset,
+    );
+    if (outgoingOffset != null) {
+      _outgoingHeaderData.value = _outgoingHeaderData.value.copyWith(
+        pushOffset: outgoingOffset,
+      );
+    }
   }
 
   double _computePushOffset({
@@ -1506,22 +1567,23 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       itemId: itemId,
       onLayout: _onSectionHeaderLayout,
       onDetach: _onSectionHeaderDetach,
-      child: _StuckHeader<S>(
+      child: _InlineSectionHeader<S>(
         sticky: _stickyState,
         itemId: itemId,
+        registry: _inlineHeaderData,
+        stickyEnabled: _hasStickyHeaders,
         builder: (context, {required isStuck}) {
-          final stuck = isStuck && _hasStickyHeaders;
           final whileStuck = widget.stuckSectionHeaderBuilder;
           if (whileStuck != null) {
-            return stuck
+            return isStuck
                 ? whileStuck(context, section)
-                : widget.sectionHeaderBuilder!(context, section, false);
+                : widget.sectionHeaderBuilder!(context, section);
           }
           // The sticky copy stands in for a stuck inline header: hide it,
           // keeping its space and its state.
           return Visibility.maintain(
-            visible: !stuck,
-            child: widget.sectionHeaderBuilder!(context, section, false),
+            visible: !isStuck,
+            child: widget.sectionHeaderBuilder!(context, section),
           );
         },
       ),
@@ -1744,10 +1806,15 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                             offset: Offset(0, sticky.pushOffset),
                             child: _StickyHeightObserver(
                               onHeight: _onStickyHeaderHeight,
-                              child: widget.sectionHeaderBuilder!(
-                                context,
-                                section,
-                                true,
+                              child: TurnSectionHeaderScope(
+                                data: _stickyHeaderData,
+                                child: Builder(
+                                  builder: (context) =>
+                                      widget.sectionHeaderBuilder!(
+                                        context,
+                                        section,
+                                      ),
+                                ),
                               ),
                             ),
                           ),
@@ -1758,10 +1825,15 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                               right: 0,
                               child: Transform.translate(
                                 offset: Offset(0, sticky.outgoingOffset),
-                                child: widget.sectionHeaderBuilder!(
-                                  context,
-                                  outgoing,
-                                  true,
+                                child: TurnSectionHeaderScope(
+                                  data: _outgoingHeaderData,
+                                  child: Builder(
+                                    builder: (context) =>
+                                        widget.sectionHeaderBuilder!(
+                                          context,
+                                          outgoing,
+                                        ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1792,59 +1864,103 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   }
 }
 
-/// Builds an inline section header, rebuilding it only when the sticky
-/// overlay starts or stops standing in for it (not on every push-up frame).
-class _StuckHeader<S extends Object> extends StatefulWidget {
-  const _StuckHeader({
+/// Builds an inline section header below a [TurnSectionHeader] with its
+/// data. The header itself rebuilds only when it starts or stops being stuck;
+/// the scope below updates on every scroll frame for the widgets that read a
+/// changing value.
+class _InlineSectionHeader<S extends Object> extends StatefulWidget {
+  const _InlineSectionHeader({
     required this.sticky,
     required this.itemId,
+    required this.registry,
+    required this.stickyEnabled,
     required this.builder,
   });
 
   final ValueListenable<_StickyHeaderState<S>> sticky;
   final Object itemId;
+
+  /// Where the view finds this header's data to update it.
+  final Map<Object, ValueNotifier<TurnSectionHeaderData>> registry;
+  final bool stickyEnabled;
   final Widget Function(BuildContext context, {required bool isStuck}) builder;
 
   @override
-  State<_StuckHeader<S>> createState() => _StuckHeaderState<S>();
+  State<_InlineSectionHeader<S>> createState() =>
+      _InlineSectionHeaderState<S>();
 }
 
-class _StuckHeaderState<S extends Object> extends State<_StuckHeader<S>> {
-  late bool _isStuck = _computeStuck();
+class _InlineSectionHeaderState<S extends Object>
+    extends State<_InlineSectionHeader<S>> {
+  late final _data = ValueNotifier(
+    TurnSectionHeaderData(isStuck: _computeStuck()),
+  );
+
+  /// The header as last built, kept so a scroll frame does not rebuild it.
+  late Widget _child;
 
   bool _computeStuck() =>
+      widget.stickyEnabled &&
       widget.sticky.value.stuckHeaderItemId == widget.itemId;
 
   @override
   void initState() {
     super.initState();
     widget.sticky.addListener(_onSticky);
+    widget.registry[widget.itemId] = _data;
+    _child = _buildChild();
   }
 
   @override
-  void didUpdateWidget(_StuckHeader<S> oldWidget) {
+  void didUpdateWidget(_InlineSectionHeader<S> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sticky != widget.sticky) {
       oldWidget.sticky.removeListener(_onSticky);
       widget.sticky.addListener(_onSticky);
     }
-    _isStuck = _computeStuck();
+    if (oldWidget.itemId != widget.itemId ||
+        !identical(oldWidget.registry, widget.registry)) {
+      _unregister(oldWidget);
+      widget.registry[widget.itemId] = _data;
+    }
+    _data.value = _data.value.copyWith(
+      isStuck: _computeStuck(),
+      slotOffset: widget.stickyEnabled ? null : 0,
+    );
+    _child = _buildChild();
   }
 
   @override
   void dispose() {
     widget.sticky.removeListener(_onSticky);
+    _unregister(widget);
+    _data.dispose();
     super.dispose();
+  }
+
+  void _unregister(_InlineSectionHeader<S> of) {
+    if (identical(of.registry[of.itemId], _data)) {
+      of.registry.remove(of.itemId);
+    }
   }
 
   void _onSticky() {
     final stuck = _computeStuck();
-    if (stuck != _isStuck) setState(() => _isStuck = stuck);
+    if (stuck == _data.value.isStuck) return;
+    _data.value = _data.value.copyWith(isStuck: stuck);
+    setState(() => _child = _buildChild());
+  }
+
+  Widget _buildChild() {
+    final isStuck = _data.value.isStuck;
+    return Builder(
+      builder: (context) => widget.builder(context, isStuck: isStuck),
+    );
   }
 
   @override
   Widget build(BuildContext context) =>
-      widget.builder(context, isStuck: _isStuck);
+      TurnSectionHeaderScope(data: _data, child: _child);
 }
 
 class _StickyHeightObserver extends SingleChildRenderObjectWidget {

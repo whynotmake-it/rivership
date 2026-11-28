@@ -66,7 +66,7 @@ void main() {
         itemCount: ids.length,
         itemId: (i) => ids[i],
         sectionId: (i) => int.parse(ids[i].substring(1)) ~/ perSection,
-        sectionHeaderBuilder: (context, section, isSticky) =>
+        sectionHeaderBuilder: (context, section) =>
             SizedBox(height: 24, child: Text('day $section')),
         pinnedId: pinnedId,
         autoScrollMotion: const Motion.instant(),
@@ -115,7 +115,7 @@ void main() {
       itemId: (i) => 'm$i',
       sectionId: (i) => i ~/ 10,
       stickySectionHeaders: sticky,
-      sectionHeaderBuilder: (context, section, isSticky) =>
+      sectionHeaderBuilder: (context, section) =>
           SizedBox(height: 24, child: Text('day $section')),
       autoScrollMotion: const Motion.instant(),
       itemBuilder: (context, i) => _Probe('m$i'),

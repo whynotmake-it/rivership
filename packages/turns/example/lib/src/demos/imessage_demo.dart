@@ -395,7 +395,7 @@ class _IMessageDemoState extends State<IMessageDemo> {
                                   ),
                                 )
                               : null,
-                          sectionHeaderBuilder: (_, date, _) =>
+                          sectionHeaderBuilder: (_, date) =>
                               _InlineTimestampHeader(section: date),
                           itemBuilder: (context, index) {
                             final message = _messages[index];

@@ -30,7 +30,7 @@ void main() {
             itemCount: 600,
             itemId: (i) => i,
             sectionId: (i) => i ~/ 25,
-            sectionHeaderBuilder: (context, day, isPinned) =>
+            sectionHeaderBuilder: (context, day) =>
                 SizedBox(height: 28, child: Text('Day $day')),
             itemBuilder: (context, i) =>
                 SizedBox(height: 40.0 + (i * 7919 % 5) * 30),
