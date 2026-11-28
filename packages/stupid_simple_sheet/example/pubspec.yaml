@@ -33,7 +33,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  snaptest: ^1.0.0-dev.8
+  snaptest: ^1.0.0-dev.9
 
 flutter:
   uses-material-design: false

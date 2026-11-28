@@ -2,7 +2,7 @@ name: turns
 description: >-
   Turn-anchored scroll views with O(1) timelines, sticky section headers, and
   sliver composition, plus incremental streaming markdown for Flutter chat UIs.
-version: 0.1.0-dev.1
+version: 0.1.0-dev.2
 resolution: workspace
 repository: https://github.com/whynotmake-it/rivership/tree/main/packages/turns
 issue_tracker: https://github.com/whynotmake-it/rivership/issues

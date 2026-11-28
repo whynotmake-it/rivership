@@ -1,3 +1,15 @@
+## 0.1.0-dev.2
+
+> Note: This release has breaking changes.
+
+ - **BREAKING** **FEAT**: Replace the section header `isPinned` parameter with context-scoped `TurnSectionHeader` (`TurnSectionHeader.of(context)` / `maybeOf`) and add `stickyHeaderTopOffset` (#439).
+ - **BREAKING** **FEAT**: Make keyboard-inset scroll shifting opt-in via `shiftWithBottomEdge` (#439).
+ - **FEAT**: Pin turns by reserving trailing space in a single forward list instead of splitting slivers, preserving item `State` across pin/unpin, mid-list inserts, section header changes, and sticky toggles (#439).
+ - **FEAT**: Add spring-driven `followBottom` and a unified anchor engine to `TurnScrollView` and `CustomTurnScrollView` (#439).
+ - **FEAT**: Estimate unbuilt scroll extents from per-item measured heights (`O(log n)` Fenwick tree) for steady scrollbars and accurate jump targets (#439).
+ - **FEAT**: Report overscroll and metrics changes through `TurnScrollNotification`, and hide internal scroll engine types from public libraries (#439).
+ - **FIX**: Keep stable `MarkdownSession` segments when fenced code blocks contain link-definition-like lines (#439).
+
 ## 0.1.0-dev.1
 
 First preview of `turns` — turn-anchored scroll views and incremental streaming markdown parsing for Flutter chat and AI interfaces, built on [Motor](https://pub.dev/packages/motor) 2.0 pre-releases.

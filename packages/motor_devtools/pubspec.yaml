@@ -21,4 +21,4 @@ dev_dependencies:
     sdk: flutter
   leak_tracker: ^11.0.2
   lintervention: ^0.3.1
-  snaptest: ^1.0.0-dev.8
+  snaptest: ^1.0.0-dev.9
