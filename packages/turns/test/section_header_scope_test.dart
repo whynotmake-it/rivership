@@ -36,8 +36,9 @@ void main() {
       }
 
       Widget header(BuildContext context, int section) {
-        final isSticky = TurnSectionHeader.isStickyOf(context);
-        final isStuck = TurnSectionHeader.isStuckOf(context);
+        // The maybe variants: the same header also works outside a view.
+        final isSticky = TurnSectionHeader.maybeIsStickyOf(context) ?? false;
+        final isStuck = TurnSectionHeader.maybeIsStuckOf(context) ?? false;
         final key = isSticky
             ? 'sticky:$section'
             : isStuck
@@ -49,9 +50,11 @@ void main() {
           // Only this part follows the scroll.
           child: Builder(
             builder: (context) {
-              final at = role(context, section);
-              slot[at] = TurnSectionHeader.slotOffsetOf(context);
-              push[at] = TurnSectionHeader.pushOffsetOf(context);
+              if (TurnSectionHeader.maybeSlotOffsetOf(context) case final s?) {
+                final at = role(context, section);
+                slot[at] = s;
+                push[at] = TurnSectionHeader.pushOffsetOf(context);
+              }
               return const SizedBox.expand();
             },
           ),
@@ -112,6 +115,15 @@ void main() {
       // A header further down followed, without being rebuilt.
       expect(slot['inline:6'], closeTo(inlineSlot! - 20, 1.5));
       expect(builds['inline:6'], inlineBuilds);
+
+      // The same header, outside a scroll view: inline, nothing to follow.
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(builder: (context) => header(context, 0)),
+        ),
+      );
+      expect(builds['inline:0'], isNotNull);
     },
   );
 }

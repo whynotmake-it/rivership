@@ -105,6 +105,15 @@ enum _Aspect { isSticky, isStuck, slotOffset, pushOffset }
 /// [pushOffsetOf] change on every scroll frame: read them in a small widget
 /// around what they drive, not at the top of the header.
 ///
+/// The `…Of` accessors throw outside a section header. A header widget that
+/// is also used elsewhere (a date pill in a search result, say) reads the
+/// `maybe…Of` variants, which return `null` there and depend on the same one
+/// value each, like [MediaQuery.maybeSizeOf]:
+///
+/// ```dart
+/// final elevated = TurnSectionHeader.maybeIsStickyOf(context) ?? false;
+/// ```
+///
 /// Build one yourself to show a header in a given role outside a scroll view,
 /// in a test or a preview.
 // The aspect enum is private, as MediaQuery's is: the accessors are the API.
@@ -144,7 +153,9 @@ class TurnSectionHeader extends InheritedModel<_Aspect> {
   /// need.
   static TurnSectionHeaderData of(BuildContext context) => _of(context);
 
-  /// All of the data, or `null` outside a section header.
+  /// All of the data, or `null` outside a section header; the widget rebuilds
+  /// whenever any of it changes. Prefer the `maybe…Of` accessor for the value
+  /// you need.
   static TurnSectionHeaderData? maybeOf(BuildContext context) =>
       _maybeOf(context);
 
@@ -165,6 +176,22 @@ class TurnSectionHeader extends InheritedModel<_Aspect> {
   /// on every frame of a push.
   static double pushOffsetOf(BuildContext context) =>
       _of(context, _Aspect.pushOffset).pushOffset;
+
+  /// [isStickyOf], or `null` outside a section header.
+  static bool? maybeIsStickyOf(BuildContext context) =>
+      _maybeOf(context, _Aspect.isSticky)?.isSticky;
+
+  /// [isStuckOf], or `null` outside a section header.
+  static bool? maybeIsStuckOf(BuildContext context) =>
+      _maybeOf(context, _Aspect.isStuck)?.isStuck;
+
+  /// [slotOffsetOf], or `null` outside a section header.
+  static double? maybeSlotOffsetOf(BuildContext context) =>
+      _maybeOf(context, _Aspect.slotOffset)?.slotOffset;
+
+  /// [pushOffsetOf], or `null` outside a section header.
+  static double? maybePushOffsetOf(BuildContext context) =>
+      _maybeOf(context, _Aspect.pushOffset)?.pushOffset;
 
   @override
   bool updateShouldNotify(TurnSectionHeader oldWidget) =>
