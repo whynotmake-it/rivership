@@ -135,8 +135,8 @@ void main() {
       await tester.tap(find.text('Overview'));
       await _pumpFrames(tester, const Duration(milliseconds: 500));
 
-      expect(find.text('Interactive Demos'), findsOneWidget);
-      expect(find.text('Concepts, drawn live'), findsOneWidget);
+      expect(find.text('Learn it in eight steps'), findsOneWidget);
+      expect(find.text('See it together'), findsOneWidget);
 
       await snap(name: 'shell_desktop_overview');
       await tester.pumpWidget(const SizedBox.shrink());

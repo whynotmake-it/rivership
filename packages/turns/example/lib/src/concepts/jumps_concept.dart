@@ -87,6 +87,13 @@ class _JumpsConceptState extends State<JumpsConcept> {
     setState(() => jump.trail.add(range));
   }
 
+  /// The row [delta] rows from the one at the top of the screen.
+  int _nearby(int delta) {
+    final visible = _visible.value;
+    final from = visible == null ? _count - 1 : (visible.$1 + visible.$2) ~/ 2;
+    return (from + delta).clamp(0, _count - 1);
+  }
+
   Future<void> _go(int? index) async {
     final from = _visible.value ?? (_count - 1, _count - 1);
     final target = index ?? _count - 1;
@@ -98,10 +105,11 @@ class _JumpsConceptState extends State<JumpsConcept> {
         'await flight.ended; // looks done: highlight, focus, follow up\n'
         'await flight;       // the spring has come to rest';
     final built = <int>{};
+    final jump = _Jump(from: from, to: target, built: built, trail: [from]);
     setState(() {
       _building = built;
       _target = target;
-      _jump = _Jump(from: from, to: target, built: built, trail: [from]);
+      _jump = jump;
     });
     final clock = Stopwatch()..start();
     setState(() => _timing = null);
@@ -111,15 +119,16 @@ class _JumpsConceptState extends State<JumpsConcept> {
     final ended = flight.ended.then((_) => clock.elapsedMilliseconds);
     await flight;
     final settled = clock.elapsedMilliseconds;
+    // A later jump took over: what is on screen is its, not ours.
+    if (!identical(_jump, jump)) return;
     _timing = (ended: await ended, settled: settled);
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
+    if (!mounted || !identical(_jump, jump)) return;
     setState(() => _building = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = CoilTheme.of(context).colors;
     final jump = _jump;
     String n(int v) => v.toString().replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
@@ -127,106 +136,85 @@ class _JumpsConceptState extends State<JumpsConcept> {
     );
     return ConceptPage(
       routeName: turnsJumpsRouteName,
-      lead:
-          'A plain sliver list has no map from index to offset: to reach a '
-          'far row it lays out every row in between, the red band on the '
-          'rail. TurnScrollView recenters next to the target and builds only '
-          'what lands on screen, the ticks. The chart beside the rail is '
-          'the view over time: a far jump teleports, then glides the last '
-          'screen so it still reads as motion.',
-      controls: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final (index, label) in const [
-            (0, '#0'),
-            (2500, '#2,500'),
-            (5000, '#5,000'),
-            (9000, '#9,000'),
-          ])
-            CoilButton(
-              key: Key('concept.jumps.$index'),
-              variant: CoilButtonVariant.secondary,
-              size: CoilSize.compact,
-              onPressed: () => unawaited(_go(index)),
-              child: Text('Jump to $label'),
-            ),
+      actions: [
+        // Short jumps fly the whole way: cheap, there is little in between.
+        for (final (delta, label, icon) in const [
+          (-20, 'Up 20', LucideIcons.arrowUp),
+          (20, 'Down 20', LucideIcons.arrowDown),
+        ])
           CoilButton(
-            key: const Key('concept.jumps.bottom'),
+            key: Key('concept.jumps.by$delta'),
             variant: CoilButtonVariant.secondary,
             size: CoilSize.compact,
-            leading: const Icon(LucideIcons.arrowDownToLine, size: 14),
-            onPressed: () => unawaited(_go(null)),
-            child: const Text('Latest'),
+            leading: Icon(icon, size: 14),
+            onPressed: () => unawaited(_go(_nearby(delta))),
+            child: Text(label),
           ),
-          SizedBox(
-            width: 150,
-            child: PlaygroundToggle(
-              label: 'Animate',
-              value: _animate,
-              onChanged: (v) => setState(() => _animate = v),
-            ),
+        // Far jumps teleport next to the target, then glide in.
+        for (final (index, label) in const [(5000, '#5,000'), (0, '#0')])
+          CoilButton(
+            key: Key('concept.jumps.$index'),
+            variant: CoilButtonVariant.secondary,
+            size: CoilSize.compact,
+            onPressed: () => unawaited(_go(index)),
+            child: Text('Jump to $label'),
           ),
-        ],
+        CoilButton(
+          key: const Key('concept.jumps.bottom'),
+          variant: CoilButtonVariant.secondary,
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.arrowDownToLine, size: 14),
+          onPressed: () => unawaited(_go(null)),
+          child: const Text('Latest'),
+        ),
+      ],
+      settings: [
+        PlaygroundToggle(
+          label: 'Animate',
+          hint: 'Off, a jump lands in one frame.',
+          value: _animate,
+          onChanged: (v) => setState(() => _animate = v),
+        ),
+      ],
+      stage: KeyedSubtree(
+        key: _viewportKey,
+        child: TurnScrollView<Object>(
+          controller: _controller,
+          itemCount: _count,
+          itemId: (i) => i,
+          itemSpacing: 4,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          itemBuilder: (context, i) {
+            _building?.add(i);
+            return _visible.wrap(
+              i,
+              _Row(index: i, target: i == _target && _building == null),
+            );
+          },
+        ),
       ),
-      stage: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: KeyedSubtree(
-              key: _viewportKey,
-              child: TurnScrollView<Object>(
-                controller: _controller,
-                itemCount: _count,
-                itemId: (i) => i,
-                itemSpacing: 4,
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-                itemBuilder: (context, i) {
-                  _building?.add(i);
-                  return _visible.wrap(
-                    i,
-                    _Row(index: i, target: i == _target && _building == null),
-                  );
-                },
-              ),
-            ),
-          ),
-          SizedBox(width: 1, child: ColoredBox(color: colors.border)),
-          SizedBox(
-            width: 180,
-            child: ValueListenableBuilder(
-              valueListenable: _visible,
-              builder: (context, visible, _) =>
-                  _JumpRail(visible: visible, jump: jump),
-            ),
-          ),
-        ],
+      xray: ValueListenableBuilder(
+        valueListenable: _visible,
+        builder: (context, visible, _) =>
+            _JumpRail(visible: visible, jump: jump),
       ),
       stageHeight: 480,
-      readout: ConceptStats(
-        children: [
-          ConceptStat(
-            label: 'Rows a plain list would walk',
-            value: jump == null ? '–' : n(jump.walked),
-            tone: ConceptTone.bad,
-          ),
-          ConceptStat(
-            label: 'Rows TurnScrollView built',
-            value: jump == null ? '–' : n(jump.built.length),
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'Looks done (ended)',
-            value: _timing == null ? '–' : '${_timing!.ended} ms',
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'Settled',
-            value: _timing == null ? '–' : '${_timing!.settled} ms',
-          ),
-        ],
-      ),
+      stats: [
+        ConceptStat(
+          label: 'rows a plain list walks',
+          value: jump == null ? '–' : n(jump.walked),
+          tone: ConceptTone.bad,
+        ),
+        ConceptStat(
+          label: 'rows built',
+          value: jump == null ? '–' : n(jump.built.length),
+          tone: ConceptTone.good,
+        ),
+        ConceptStat(
+          label: 'until it looks done',
+          value: _timing == null ? '–' : '${_timing!.ended} ms',
+        ),
+      ],
       code: _code,
     );
   }
@@ -253,7 +241,8 @@ class _JumpRail extends StatelessWidget {
             children: [
               Text('#0', style: text.muted.micro.tabular),
               const Spacer(),
-              Text('frames →', style: text.muted.micro),
+              if (!ConceptLayout.compactOf(context))
+                Text('frames →', style: text.muted.micro),
             ],
           ),
           const SizedBox(height: 6),
@@ -416,20 +405,33 @@ class _Row extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 64,
+              width: 56,
               child: Text('#$index', style: text.caption.tabular),
             ),
+            // Skeleton lines: the shape of a message, not its words.
             Expanded(
-              child: Text(
-                List.filled(lines, 'Message body that takes a line.').join(
-                  '\n',
-                ),
-                style: text.muted.caption,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  for (var line = 0; line < lines; line++)
+                    FractionallySizedBox(
+                      widthFactor: line == lines - 1
+                          ? 0.35 + ((index * 31 + line * 17) % 50) / 100
+                          : 1,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: target ? colors.brandMark : colors.muted,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const SizedBox(height: 8),
+                      ),
+                    ),
+                ],
               ),
             ),
           ],

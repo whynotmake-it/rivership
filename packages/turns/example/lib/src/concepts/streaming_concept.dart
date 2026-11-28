@@ -20,27 +20,15 @@ class StreamingConcept extends StatefulWidget {
 }
 
 const _reply = '''
-## Release plan
+## Rollout notes
 
-We ship the **pagination rework** on Thursday. Three things changed since the last review:
+We ship **Thursday at 10:00**, behind the `pagination_v2` flag. Read the [runbook](https://example.com/runbook) first, and **ping `#release`** if _anything_ looks off.
 
-- Older pages prepend with no visible shift.
-- Jumps lay out about one screen, however far they go.
-- The composer keeps the last message in view as it grows.
+- **Caches**: warm them with `make warm` the _night before_.
+- **Rate limits**: partners retry hard, so check the [limits page](https://example.com/limits).
+- **Rollback**: one command, `flags off pagination_v2`, and _no deploy_.
 
-```dart
-final doc = session.update(text, streaming: true);
-for (final block in doc.stable) cache[block.id] ??= render(block);
-```
-
-| Step | Owner | When |
-| :--- | :--- | :--- |
-| QA pass | Devon | Wed |
-| Rollout | Priya | Thu |
-
-> Rollback is one flag flip. Ping `#release` if the error rate moves.
-
-Questions go in the thread, and _thanks_ for the reviews!
+The **new** dashboard lives at [status](https://example.com/status). Thanks for the _careful_ reviews, and **good luck**!
 ''';
 
 /// Characters per second while playing.
@@ -78,6 +66,13 @@ class _StreamingConceptState extends State<StreamingConcept> {
     '// doc.pending: the only part parsed again, after completeMarkdown\n'
     '// closes half-written **bold**, `code` and [links](.',
   );
+
+  @override
+  void initState() {
+    super.initState();
+    // Open part-way through, mid-sentence, so there is something to see.
+    _seek((_reply.length * 0.45).round());
+  }
 
   @override
   void dispose() {
@@ -134,41 +129,9 @@ class _StreamingConceptState extends State<StreamingConcept> {
     });
   }
 
-  /// Moves to the next point in the stream where the tail has something
-  /// half written for completeMarkdown to repair.
-  void _nextRepair() {
-    bool needsRepair(int c) {
-      final streamed = _reply.substring(0, c);
-      return completeMarkdown(streamed) != streamed;
-    }
-
-    var c = _cursor + 1;
-    // Past the span being repaired now, to the start of the next one.
-    while (c < _reply.length && needsRepair(_cursor) && needsRepair(c)) {
-      c++;
-    }
-    for (; c < _reply.length; c++) {
-      if (needsRepair(c)) {
-        setState(() => _seek(c));
-        return;
-      }
-    }
-  }
-
-  static String _repairNote(String raw, String completed) {
-    if (raw == completed) return 'Nothing half written here.';
-    var p = 0;
-    while (p < raw.length && p < completed.length && raw[p] == completed[p]) {
-      p++;
-    }
-    final added = completed.substring(p).trim();
-    final dropped = raw.substring(p).trim();
-    if (added.isNotEmpty && dropped.isEmpty) return 'Closed with $added';
-    if (dropped.isNotEmpty && added.isEmpty) {
-      return 'Dropped a lone $dropped until text follows it';
-    }
-    return 'Repaired: $dropped → $added';
-  }
+  /// Whether the pending block is shown repaired, as a streaming
+  /// [CoilMarkdown] does, or raw.
+  var _repair = true;
 
   Widget _stable(MarkdownSegment segment) => _cache[segment.id] ??= _Segment(
     key: ValueKey(segment.id),
@@ -197,11 +160,6 @@ class _StreamingConceptState extends State<StreamingConcept> {
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
       children: [
-        if (_cursor == 0)
-          Text(
-            'Drag the scrubber or press play.',
-            style: text.muted.caption,
-          ),
         for (final segment in _doc.stable) _stable(segment),
         if (pending != null)
           _Segment(
@@ -209,136 +167,101 @@ class _StreamingConceptState extends State<StreamingConcept> {
             id: pending.id,
             source: pending.source,
             pending: true,
+            repair: _repair,
           ),
       ],
     );
 
     final tail = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
+        spacing: 6,
         children: [
-          Text('The pending tail, as streamed', style: text.muted.micro),
-          _Source(
-            raw: rawTail,
-            completed: completed,
-            showCompleted: false,
-          ),
           Text(
-            'After completeMarkdown, what gets parsed',
+            _repair
+                ? 'The last block as it is parsed: completeMarkdown closes '
+                      'what is half written'
+                : 'The last block as it is parsed: raw',
             style: text.muted.micro,
           ),
-          _Source(raw: rawTail, completed: completed, showCompleted: true),
-          Text(_repairNote(rawTail, completed), style: text.muted.micro),
+          _Source(raw: rawTail, completed: completed, showCompleted: _repair),
         ],
       ),
     );
 
     return ConceptPage(
       routeName: turnsStreamingRouteName,
-      lead:
-          'Drag through a reply as it streams in. A block freezes once the '
-          'text after it can no longer change it: it is parsed once and its '
-          'widget reused. Only the tail is parsed again on every token, '
-          'after completeMarkdown closes what is half written, so watch the '
-          'two boxes on the right around ** and backticks.',
-      controls: Column(
+      actions: [
+        CoilButton(
+          key: const Key('concept.streaming.play'),
+          size: CoilSize.compact,
+          leading: Icon(
+            _playing ? LucideIcons.pause : LucideIcons.play,
+            size: 14,
+          ),
+          onPressed: _togglePlay,
+          child: Text(_playing ? 'Pause' : 'Stream'),
+        ),
+        SizedBox(
+          width: 230,
+          child: PlaygroundToggle(
+            key: const Key('concept.streaming.repair'),
+            label: 'Repair half-written markup',
+            value: _repair,
+            onChanged: (v) => setState(() => _repair = v),
+          ),
+        ),
+        SizedBox(
+          width: 260,
+          child: CoilSlider(
+            key: const Key('concept.streaming.scrubber'),
+            value: _cursor.toDouble(),
+            max: _reply.length.toDouble(),
+            divisions: _reply.length,
+            size: CoilSize.compact,
+            label: const Text('Streamed'),
+            valueBuilder: (context, v) =>
+                Text('${v.round()} / ${_reply.length}'),
+            semanticLabel: 'Characters streamed',
+            onChanged: (v) => setState(() => _seek(v.round())),
+          ),
+        ),
+      ],
+      settings: [
+        PlaygroundChoice<_Speed>(
+          label: 'Speed',
+          value: _speed,
+          options: {for (final s in _Speed.values) s: s.label},
+          onChanged: (v) => setState(() => _speed = v),
+        ),
+      ],
+      stage: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
         children: [
-          Row(
-            children: [
-              CoilButton.icon(
-                key: const Key('concept.streaming.play'),
-                variant: CoilButtonVariant.secondary,
-                size: CoilSize.compact,
-                semanticLabel: _playing ? 'Pause' : 'Play',
-                icon: Icon(
-                  _playing ? LucideIcons.pause : LucideIcons.play,
-                  size: 14,
-                ),
-                onPressed: _togglePlay,
-              ),
-              const SizedBox(width: 6),
-              CoilButton(
-                key: const Key('concept.streaming.next_repair'),
-                variant: CoilButtonVariant.ghost,
-                size: CoilSize.compact,
-                leading: const Icon(LucideIcons.wrench, size: 14),
-                onPressed: _nextRepair,
-                child: const Text('Next repair'),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: CoilSlider(
-                  key: const Key('concept.streaming.scrubber'),
-                  value: _cursor.toDouble(),
-                  max: _reply.length.toDouble(),
-                  divisions: _reply.length,
-                  size: CoilSize.compact,
-                  label: const Text('Streamed'),
-                  valueBuilder: (context, v) =>
-                      Text('${v.round()} / ${_reply.length}'),
-                  semanticLabel: 'Characters streamed',
-                  onChanged: (v) => setState(() => _seek(v.round())),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(
-            width: 260,
-            child: PlaygroundChoice<_Speed>(
-              label: 'Play speed',
-              value: _speed,
-              options: {for (final s in _Speed.values) s: s.label},
-              onChanged: (v) => setState(() => _speed = v),
-            ),
-          ),
+          Expanded(child: segments),
+          SizedBox(height: 1, child: ColoredBox(color: colors.border)),
+          ColoredBox(color: colors.background, child: tail),
         ],
-      ),
-      stage: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 640;
-          final divider = ColoredBox(
-            color: colors.border,
-            child: wide
-                ? const SizedBox(width: 1, height: double.infinity)
-                : const SizedBox(height: 1, width: double.infinity),
-          );
-          final children = [
-            Expanded(flex: 3, child: segments),
-            divider,
-            Expanded(flex: 2, child: SingleChildScrollView(child: tail)),
-          ];
-          return wide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: children,
-                )
-              : Column(children: children);
-        },
       ),
       stageHeight: 500,
-      readout: ConceptStats(
-        children: [
-          ConceptStat(
-            label: 'Frozen blocks',
-            value: '${_doc.stable.length}',
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'Parsed on this token',
-            value: '${pending?.source.length ?? 0} chars',
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'Parsing it all would be',
-            value: '${streamed.length} chars',
-            tone: ConceptTone.bad,
-          ),
-        ],
-      ),
+      stats: [
+        ConceptStat(
+          label: 'blocks frozen',
+          value: '${_doc.stable.length}',
+          tone: ConceptTone.good,
+        ),
+        ConceptStat(
+          label: 'parsed on this token',
+          value: '${pending?.source.length ?? 0} chars',
+          tone: ConceptTone.good,
+        ),
+        ConceptStat(
+          label: 'without a session',
+          value: '${streamed.length} chars',
+          tone: ConceptTone.bad,
+        ),
+      ],
       code: _code,
     );
   }
@@ -352,11 +275,15 @@ class _Segment extends StatelessWidget {
     required this.source,
     required this.pending,
     super.key,
+    this.repair = true,
   });
 
   final int id;
   final String source;
   final bool pending;
+
+  /// Whether a pending block closes its half-written markup.
+  final bool repair;
 
   @override
   Widget build(BuildContext context) {
@@ -383,7 +310,7 @@ class _Segment extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              CoilMarkdown(source, streaming: pending),
+              CoilMarkdown(source, streaming: pending && repair),
             ],
           ),
         ),
@@ -406,7 +333,7 @@ class _Source extends StatelessWidget {
   final String completed;
   final bool showCompleted;
 
-  static const _window = 220;
+  static const _window = 160;
 
   @override
   Widget build(BuildContext context) {

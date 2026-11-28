@@ -3,16 +3,110 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart';
 import 'package:motor/motor.dart';
 import 'package:turns/src/scroll/turn_scroll_controller.dart';
 import 'package:turns/src/scroll/turn_scroll_motion.dart';
 import 'package:turns/src/scroll/turn_scroll_notification.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
 
+/// What the scroll position is holding on to while content and insets change.
+///
+/// One of these is current at a time (see [TurnScrollEngineMixin.anchor]) and
+/// is resolved in one place, [TurnScrollEngineMixin.adjustPixelsOnDimensions],
+/// every time the scrollable's dimensions are applied.
+@internal
+sealed class TurnViewAnchor {
+  const TurnViewAnchor();
+}
+
+/// Nothing is held: the offset stays where the user left it, apart from
+/// keeping content glued above a moving bottom inset.
+@internal
+final class FreeAnchor extends TurnViewAnchor {
+  /// Creates the free anchor.
+  const FreeAnchor();
+}
+
+/// The bottom: the offset follows `maxScrollExtent`.
+///
+/// While [settling] (the first layout, or after a teleport) the extent is
+/// still being measured, so the view jumps to the bottom for a few passes
+/// until it is exact. Afterwards the anchor is dropped, or, when the view
+/// follows the bottom, kept so growth at the bottom stays in view: a spring
+/// flies after the growing bottom and redirects as it keeps moving.
+@internal
+final class BottomAnchor extends TurnViewAnchor {
+  /// Creates a bottom anchor.
+  BottomAnchor({required this.settling, this.lead = 0});
+
+  /// How far short of the bottom to settle: where a long flight's glide
+  /// starts, so the frame after a teleport already shows that place and never
+  /// the bottom itself.
+  final double lead;
+
+  /// Whether the bottom extent is still being measured.
+  bool settling;
+
+  /// Number of passes spent settling.
+  int passes = 0;
+
+  /// Whether a flight after the bottom is scheduled for the end of the frame.
+  bool flightPending = false;
+}
+
+/// A pinned turn: its prompt flies to the anchor position once, then stays
+/// there while earlier content changes, until the user scrolls.
+@internal
+final class PinAnchor extends TurnViewAnchor {
+  /// Creates a pin anchor for the item [id].
+  PinAnchor(this.id);
+
+  /// Identity of the pinned item.
+  final Object id;
+
+  /// Whether the flight to the anchor position has not started yet.
+  bool flightPending = true;
+
+  /// Number of times the flight was postponed for lack of dimensions.
+  int retries = 0;
+
+  /// Whether the turn has fit the viewport at some point (space was reserved
+  /// below it). Only then does outgrowing it hand over to following the
+  /// bottom, so pinning a turn that was already long does not scroll past it.
+  bool fitted = false;
+
+  /// The bottom anchor this pin handed over to when its turn outgrew the
+  /// viewport. A flight toward the pin redirects to the bottom for it.
+  BottomAnchor? followedBy;
+}
+
+/// An item at an alignment in the usable viewport, kept until the view has
+/// measured enough to place it exactly (an initial open, or after a teleport).
+@internal
+final class ItemAnchor extends TurnViewAnchor {
+  /// Creates an item anchor.
+  const ItemAnchor(this.id, this.alignment, {this.lead = 0});
+
+  /// Identity of the item.
+  final Object id;
+
+  /// Usable-viewport alignment, `0.0` top to `1.0` bottom.
+  final double alignment;
+
+  /// How far short of the item to settle, in scroll offset (signed: the
+  /// direction the flight comes from): where a long flight's glide starts.
+  final double lead;
+}
+
 /// Shared scroll engine mixin backing `TurnScrollView` and
 /// `CustomTurnScrollView` so controller lifecycle, Motor spring pinning,
 /// keyboard inset anchoring, item extent tracking, and `TurnScrollScope`
 /// wiring are never duplicated.
+///
+/// Every member is internal to this package, even those the public state
+/// classes expose by mixing this in.
+@internal
 mixin TurnScrollEngineMixin<T extends StatefulWidget>
     on State<T>, FixedTickerProviderStateMixin<T>
     implements TurnScrollDelegate {
@@ -44,6 +138,23 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Optional content padding.
   EdgeInsetsGeometry? get widgetPadding;
 
+  /// Whether the bottom extent is exact: the last item is laid out, so
+  /// `maxScrollExtent` no longer depends on estimates.
+  bool hasExactBottomExtent();
+
+  /// Where an [ItemAnchor] wants the offset to be, or `null` when the item is
+  /// unknown (the anchor is then dropped).
+  double? resolveItemAnchor(
+    ItemAnchor anchor, {
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+  }) => null;
+
+  /// Pixels to add to the offset because the viewport's center moved (taken,
+  /// so it applies once).
+  double takePendingCenterShift() => 0;
+
   /// Whether [id] can currently be pinned by this view.
   bool canPinId(Object id) => true;
 
@@ -60,26 +171,45 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Currently attached item render boxes.
   final mountedBoxes = <Object, RenderBox>{};
 
+  TurnViewAnchor _anchor = const FreeAnchor();
+
+  /// What the view is currently holding on to.
+  TurnViewAnchor get anchor => _anchor;
+
+  /// Replaces the current [anchor].
+  void setAnchor(TurnViewAnchor next, {bool sync = true}) {
+    _anchor = next;
+    if (!sync) return;
+    turnController.updatePinActive(active: next is PinAnchor);
+    syncAutoScrolling();
+  }
+
   /// Whether the current [widgetPinnedId] still owns auto-pinning (cleared
   /// immediately on any user scroll).
-  bool pinnedActive = false;
+  bool get pinnedActive => _anchor is PinAnchor;
 
-  /// Pending pin animation queued for after the new pinned item's first layout.
-  bool pendingPinScroll = false;
+  /// Whether the view keeps the bottom in view as content grows while the
+  /// user is at the bottom.
+  bool get widgetFollowBottom;
 
-  /// Monotonic counter invalidating superseded post-frame pin callbacks.
-  int pinEpoch = 0;
-  var _pinRetries = 0;
+  /// Whether the content moves with the bottom edge of the view when that
+  /// edge moves (a keyboard, the view's own height, the safe area, padding).
+  bool get widgetShiftWithBottomEdge;
 
   /// Monotonic counter invalidating in-flight async navigation coroutines.
   int navEpoch = 0;
+
+  /// The [navEpoch] of a flight to the bottom, set by `scrollToBottom` when it
+  /// starts one. While that flight runs, the content stays glued above a
+  /// moving bottom inset (a keyboard opening or closing), like a view at rest.
+  int? bottomFlightEpoch;
   int? _activeNavigationEpoch;
 
-  /// Whether the first layout should open scrolled to the bottom.
-  bool needsInitialBottomJump = false;
+  /// How many passes a bottom anchor may spend settling.
+  int get maxBottomSettlePasses;
 
-  /// Number of initial bottom-jump passes attempted so far.
-  int initialBottomPasses = 0;
+  /// Distance from the bottom within which the user counts as at the bottom.
+  static const bottomTolerance = 2.0;
 
   /// Effective clearances resolved from MediaQuery + [widgetPadding].
   double effectiveTop = 0;
@@ -92,6 +222,20 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
 
   /// Effective right clearance.
   double effectiveRight = 0;
+
+  /// Whether animations are disabled (reduced motion), as of the last build.
+  ///
+  /// Cached so layout-time decisions do not read [MediaQuery].
+  bool animationsDisabled = false;
+
+  /// Whether following the bottom jumps instead of flying: animations are
+  /// disabled, or the auto-scroll motion takes no time.
+  bool get followsInstantly =>
+      animationsDisabled ||
+      switch (resolvedMotion) {
+        CurvedMotion(:final duration) => duration == Duration.zero,
+        _ => false,
+      };
 
   /// Previous usable bottom coordinate (`viewportExtent - effectiveBottom`)
   /// used to keep content glued above a rising/falling keyboard.
@@ -142,18 +286,12 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     _extentSum = 0;
   }
 
-  void _setPinnedActive({required bool active}) {
-    pinnedActive = active;
-    turnController.updatePinActive(active: active);
-  }
-
   /// Initializes controller attachment and initial pin state.
   void initEngine() {
     turnController.attachDelegate(this);
     final pin = widgetPinnedId;
     if (pin != null && canPinId(pin)) {
-      _setPinnedActive(active: true);
-      pendingPinScroll = true;
+      setAnchor(PinAnchor(pin));
       schedulePinScroll();
     } else {
       turnController.updatePinActive(active: false);
@@ -180,35 +318,55 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }
 
   /// Reconciles [widgetPinnedId] transitions during `didUpdateWidget`.
-  void updateEnginePinnedId(
-    Object? oldPinnedId, {
-    VoidCallback? onPinActivated,
-  }) {
+  void updateEnginePinnedId(Object? oldPinnedId) {
     if (widgetPinnedId == oldPinnedId) return;
     final pin = widgetPinnedId;
     if (pin != null && canPinId(pin)) {
-      _setPinnedActive(active: true);
-      pendingPinScroll = true;
-      _pinRetries = 0;
-      needsInitialBottomJump = false;
-      syncAutoScrolling();
-      onPinActivated?.call();
+      setAnchor(PinAnchor(pin));
       schedulePinScroll();
+    } else if (_anchor case BottomAnchor(settling: false)) {
+      // The pinned turn had outgrown the viewport and the view follows the
+      // bottom: clearing the pin does not change that.
+      navEpoch++;
     } else {
       final pos = turnPosition;
       final wasAtBottom =
           pos != null &&
           pos.hasPixels &&
           pos.hasContentDimensions &&
-          (pos.maxScrollExtent - pos.pixels) <= 2;
-      _setPinnedActive(active: false);
-      pendingPinScroll = false;
-      pinEpoch++;
-      if (oldPinnedId != null && wasAtBottom) {
-        needsInitialBottomJump = true;
-        initialBottomPasses = 0;
-      }
-      syncAutoScrolling();
+          (pos.maxScrollExtent - pos.pixels) <= bottomTolerance;
+      // Clearing the pin at the bottom stays at the bottom, whatever the
+      // reserved space gives back.
+      setAnchor(
+        oldPinnedId != null && wasAtBottom
+            ? BottomAnchor(settling: true)
+            : const FreeAnchor(),
+      );
+      navEpoch++;
+    }
+  }
+
+  /// Reconciles [widgetFollowBottom] changes during `didUpdateWidget`.
+  void updateEngineFollowBottom({required bool wasFollowing}) {
+    if (widgetFollowBottom == wasFollowing) return;
+    final current = _anchor;
+    if (widgetFollowBottom) {
+      _armFollowBottomIfAtBottom();
+    } else if (current is BottomAnchor && !current.settling) {
+      setAnchor(const FreeAnchor());
+    }
+  }
+
+  void _armFollowBottomIfAtBottom() {
+    if (!widgetFollowBottom ||
+        _anchor is! FreeAnchor ||
+        _activeNavigationEpoch != null) {
+      return;
+    }
+    final pos = turnPosition;
+    if (pos == null || !pos.hasPixels || !pos.hasContentDimensions) return;
+    if ((pos.maxScrollExtent - pos.pixels).abs() <= bottomTolerance) {
+      setAnchor(BottomAnchor(settling: false));
     }
   }
 
@@ -229,11 +387,14 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Whether this view is currently executing a programmatic scroll flight
   /// (`scrollTo`, `scrollToBottom`, active `pinnedId` scroll, or initial
   /// bottom positioning).
-  bool get isAutoScrolling =>
-      _activeNavigationEpoch != null ||
-      needsInitialBottomJump ||
-      pendingPinScroll ||
-      (turnPosition?.isTrackingTarget ?? false);
+  bool get isAutoScrolling {
+    final current = _anchor;
+    return _activeNavigationEpoch != null ||
+        (current is BottomAnchor &&
+            (current.settling || current.flightPending)) ||
+        (current is PinAnchor && current.flightPending) ||
+        (turnPosition?.isTrackingTarget ?? false);
+  }
 
   /// Whether this view is currently driven by programmatic scrolling
   /// (`scrollTo`, `scrollToBottom`, pin animation, initial positioning, or
@@ -260,6 +421,9 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     if (_activeNavigationEpoch != epoch) return;
     _activeNavigationEpoch = null;
     syncAutoScrolling();
+    // A flight that ended at the bottom may have come to rest before it was
+    // over as far as the engine is concerned.
+    _armFollowBottomIfAtBottom();
   }
 
   /// Performs a programmatic `jumpTo` so any resulting [TurnScrollNotification]
@@ -267,18 +431,39 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   void programmaticJumpTo(TurnScrollPosition pos, double value) {
     _inProgrammaticJump = true;
     try {
-      pos.jumpTo(value);
+      pos.internalJumpTo(value);
     } finally {
       _inProgrammaticJump = false;
     }
   }
 
   /// Wraps [child] to dispatch a [TurnScrollNotification] alongside Flutter's
-  /// standard [ScrollUpdateNotification] on every scroll update.
+  /// standard scroll notifications:
+  ///
+  /// - on every [ScrollUpdateNotification];
+  /// - on every [OverscrollNotification] (a drag against a clamped edge, where
+  ///   the offset itself does not move);
+  /// - on every [ScrollMetricsNotification] (the content or viewport changed
+  ///   size without scrolling, for example a first page that is shorter than
+  ///   the viewport and so can never be scrolled to its edge).
+  ///
+  /// The notification is dispatched from this state's own context, above this
+  /// listener, so it never reaches it again. Notifications from scrollables
+  /// nested in an item (a horizontal code block) are not turned into one.
   Widget wrapWithTurnNotification(Widget child) =>
-      NotificationListener<ScrollUpdateNotification>(
+      NotificationListener<Notification>(
         onNotification: (notification) {
-          final metrics = notification.metrics;
+          final ScrollMetrics metrics;
+          switch (notification) {
+            case ScrollUpdateNotification(depth: 0):
+              metrics = notification.metrics;
+            case OverscrollNotification(depth: 0):
+              metrics = notification.metrics;
+            case ScrollMetricsNotification(depth: 0):
+              metrics = notification.metrics;
+            default:
+              return false;
+          }
           TurnScrollNotification(
             metrics: metrics,
             context: context,
@@ -316,6 +501,28 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         contentPadding.bottom;
     effectiveLeft = safe.left + contentPadding.left;
     effectiveRight = safe.right + contentPadding.right;
+    animationsDisabled = MediaQuery.disableAnimationsOf(context);
+  }
+
+  /// The mounted, laid-out box of item [id], or `null` when it is not
+  /// mounted (or only kept alive offscreen, where its offsets are stale).
+  RenderBox? mountedBoxFor(Object id) {
+    final box = mountedBoxes[id];
+    if (box == null ||
+        !box.attached ||
+        !box.hasSize ||
+        isKeptAliveOffscreen(box)) {
+      return null;
+    }
+    return box;
+  }
+
+  /// [mountedBoxFor] with the item's measured extent, for
+  /// [RenderSliverTurnStage.anchorBoxOf].
+  ({RenderBox box, double extent})? anchorFor(Object id) {
+    final box = mountedBoxFor(id);
+    final extent = extents[id];
+    return box == null || extent == null ? null : (box: box, extent: extent);
   }
 
   /// Callback passed to [TurnScrollScope.onItemLayout].
@@ -346,30 +553,32 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
   }
 
-  /// Schedules a post-frame pin scroll for [widgetPinnedId].
+  /// Schedules a post-frame flight of the current pin anchor to its resting
+  /// position.
   void schedulePinScroll() {
-    final epoch = ++pinEpoch;
+    final pin = _anchor;
+    if (pin is! PinAnchor) return;
+    pin.flightPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || epoch != pinEpoch || !pinnedActive || !pendingPinScroll) {
-        return;
-      }
-      _runPinScroll();
+      if (!mounted || !identical(_anchor, pin) || !pin.flightPending) return;
+      _runPinScroll(pin);
     });
   }
 
-  void _runPinScroll() {
+  void _runPinScroll(PinAnchor pin) {
     final pos = turnPosition;
     if (pos == null || !pos.hasContentDimensions || !pos.hasPixels) {
-      if (++_pinRetries <= _maxPinRetries) {
+      if (++pin.retries <= _maxPinRetries) {
         schedulePinScroll();
       } else {
-        pendingPinScroll = false;
+        pin.flightPending = false;
         syncAutoScrolling();
       }
       return;
     }
-    pendingPinScroll = false;
-    _pinRetries = 0;
+    pin
+      ..flightPending = false
+      ..retries = 0;
     final target = pinTargetOffset() ?? pos.maxScrollExtent;
     final animate = !MediaQuery.disableAnimationsOf(context);
     if (!animate) {
@@ -377,16 +586,22 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       syncAutoScrolling();
       return;
     }
-    final pinnedId = widgetPinnedId;
     unawaited(
       pos.animateToTarget(
         motion: resolvedMotion,
         vsync: this,
         resolveTarget: () {
-          if (!mounted || !pinnedActive || widgetPinnedId != pinnedId) {
-            return null;
+          if (!mounted) return null;
+          final current = _anchor;
+          if (identical(current, pin)) {
+            return pinTargetOffset() ?? pos.maxScrollExtent;
           }
-          return pinTargetOffset() ?? pos.maxScrollExtent;
+          // The turn outgrew the viewport mid-flight: carry on to the bottom
+          // with the velocity the flight already has.
+          if (current is BottomAnchor && identical(current, pin.followedBy)) {
+            return pos.maxScrollExtent;
+          }
+          return null;
         },
       ),
     );
@@ -421,6 +636,46 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return obstruction;
   }
 
+  /// The pin offset from what the turn stage measured in its last layout.
+  ///
+  /// Reads no render box sizes, so it is safe to call while the viewport is
+  /// applying its dimensions (mid-layout), unlike a reveal offset. Only
+  /// available when the stage wraps the item list (`SliverTurnReserve`).
+  double? _measuredPinTarget(
+    Object pinnedId,
+    TurnScrollPosition pos, {
+    bool clamp = true,
+  }) {
+    final stage = activeTurnStage;
+    final extent = extents[pinnedId];
+    if (stage == null ||
+        extent == null ||
+        !stage.attached ||
+        stage.anchorBoxOf == null ||
+        stage.anchorId != pinnedId ||
+        !stage.anchorMeasured) {
+      return null;
+    }
+    final viewport = stage.parent;
+    if (viewport is! RenderViewport) return null;
+    final obstruction = pinnedObstructionFor(stage);
+    final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
+    final usable = math.max<double>(
+      0,
+      pos.viewportDimension - topInset - effectiveBottom,
+    );
+    final minExtent = RenderSliverTurnStage.computeMinExtent(
+      usableExtent: usable,
+      anchorExtent: extent,
+      anchorConfig: effectiveAnchorConfig,
+    );
+    final itemTop = viewport.scrollOffsetOf(stage, stage.anchorOffset);
+    final target = itemTop + (minExtent - usable) - topInset;
+    return clamp
+        ? target.clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        : target;
+  }
+
   /// Computes the ideal scroll offset to pin [widgetPinnedId] inside the usable
   /// viewport.
   double? pinTargetOffset() {
@@ -432,6 +687,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         !pos.hasContentDimensions) {
       return null;
     }
+    final measured = _measuredPinTarget(pinnedId, pos);
+    if (measured != null) return measured;
     final box = mountedBoxes[pinnedId];
     if (box == null ||
         !box.attached ||
@@ -510,11 +767,176 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return raw.clamp(minScrollExtent, maxScrollExtent);
   }
 
-  /// Applies keyboard/bottom-edge inset anchoring after subclass-specific
-  /// dimension adjustments.
+  @override
+  double? adjustPixelsOnDimensions({
+    required double pixels,
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+    double? previousMaxScrollExtent,
+  }) {
+    final usableBottom = viewportDimension - effectiveBottom;
+    final prevUsableBottom = lastUsableBottom;
+    lastUsableBottom = usableBottom;
+    final centerShift = takePendingCenterShift();
+    final pos = turnPosition;
+
+    // The one place the current anchor decides where the offset goes.
+    switch (_anchor) {
+      case final ItemAnchor item:
+        final target = resolveItemAnchor(
+          item,
+          minScrollExtent: minScrollExtent,
+          maxScrollExtent: maxScrollExtent,
+          viewportDimension: viewportDimension,
+        );
+        if (target != null) return target;
+        setAnchor(const FreeAnchor(), sync: false);
+      case final BottomAnchor bottom:
+        if (bottom.settling) {
+          bottom.passes++;
+          if (hasExactBottomExtent() ||
+              maxScrollExtent <= minScrollExtent ||
+              bottom.passes >= maxBottomSettlePasses) {
+            bottom.settling = false;
+            // Settled short of the bottom, a flight takes it from here.
+            if (!widgetFollowBottom || bottom.lead != 0) {
+              setAnchor(const FreeAnchor(), sync: false);
+            }
+          }
+          return maxScrollExtent - bottom.lead;
+        }
+        // Following without a flight: the bottom, at once.
+        if (followsInstantly) return maxScrollExtent;
+      // Following with a flight: see below, after the inset is accounted for.
+      case final PinAnchor pin:
+        if (reservedTrailingSpace > 0.5) pin.fitted = true;
+        if (pos != null && _outgrewPin(pin, pos, pixels, maxScrollExtent)) {
+          final bottom = pin.followedBy = BottomAnchor(settling: false);
+          setAnchor(bottom, sync: false);
+          _syncAnchorAfterLayout();
+          if (followsInstantly) return maxScrollExtent;
+          // A flight toward the pin redirects itself; otherwise one starts
+          // below.
+          break;
+        }
+        // Once the flight has settled the pinned item holds its place while
+        // content around it changes.
+        if (!pin.flightPending && pos != null && !pos.isTrackingTarget) {
+          final target = _measuredPinTarget(pin.id, pos);
+          if (target != null) return target;
+        }
+      case FreeAnchor():
+        break;
+    }
+
+    final wasAtMax =
+        previousMaxScrollExtent != null &&
+        pixels >= previousMaxScrollExtent - bottomTolerance;
+    final adjusted = applyBottomEdgeDelta(
+      nextPixels: pixels + centerShift,
+      shifted: centerShift != 0,
+      wasAtMax: wasAtMax,
+      prevUsableBottom: prevUsableBottom,
+      usableBottom: usableBottom,
+      minScrollExtent: minScrollExtent,
+      maxScrollExtent: maxScrollExtent,
+    );
+
+    // Following the bottom with a flight: the content grew below the fold.
+    if (_anchor case final BottomAnchor bottom) {
+      final next = adjusted ?? pixels;
+      if (next > maxScrollExtent) return maxScrollExtent;
+      if (maxScrollExtent - next > 0.5) _scheduleFollowFlight(bottom);
+    }
+    return adjusted;
+  }
+
+  /// Whether the pinned turn of [pin] has outgrown the viewport while the
+  /// view follows the bottom: no space is reserved below it any more and the
+  /// bottom is past where the pin rests.
+  bool _outgrewPin(
+    PinAnchor pin,
+    TurnScrollPosition pos,
+    double pixels,
+    double maxExtent,
+  ) {
+    if (!widgetFollowBottom ||
+        !pin.fitted ||
+        pin.flightPending ||
+        reservedTrailingSpace > 0.5) {
+      return false;
+    }
+    // Without a measured resting place (a `SliverTurnStage`), a pin that has
+    // landed rests where it is.
+    final rest =
+        _measuredPinTarget(pin.id, pos, clamp: false) ??
+        (pos.isTrackingTarget ? null : pixels);
+    return rest != null && maxExtent - rest > bottomTolerance;
+  }
+
+  /// Starts a flight after the bottom at the end of the frame (a flight cannot
+  /// start while the viewport is laying out), unless one is on its way.
+  void _scheduleFollowFlight(BottomAnchor bottom) {
+    if (bottom.flightPending || (turnPosition?.isTrackingTarget ?? false)) {
+      return;
+    }
+    bottom.flightPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      bottom.flightPending = false;
+      if (!mounted) return;
+      final pos = turnPosition;
+      if (identical(_anchor, bottom) &&
+          pos != null &&
+          pos.hasPixels &&
+          pos.hasContentDimensions &&
+          !pos.isTrackingTarget) {
+        unawaited(followBottomFlight(pos, bottom));
+      }
+      syncAutoScrolling();
+    });
+  }
+
+  /// Flies to the bottom and keeps flying after it while [bottom] is the
+  /// anchor: each time the content grows the spring redirects to the new
+  /// bottom with the velocity it has.
+  ///
+  /// [estimate] stands in for `maxScrollExtent` while the bottom extent is
+  /// not exact yet.
+  Future<bool> followBottomFlight(
+    TurnScrollPosition pos,
+    BottomAnchor bottom, {
+    Motion? motion,
+    double Function()? estimate,
+  }) => pos.animateToTarget(
+    motion: motion ?? resolvedMotion,
+    vsync: this,
+    resolveTarget: () {
+      if (!mounted || !identical(_anchor, bottom)) return null;
+      if (estimate != null && !hasExactBottomExtent()) return estimate();
+      return pos.maxScrollExtent;
+    },
+  );
+
+  /// Reports a change of [anchor] made during layout once the frame is done,
+  /// when listeners may rebuild.
+  void _syncAnchorAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      turnController.updatePinActive(active: pinnedActive);
+      syncAutoScrolling();
+    });
+  }
+
+  /// Moves the content with the bottom edge of the view when it moves, for
+  /// a view that shifts with it (`shiftWithBottomEdge`) or follows the
+  /// bottom; otherwise only keeps the offset from resting past the bottom.
+  ///
+  /// A view that was at the bottom stays at the bottom when the edge moves.
   double? applyBottomEdgeDelta({
     required double nextPixels,
     required bool shifted,
+    required bool wasAtMax,
     required double? prevUsableBottom,
     required double usableBottom,
     required double minScrollExtent,
@@ -533,25 +955,52 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
 
     final pos = turnPosition;
+    final current = _anchor;
+    // Unless asked to, or following the bottom, the content keeps its offset
+    // like any scroll view's; it only never rests past the bottom.
+    if (!widgetShiftWithBottomEdge && current is! BottomAnchor) {
+      return shifted || nextPixels > maxScrollExtent
+          ? nextPixels.clamp(minScrollExtent, maxScrollExtent)
+          : null;
+    }
+
     // A view resting on its top edge (opened at the top, or scrolled all the
     // way up) keeps its top when the bottom inset changes: shifting would
     // scroll the reader away from what they are looking at.
     final atTop =
         nextPixels <= minScrollExtent + 0.5 &&
         maxScrollExtent > minScrollExtent;
-    if (atTop || pendingPinScroll || (pos != null && pos.isTrackingTarget)) {
+    // A flight to an item or a pin aims at a place measured from the top, so
+    // the inset leaves it alone. A flight to the bottom moves with the inset
+    // where that carries the content the way the flight goes: see below.
+    final flyingToBottom =
+        bottomFlightEpoch == navEpoch || current is BottomAnchor;
+    if (atTop ||
+        (current is PinAnchor && current.flightPending) ||
+        (pos != null && pos.isTrackingTarget && !flyingToBottom)) {
       return shifted
           ? nextPixels.clamp(minScrollExtent, maxScrollExtent)
           : null;
     }
 
-    if (pinnedActive) {
-      final turnStage = activeTurnStage;
-      if (turnStage != null &&
-          turnStage.attached &&
-          turnStage.reservedTrailingSpace > 0.5) {
-        return maxScrollExtent;
-      }
+    // At the bottom before, at the bottom after: with trailing space reserved
+    // for a pinned turn the maximum does not move by the inset, so shifting by
+    // the inset would carry the reader away from the bottom.
+    if (wasAtMax) return maxScrollExtent;
+
+    // On its way to the bottom, the content only ever moves up. A bottom edge
+    // coming up (a keyboard opening) carries it up with the edge, so nothing
+    // above the composer is covered. A bottom edge going down (a keyboard
+    // closing) would carry it down, against the flight: the content stays
+    // where it is instead, the space below fills with what comes next, and
+    // the flight carries on. It never rests past the bottom.
+    final inFlight =
+        (pos != null && pos.isTrackingTarget) ||
+        (current is BottomAnchor && current.flightPending);
+    if (flyingToBottom && inFlight && bottomEdgeDelta < 0) {
+      return shifted || nextPixels > maxScrollExtent
+          ? nextPixels.clamp(minScrollExtent, maxScrollExtent)
+          : null;
     }
 
     return (nextPixels + bottomEdgeDelta).clamp(
@@ -559,6 +1008,18 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       maxScrollExtent,
     );
   }
+
+  /// Everything above the bottom clearance, in scroll offset terms: what
+  /// `maxScrollExtent` leaves once the bottom inset is taken out. A flight
+  /// that freezes this (rather than `maxScrollExtent`) still lands at the true
+  /// bottom when the inset changes mid-flight.
+  double contentEndOf(TurnScrollPosition pos) =>
+      pos.maxScrollExtent + pos.viewportDimension - effectiveBottom;
+
+  /// The offset of the bottom for a [contentEnd] from [contentEndOf], with the
+  /// bottom clearance as it is now.
+  double bottomOffsetFor(TurnScrollPosition pos, double contentEnd) =>
+      contentEnd + effectiveBottom - pos.viewportDimension;
 
   /// Waits for the end of the next frame.
   Future<void> nextFrame() {
@@ -569,14 +1030,12 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return completer.future;
   }
 
-  /// Clears active pinning and invalidates pending pin/navigation epochs
-  /// without syncing [TurnScrollController.isAutoScrolling] yet.
+  /// Releases whatever the view was holding on to and invalidates pending
+  /// navigation, without syncing [TurnScrollController.isAutoScrolling] yet.
   void resetAutoScrollState() {
-    _setPinnedActive(active: false);
-    pendingPinScroll = false;
-    needsInitialBottomJump = false;
+    setAnchor(const FreeAnchor(), sync: false);
+    turnController.updatePinActive(active: false);
     _activeNavigationEpoch = null;
-    pinEpoch++;
     navEpoch++;
   }
 
@@ -585,6 +1044,9 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     resetAutoScrollState();
     syncAutoScrolling();
   }
+
+  @override
+  void onScrollIdle() => _armFollowBottomIfAtBottom();
 
   @override
   void onMetricsChanged(double pixels, double maxScrollExtent) {

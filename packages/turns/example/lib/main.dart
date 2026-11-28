@@ -1,10 +1,13 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:coil/coil.dart';
 import 'package:flutter/widgets.dart';
+import 'package:turns_example/src/concepts/following_concept.dart';
 import 'package:turns_example/src/concepts/jumps_concept.dart';
+import 'package:turns_example/src/concepts/keyboard_concept.dart';
 import 'package:turns_example/src/concepts/pagination_concept.dart';
 import 'package:turns_example/src/concepts/pinning_concept.dart';
 import 'package:turns_example/src/concepts/prepend_concept.dart';
+import 'package:turns_example/src/concepts/sections_concept.dart';
 import 'package:turns_example/src/concepts/streaming_concept.dart';
 import 'package:turns_example/src/demos/ai_assistant_demo.dart';
 import 'package:turns_example/src/demos/imessage_demo.dart';
@@ -85,18 +88,12 @@ List<AutoRoute> turnsRoutesFor({VoidCallback? onHome}) => [
         type: _pageRouteType,
         builder: (context, state) => const OnboardingDemo(),
       ),
-      for (final (concept, page) in <(TurnsDemoEntry, Widget Function())>[
-        (turnsConcepts[0], PinningConcept.new),
-        (turnsConcepts[1], PrependConcept.new),
-        (turnsConcepts[2], PaginationConcept.new),
-        (turnsConcepts[3], JumpsConcept.new),
-        (turnsConcepts[4], StreamingConcept.new),
-      ])
+      for (final concept in turnsConcepts)
         NamedRouteDef(
           name: concept.routeName,
           path: concept.path,
           type: _pageRouteType,
-          builder: (context, state) => page(),
+          builder: (context, state) => _conceptPages[concept.routeName]!(),
         ),
       NamedRouteDef(
         name: turnsOverviewRouteName,
@@ -107,6 +104,18 @@ List<AutoRoute> turnsRoutesFor({VoidCallback? onHome}) => [
     ],
   ),
 ];
+
+/// Each concept's page, by route name.
+final _conceptPages = <String, Widget Function()>{
+  turnsPinningRouteName: PinningConcept.new,
+  turnsFollowingRouteName: FollowingConcept.new,
+  turnsStreamingRouteName: StreamingConcept.new,
+  turnsKeyboardRouteName: KeyboardConcept.new,
+  turnsPrependRouteName: PrependConcept.new,
+  turnsPaginationRouteName: PaginationConcept.new,
+  turnsJumpsRouteName: JumpsConcept.new,
+  turnsSectionsRouteName: SectionsConcept.new,
+};
 
 /// The gallery's routes with an inert brand header. See [turnsRoutesFor].
 final turnsRoutes = turnsRoutesFor();

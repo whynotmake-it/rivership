@@ -70,6 +70,9 @@ class TurnScrollFuture implements Future<bool> {
 }
 
 /// Delegate connecting [TurnScrollController] to its attached scroll view.
+///
+/// Implemented by the turn scroll views; not for use outside this package.
+@internal
 abstract interface class TurnScrollDelegate {
   /// Scrolls to where the bottom was when called.
   ///
@@ -109,12 +112,20 @@ abstract interface class TurnScrollDelegate {
   /// Called synchronously during [ScrollPosition.applyContentDimensions] so
   /// initial positioning, center shifts, and keyboard-inset anchoring can
   /// adjust pixels without a 1-frame flash.
+  ///
+  /// [previousMaxScrollExtent] is the maximum before this update, or `null`
+  /// for the first one.
   double? adjustPixelsOnDimensions({
     required double pixels,
     required double minScrollExtent,
     required double maxScrollExtent,
     required double viewportDimension,
+    double? previousMaxScrollExtent,
   });
+
+  /// Called when the position comes to rest (no drag, fling or flight is
+  /// running).
+  void onScrollIdle();
 
   /// Called whenever scroll metrics or pixels change so `isAwayFromBottom` and
   /// `distanceFromBottom` stay current.
@@ -168,6 +179,7 @@ class TurnScrollController extends ScrollController {
   ValueListenable<bool> get isAutoScrolling => _isAutoScrolling;
 
   /// Attaches the owning view's delegate. Internal to turn scroll views.
+  @internal
   void attachDelegate(TurnScrollDelegate delegate) {
     _delegate = delegate;
     for (final position in positions) {
@@ -178,6 +190,7 @@ class TurnScrollController extends ScrollController {
   }
 
   /// Detaches the owning view's delegate. Internal to turn scroll views.
+  @internal
   void detachDelegate(TurnScrollDelegate delegate) {
     if (!identical(_delegate, delegate)) return;
     _delegate = null;
@@ -190,6 +203,7 @@ class TurnScrollController extends ScrollController {
 
   /// Updates the observable bottom-distance notifiers. Internal to turn scroll
   /// views.
+  @internal
   void updateBottomDistance(double distance, {required double threshold}) {
     if (_disposed) return;
     _pendingDistanceBottom = math.max(0, distance);
@@ -198,6 +212,7 @@ class TurnScrollController extends ScrollController {
   }
 
   /// Updates [isPinActive]. Internal to turn scroll views.
+  @internal
   void updatePinActive({required bool active}) {
     if (_disposed) return;
     _pendingPinActive = active;
@@ -205,6 +220,7 @@ class TurnScrollController extends ScrollController {
   }
 
   /// Updates [isAutoScrolling]. Internal to turn scroll views.
+  @internal
   void updateAutoScrolling({required bool active}) {
     if (_disposed) return;
     _pendingAutoScrolling = active;
@@ -253,6 +269,10 @@ class TurnScrollController extends ScrollController {
   /// When the last item is virtualized/offscreen, the spring converges across
   /// unmeasured items as they lay out and freezes as soon as the last item
   /// lays out, so newly streaming tokens never cause jittery chasing.
+  ///
+  /// In a view that follows the bottom (`followBottom`), the flight follows it
+  /// instead: it lands wherever the content has grown to by then, and the
+  /// view keeps following from there.
   ///
   /// Pass [motion] to override the scroll view's `autoScrollMotion` for this
   /// flight. Under `MediaQuery.disableAnimationsOf(context)`, the transition
@@ -413,10 +433,12 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   });
 
   /// Owning view delegate.
+  @internal
   TurnScrollDelegate? delegate;
 
   /// Receives the `ended` of the next flight this position starts, for the
   /// [TurnScrollFuture] of the navigation that is underway.
+  @internal
   Completer<bool>? endedSink;
 
   var _applyingDimensions = false;
@@ -440,7 +462,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     if (initialTarget == null) return Future.value(false);
     final clamped = initialTarget.clamp(minScrollExtent, maxScrollExtent);
     if ((pixels - clamped).abs() <= 0.5) {
-      if (pixels != clamped) jumpTo(clamped);
+      if (pixels != clamped) internalJumpTo(clamped);
       return Future.value(true);
     }
     final activity = TargetTrackingScrollActivity(
@@ -490,6 +512,13 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
       delegate?.onUserScroll();
     }
     super.beginActivity(newActivity);
+    if (!_applyingDimensions &&
+        !_inJump &&
+        newActivity is IdleScrollActivity &&
+        hasPixels &&
+        hasContentDimensions) {
+      delegate?.onScrollIdle();
+    }
     if (wasTracking != isTrackingTarget && hasPixels && hasContentDimensions) {
       delegate?.onMetricsChanged(pixels, maxScrollExtent);
     }
@@ -550,6 +579,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
       // deltas (e.g. keyboard closing) don't double-subtract an already-clamped
       // offset.
       final preClampPixels = hasPixels ? pixels : null;
+      final previousMax = hasContentDimensions ? maxScrollExtent : null;
       final result = super.applyContentDimensions(
         minScrollExtent,
         maxScrollExtent,
@@ -560,6 +590,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
           minScrollExtent: minScrollExtent,
           maxScrollExtent: maxScrollExtent,
           viewportDimension: viewportDimension,
+          previousMaxScrollExtent: previousMax,
         );
         if (adjusted != null) {
           final clamped = adjusted.clamp(minScrollExtent, maxScrollExtent);
@@ -568,10 +599,20 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
             correctPixels(clamped);
             if (activity case final TargetTrackingScrollActivity tracking) {
               tracking.shiftBy(shift);
-            } else if (activity is BallisticScrollActivity) {
-              // Cancel any overscroll ballistic started by super before we
-              // snapped pixels back in-bounds.
-              goIdle();
+            } else if (activity case final BallisticScrollActivity ballistic) {
+              final wasInRange =
+                  preClampPixels != null &&
+                  preClampPixels >= minScrollExtent - 0.5 &&
+                  preClampPixels <= maxScrollExtent + 0.5;
+              if (wasInRange) {
+                // A fling: carry on from the shifted offset at the speed it
+                // has, as Flutter does when a scroll view is resized.
+                goBallistic(ballistic.velocity);
+              } else {
+                // A bounce back from past an edge, started by super before
+                // the offset was put back in range: nothing left to do.
+                goIdle();
+              }
             }
             delegate?.onMetricsChanged(pixels, maxScrollExtent);
             return false;
@@ -594,11 +635,39 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     return overscroll;
   }
 
+  var _internalJump = false;
+  var _inJump = false;
+
+  /// A jump made by the scroll view itself (a teleport, a settling pass):
+  /// unlike an app's [jumpTo], it does not release what the view holds on to.
+  @internal
+  void internalJumpTo(double value) {
+    final wasInternal = _internalJump;
+    _internalJump = true;
+    try {
+      jumpTo(value);
+    } finally {
+      _internalJump = wasInternal;
+    }
+  }
+
   @override
   void jumpTo(double value) {
-    super.jumpTo(value);
+    // A jump from the app is neither a user scroll nor ours: release the
+    // anchor (a bottom to follow, a settled pin) like moveTo does.
+    if (!_internalJump && !_applyingDimensions) delegate?.onUserScroll();
+    // jumpTo goes idle before it sets the pixels: keep the idle hook from
+    // seeing the old offset, and report the idle once the new one is set.
+    _inJump = true;
+    try {
+      super.jumpTo(value);
+    } finally {
+      _inJump = false;
+    }
     if (hasPixels && hasContentDimensions) {
-      delegate?.onMetricsChanged(pixels, maxScrollExtent);
+      delegate
+        ?..onScrollIdle()
+        ..onMetricsChanged(pixels, maxScrollExtent);
     }
   }
 }

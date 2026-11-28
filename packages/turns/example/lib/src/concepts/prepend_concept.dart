@@ -99,33 +99,22 @@ class _PrependConceptState extends State<PrependConcept> {
     );
     return ConceptPage(
       routeName: turnsPrependRouteName,
-      lead:
-          'Both panes show the same chat, one color per day. Press "Load an '
-          'older day" and watch the outlined message: the ListView shoves it '
-          'down by a whole day, the TurnScrollView leaves it exactly where '
-          'it was and grows the new day upward, out of sight.',
-      controls: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          CoilButton(
-            key: const Key('concept.prepend.load'),
-            size: CoilSize.compact,
-            leading: const Icon(LucideIcons.arrowUpToLine, size: 14),
-            onPressed: _firstPage > 0 ? _loadOlder : null,
-            child: Text(
-              _firstPage > 0 ? 'Load an older day' : 'All history loaded',
-            ),
-          ),
-          CoilButton(
-            variant: CoilButtonVariant.ghost,
-            size: CoilSize.compact,
-            leading: const Icon(LucideIcons.rotateCcw, size: 14),
-            onPressed: _reset,
-            child: const Text('Reset'),
-          ),
-        ],
-      ),
+      actions: [
+        CoilButton(
+          key: const Key('concept.prepend.load'),
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.arrowUpToLine, size: 14),
+          onPressed: _firstPage > 0 ? _loadOlder : null,
+          child: Text(_firstPage > 0 ? 'Load an older day' : 'All loaded'),
+        ),
+        CoilButton(
+          variant: CoilButtonVariant.ghost,
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.rotateCcw, size: 14),
+          onPressed: _reset,
+          child: const Text('Reset'),
+        ),
+      ],
       stage: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < 520;
@@ -145,14 +134,12 @@ class _PrependConceptState extends State<PrependConcept> {
         },
       ),
       stageHeight: 480,
-      readout: ConceptStats(
-        children: [
-          ConceptStat(
-            label: 'Loaded',
-            value: '${_pages - _firstPage} of $_pages days',
-          ),
-        ],
-      ),
+      stats: [
+        ConceptStat(
+          label: 'days loaded',
+          value: '${_pages - _firstPage} of $_pages',
+        ),
+      ],
       code: _code,
     );
   }
@@ -455,11 +442,57 @@ class _Message extends StatelessWidget {
   final int index;
   final bool outlined;
 
+  /// One line per message, every one different, with lengths that vary
+  /// from day to day: when a list shifts, what moved is plain to see.
   static const _lines = [
-    'Running five minutes late.',
-    'Did you see the new mockups? The spacing finally works.',
-    'Lunch?',
-    'I pushed the fix, CI should go green in a bit.',
+    'Morning! Who has the keys?',
+    'I do. In at nine.',
+    'Can someone water the plants on the balcony while I am away?',
+    'On it.',
+    'The printer is jammed again.',
+    'Kick it gently, top left corner, works every time.',
+    'Ha. It worked.',
+    'Pizza on Friday? We could finally try the new place on Elm Street.',
+    'Yes please',
+    'Booked for seven.',
+    'Who borrowed my blue umbrella? It was by the door this morning.',
+    'Sorry! Bringing it back tomorrow.',
+    'Standup moved to 10:30 today.',
+    'Thanks for the heads up.',
+    'The demo went really well, the client wants a second session next week.',
+    '🎉',
+    'Train is delayed, start without me.',
+    'No rush, we are still on coffee.',
+    'Did anyone see my charger? White, a bit chewed at the end.',
+    'Meeting room B.',
+    'Release notes are up for review whenever you have a minute.',
+    'Reading now.',
+    'Two typos, otherwise great.',
+    'Fixed, thank you!',
+    'Fire drill at 2pm, take your laptop.',
+    'Noted.',
+    'Anyone up for a run after work? Five easy kilometres by the river.',
+    'Count me in',
+    'Same.',
+    'Meet at the bridge at 6.',
+    'Who is on call this weekend?',
+    'Me. Fingers crossed it stays quiet, I promised my parents a visit.',
+    'Coffee machine is fixed!',
+    'Finally.',
+    'Happy birthday Sam! Cake in the kitchen at three, bring a fork.',
+    'Thank you all!',
+    'Server move is done.',
+    'Any downtime?',
+    'Ninety seconds, during the switchover, nobody noticed.',
+    'Nice work.',
+    'Last day before the break, see you all in two weeks.',
+    'Enjoy it!',
+    'Do not answer any emails.',
+    'I will try 😄',
+    'Welcome back everyone.',
+    'Feels like I never left.',
+    'Same here, honestly. Inbox at 412.',
+    'Courage.',
   ];
 
   @override

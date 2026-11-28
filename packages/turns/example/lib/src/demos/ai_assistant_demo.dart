@@ -9,6 +9,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:motor/motor.dart';
 import 'package:turns/turns.dart';
 import 'package:turns_example/src/shell/turns_action_strip.dart';
+import 'package:turns_example/src/shell/turns_keyboard.dart';
 import 'package:turns_example/src/shell/turns_playground.dart';
 
 /// AI assistant playground: a [TurnScrollView] transcript whose `pinnedId`
@@ -121,13 +122,31 @@ class _AiMessage {
   );
 }
 
+/// What the transcript does with a new turn: the demo's `pinnedId` and
+/// `followBottom`.
+enum _NewTurn {
+  /// The prompt pins to the top; a long reply runs off the bottom.
+  pin('Pin', pins: true, follows: false),
+
+  /// The prompt pins to the top; once the reply outgrows the screen, the view
+  /// follows it.
+  pinThenFollow('Pin + follow', pins: true, follows: true),
+
+  /// No pin: the view follows the bottom like a log.
+  follow('Follow', pins: false, follows: true);
+
+  const _NewTurn(this.label, {required this.pins, required this.follows});
+
+  final String label;
+  final bool pins;
+  final bool follows;
+}
+
 class _AiAssistantDemoState extends State<AiAssistantDemo> {
   final _controller = TurnScrollController();
   final _scrollViewKey = GlobalKey(debugLabel: 'AiAssistant.scrollView');
 
-  /// Whether a new prompt becomes `pinnedId`; off, the view follows the
-  /// bottom like a log.
-  var _pinning = true;
+  var _newTurn = _NewTurn.pinThenFollow;
   var _anchor = TurnAnchorConfig.standard;
   var _motionMilliseconds = _MotionPreset.smooth.milliseconds;
   var _motionBounce = _MotionPreset.smooth.bounce;
@@ -356,6 +375,7 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
   void _handleComposerSend(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+    dismissKeyboardOnMobile();
     _startTurn(
       prompt: trimmed,
       steps: const [
@@ -420,7 +440,13 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
       _streamingMessageId = assistantId;
       _syncSessionTelemetry('', streaming: true);
     });
-    _followBottomIfUnpinned(force: true);
+    if (!_newTurn.pins) {
+      // Nothing pins the new turn: bring the bottom into view, and the view
+      // follows the reply from there.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_controller.scrollToBottom());
+      });
+    }
 
     if (!_showThinking) {
       _beginTokenStream(
@@ -510,22 +536,10 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
           _streamingMessageId = null;
         }
       });
-      _followBottomIfUnpinned();
       if (done) {
         timer.cancel();
         _streamTimer = null;
       }
-    });
-  }
-
-  /// With pinning off the transcript behaves like a log: it follows the
-  /// bottom while you are there, and stays put once you scroll up.
-  void _followBottomIfUnpinned({bool force = false}) {
-    if (_pinning) return;
-    if (!force && _controller.isAwayFromBottom.value) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(_controller.scrollToBottom(animate: force));
     });
   }
 
@@ -562,6 +576,9 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
                   16,
                   (constraints.maxWidth - 740) / 2,
                 );
+                // The view keeps the keyboard clear below the transcript by
+                // itself; the composer is lifted above it here.
+                final keyboard = keyboardInsetOf(context);
                 return Stack(
                   children: [
                     CoilScrollArea(
@@ -571,9 +588,12 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
                       keyboard: false,
                       child: TurnScrollView<Object>(
                         controller: _controller,
+                        // Messages stay above the keyboard.
+                        shiftWithBottomEdge: true,
                         itemCount: _messages.length,
                         itemId: (i) => _messages[i].id,
-                        pinnedId: _pinning ? _pinnedId : null,
+                        pinnedId: _newTurn.pins ? _pinnedId : null,
+                        followBottom: _newTurn.follows,
                         anchorConfig: _anchorConfig,
                         autoScrollMotion: _motion,
                         itemSpacing: _itemSpacing,
@@ -614,7 +634,7 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
                     Positioned(
                       left: 0,
                       right: 0,
-                      bottom: _composerHeight + 14,
+                      bottom: keyboard + _composerHeight + 14,
                       child: Center(
                         child: _JumpToBottomButton(
                           buttonKey: const Key('ai.jump_bottom'),
@@ -627,7 +647,7 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
                     Positioned(
                       left: 0,
                       right: 0,
-                      bottom: 0,
+                      bottom: keyboard,
                       child: _HeightObserver(
                         onHeight: _onComposerHeight,
                         child: Column(
@@ -725,17 +745,28 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
           ],
         ),
         PlaygroundSection(
-          title: 'Pinning',
+          title: 'New turns',
           children: [
-            PlaygroundToggle(
-              label: 'Pin new prompts',
-              hint:
-                  'Off, there is no pinnedId and the view follows the '
-                  'bottom like a log.',
-              value: _pinning,
-              onChanged: (v) => setState(() => _pinning = v),
+            PlaygroundChoice<_NewTurn>(
+              key: const Key('ai.new_turn'),
+              label: 'Mode',
+              hint: switch (_newTurn) {
+                _NewTurn.pin =>
+                  'pinnedId: the prompt flies to the top and stays; a long '
+                      'reply runs off the bottom.',
+                _NewTurn.pinThenFollow =>
+                  'pinnedId and followBottom: the prompt flies to the top, '
+                      'and once the reply outgrows the screen the view '
+                      'springs after it.',
+                _NewTurn.follow =>
+                  'followBottom only: the view springs after the bottom like '
+                      'a log while you are there.',
+              },
+              value: _newTurn,
+              options: {for (final t in _NewTurn.values) t: t.label},
+              onChanged: (v) => setState(() => _newTurn = v),
             ),
-            if (_pinning) ...[
+            if (_newTurn.pins) ...[
               PlaygroundPresets<_AnchorPreset>(
                 presets: {for (final p in _AnchorPreset.values) p: p.label},
                 selected: _AnchorPreset.values
@@ -796,8 +827,8 @@ class _AiAssistantDemoState extends State<AiAssistantDemo> {
             PlaygroundSlider(
               label: 'Bounce',
               hint:
-                  'autoScrollMotion for pins and jumps; a duration of 0 '
-                  'jumps. Send a prompt to feel it.',
+                  'autoScrollMotion for pins, following and jumps; a '
+                  'duration of 0 jumps. Send a prompt to feel it.',
               value: _motionBounce,
               min: 0,
               max: 0.5,
@@ -1462,7 +1493,10 @@ class _StageOverlayState extends State<_StageOverlay> {
     if (parentData is! SliverPhysicalParentData) return null;
     // Where the stage's leading edge sits in the viewport, even when it has
     // scrolled partly off the top.
-    final top = parentData.paintOffset.dy - stage.constraints.scrollOffset;
+    final top =
+        parentData.paintOffset.dy -
+        stage.constraints.scrollOffset +
+        stage.anchorOffset;
     final origin = self.globalToLocal(viewport.localToGlobal(Offset(0, top)));
     final width = self.size.width;
     final content = stage.actualContentExtent;

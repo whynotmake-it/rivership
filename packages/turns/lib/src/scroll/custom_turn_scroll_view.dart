@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
@@ -34,6 +35,11 @@ class CustomTurnScrollView extends StatefulWidget {
     this.autoScrollMotion,
     this.physics,
     this.scrollCacheExtent,
+    this.followBottom = false,
+    this.shiftWithBottomEdge = false,
+    this.clipBehavior = Clip.hardEdge,
+    this.keyboardDismissBehavior,
+    this.dragStartBehavior = DragStartBehavior.start,
   });
 
   /// Slivers placed inside the viewport.
@@ -99,6 +105,49 @@ class CustomTurnScrollView extends StatefulWidget {
   /// Optional viewport cache extent.
   final ScrollCacheExtent? scrollCacheExtent;
 
+  /// Whether the view stays at the bottom when the user is at the bottom and
+  /// the content grows or shrinks.
+  ///
+  /// The view flies after the bottom with [autoScrollMotion], redirecting as
+  /// the content keeps growing; with [Motion.instant] or reduced motion it
+  /// stays exactly at the bottom on every frame instead. With a [pinnedId],
+  /// the pinned turn holds its place while it fits, and the view follows the
+  /// bottom once it outgrows the screen.
+  ///
+  /// Any scroll by the user releases it; coming to rest at the bottom again,
+  /// or [TurnScrollController.scrollToBottom], re-arms it. Defaults to
+  /// `false`.
+  final bool followBottom;
+
+  /// Whether the content moves with the bottom edge of the view when that
+  /// edge moves: a keyboard opening or closing under a view that extends
+  /// behind it, the view itself getting shorter or taller (a composer laid
+  /// out below it, lifted by the keyboard), the bottom safe area, or the
+  /// bottom padding changing.
+  ///
+  /// When `true`, what sat just above the edge stays just above it, the way
+  /// a chat keeps its latest messages above a keyboard that opens; a view
+  /// resting at the bottom stays at the bottom. When `false` (the default),
+  /// the content keeps its offset like any scroll view, and only never rests
+  /// past the bottom: a keyboard opening covers what was under it.
+  ///
+  /// A view that follows the bottom ([followBottom]) stays at the bottom
+  /// either way, and a fling carries on through the change.
+  final bool shiftWithBottomEdge;
+
+  /// How the scroll view clips its content (see
+  /// [CustomScrollView.clipBehavior]).
+  final Clip clipBehavior;
+
+  /// How a drag dismisses the keyboard (see
+  /// [CustomScrollView.keyboardDismissBehavior]); `null` leaves it to the
+  /// ambient [ScrollConfiguration].
+  final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
+
+  /// How a drag gesture is recognized (see
+  /// [CustomScrollView.dragStartBehavior]).
+  final DragStartBehavior dragStartBehavior;
+
   @override
   State<CustomTurnScrollView> createState() => CustomTurnScrollViewState();
 }
@@ -120,6 +169,15 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
   Object? get widgetPinnedId => widget.pinnedId;
 
   @override
+  bool get widgetFollowBottom => widget.followBottom;
+
+  @override
+  bool get widgetShiftWithBottomEdge => widget.shiftWithBottomEdge;
+
+  @override
+  int get maxBottomSettlePasses => _maxInitialPasses;
+
+  @override
   double get widgetJumpThreshold => widget.jumpThreshold;
 
   @override
@@ -131,8 +189,9 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
   @override
   void initState() {
     super.initState();
-    needsInitialBottomJump = widget.initialAtBottom && widget.pinnedId == null;
-    initialBottomPasses = 0;
+    if (widget.initialAtBottom && widget.pinnedId == null) {
+      setAnchor(BottomAnchor(settling: true), sync: false);
+    }
     initEngine();
   }
 
@@ -141,6 +200,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     super.didUpdateWidget(oldWidget);
     updateEngineController(oldWidget.controller);
     updateEnginePinnedId(oldWidget.pinnedId);
+    updateEngineFollowBottom(wasFollowing: oldWidget.followBottom);
   }
 
   @override
@@ -160,7 +220,8 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     _registeredLists.remove(list);
   }
 
-  bool _hasExactBottomExtent() {
+  @override
+  bool hasExactBottomExtent() {
     final turnStage = activeTurnStage;
     if (turnStage != null &&
         turnStage.attached &&
@@ -228,7 +289,6 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     double estItemExtent(int index) =>
         extents[targetList!.itemId(index)] ?? meanExtent;
 
-    final spacing = targetList.itemSpacing;
     final sliverStart = sliver.constraints.precedingScrollExtent;
     final firstChild = sliver.firstChild;
     final lastChild = sliver.lastChild;
@@ -242,11 +302,11 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
             (firstChild.parentData! as SliverMultiBoxAdaptorParentData)
                 .layoutOffset ??
             0;
-        var offset = firstLayoutOffset;
-        for (var i = firstIndex - 1; i >= targetIndex; i--) {
-          offset -= estItemExtent(i) + spacing;
-        }
-        itemOffsetInSliver = math.max(0, offset);
+        itemOffsetInSliver = math.max(
+          0,
+          firstLayoutOffset -
+              targetList.estimateExtent(targetIndex, firstIndex),
+        );
       } else if (targetIndex > lastIndex) {
         final lastLayoutOffset =
             (lastChild.parentData! as SliverMultiBoxAdaptorParentData)
@@ -255,25 +315,16 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
         final lastExtent = sliver.constraints.axis == Axis.vertical
             ? lastChild.size.height
             : lastChild.size.width;
-        var offset = lastLayoutOffset + lastExtent;
-        for (var i = lastIndex + 1; i < targetIndex; i++) {
-          offset += estItemExtent(i) + spacing;
-        }
-        itemOffsetInSliver = offset;
+        itemOffsetInSliver =
+            lastLayoutOffset +
+            lastExtent +
+            targetList.estimateExtent(lastIndex + 1, targetIndex);
       } else {
-        // Should normally be mounted, fall back to linear estimate.
-        var offset = 0.0;
-        for (var i = 0; i < targetIndex; i++) {
-          offset += estItemExtent(i) + spacing;
-        }
-        itemOffsetInSliver = offset;
+        // Should normally be mounted, fall back to an estimate from the top.
+        itemOffsetInSliver = targetList.estimateExtent(0, targetIndex);
       }
     } else {
-      var offset = 0.0;
-      for (var i = 0; i < targetIndex; i++) {
-        offset += estItemExtent(i) + spacing;
-      }
-      itemOffsetInSliver = offset;
+      itemOffsetInSliver = targetList.estimateExtent(0, targetIndex);
     }
 
     final estHeight = estItemExtent(targetIndex);
@@ -290,37 +341,6 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
   }
 
   @override
-  double? adjustPixelsOnDimensions({
-    required double pixels,
-    required double minScrollExtent,
-    required double maxScrollExtent,
-    required double viewportDimension,
-  }) {
-    final usableBottom = viewportDimension - effectiveBottom;
-    final prevUsableBottom = lastUsableBottom;
-    lastUsableBottom = usableBottom;
-
-    if (needsInitialBottomJump) {
-      initialBottomPasses++;
-      if (_hasExactBottomExtent() ||
-          maxScrollExtent <= minScrollExtent ||
-          initialBottomPasses >= _maxInitialPasses) {
-        needsInitialBottomJump = false;
-      }
-      return maxScrollExtent;
-    }
-
-    return applyBottomEdgeDelta(
-      nextPixels: pixels,
-      shifted: false,
-      prevUsableBottom: prevUsableBottom,
-      usableBottom: usableBottom,
-      minScrollExtent: minScrollExtent,
-      maxScrollExtent: maxScrollExtent,
-    );
-  }
-
-  @override
   Future<bool> scrollToBottom({required bool animate, Motion? motion}) async {
     final pos = turnPosition;
     if (pos == null || !pos.hasContentDimensions) return false;
@@ -330,7 +350,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     final shouldAnimate = animate && !MediaQuery.disableAnimationsOf(context);
     final flightMotion = motion ?? resolvedMotion;
 
-    if (_hasExactBottomExtent() &&
+    if (hasExactBottomExtent() &&
         (pos.maxScrollExtent - pos.pixels).abs() <= 0.5) {
       syncAutoScrolling();
       return true;
@@ -344,12 +364,12 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
           if ((pos.maxScrollExtent - pos.pixels).abs() > 0.5) {
             programmaticJumpTo(pos, pos.maxScrollExtent);
           }
-          if (_hasExactBottomExtent()) return true;
+          if (hasExactBottomExtent()) return true;
           await nextFrame();
           if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
             return false;
           }
-          if (_hasExactBottomExtent() &&
+          if (hasExactBottomExtent() &&
               (pos.maxScrollExtent - pos.pixels).abs() <= 0.5) {
             return true;
           }
@@ -361,9 +381,23 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
         return mounted && epoch == navEpoch;
       }
 
-      double? frozenTarget;
-      if (_hasExactBottomExtent()) {
-        frozenTarget = pos.maxScrollExtent;
+      // A view that follows the bottom flies after it: the bottom it lands on
+      // is wherever the content has grown to by then.
+      if (widget.followBottom) {
+        final bottom = BottomAnchor(settling: false);
+        setAnchor(bottom);
+        final future = followBottomFlight(pos, bottom, motion: flightMotion);
+        endNavigation(epoch);
+        final arrived = await future;
+        return arrived && mounted && identical(anchor, bottom);
+      }
+
+      // Freeze where the content ends, not the offset, so a bottom inset that
+      // is still growing counts when the flight lands.
+      bottomFlightEpoch = epoch;
+      double? frozenContentEnd;
+      if (hasExactBottomExtent()) {
+        frozenContentEnd = contentEndOf(pos);
       }
 
       for (var pass = 0; pass < _maxConvergencePasses; pass++) {
@@ -374,9 +408,11 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
             if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
               return null;
             }
-            if (frozenTarget != null) return frozenTarget;
-            if (_hasExactBottomExtent()) {
-              return frozenTarget = pos.maxScrollExtent;
+            if (frozenContentEnd == null && hasExactBottomExtent()) {
+              frozenContentEnd = contentEndOf(pos);
+            }
+            if (frozenContentEnd case final end?) {
+              return bottomOffsetFor(pos, end);
             }
             return pos.maxScrollExtent;
           },
@@ -387,7 +423,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
             !pos.hasContentDimensions) {
           return false;
         }
-        if (frozenTarget != null || _hasExactBottomExtent()) return true;
+        if (frozenContentEnd != null || hasExactBottomExtent()) return true;
         final prevMax = pos.maxScrollExtent;
         await nextFrame();
         if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
@@ -528,6 +564,8 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
   // notify on every build.
   double _meanItemExtent() => meanExtent;
 
+  double? _extentOf(Object id) => extents[id];
+
   @override
   Widget build(BuildContext context) {
     resolveClearances(
@@ -554,12 +592,16 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
       onListAttach: _onListAttach,
       onListDetach: _onListDetach,
       meanItemExtent: _meanItemExtent,
+      extentOf: _extentOf,
       child: wrapWithTurnNotification(
         CustomScrollView(
           controller: turnController,
           center: widget.center,
           physics: widget.physics,
           scrollCacheExtent: widget.scrollCacheExtent,
+          clipBehavior: widget.clipBehavior,
+          keyboardDismissBehavior: widget.keyboardDismissBehavior,
+          dragStartBehavior: widget.dragStartBehavior,
           slivers: slivers,
         ),
       ),

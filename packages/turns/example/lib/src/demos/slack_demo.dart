@@ -6,10 +6,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:motor/motor.dart';
 import 'package:turns/scroll.dart';
 import 'package:turns_example/src/shell/turns_action_strip.dart';
+import 'package:turns_example/src/shell/turns_keyboard.dart';
 
 /// Slack-style channel demo showcasing [TurnScrollView.sectioned] across a
-/// 3,000-message O(1) timeline with `isPinned` section headers (hairline rule
-/// inline vs transparent elevated date pill when pinned), `0.0px`-shift
+/// 3,000-message O(1) timeline with sticky date headers: inline, a hairline
+/// rule with the date pill in a gap; while the pill sticks to the top, the
+/// rule stays with an empty gap (`stuckSectionHeaderBuilder`) that the pill
+/// slots back into on the way down. `0.0px`-shift
 /// prepend pagination via [TurnScrollNotification] and `"Load earlier days"`,
 /// `"10 new messages"` unread jump landing on the inline `"New"` divider,
 /// cross-history [TurnScrollController.scrollTo], rich [CoilMarkdown]
@@ -161,6 +164,7 @@ class _SlackDemoState extends State<SlackDemo> {
   }
 
   void _handleSend(String text) {
+    dismissKeyboardOnMobile();
     final now = DateTime.now();
     final hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
     final minute = now.minute.toString().padLeft(2, '0');
@@ -190,16 +194,20 @@ class _SlackDemoState extends State<SlackDemo> {
     });
   }
 
+  Widget _buildDayHeader(BuildContext context, DateTime day) =>
+      _DaySectionHeader(label: _formatDay(day));
+
   void _insertMarkdownSnippet() {
     const snippet =
-        'Verified `TurnScrollView.sectioned` `isPinned` date header:\n'
+        'Verified `TurnScrollView.sectioned` date header:\n'
         '```dart\n'
         'TurnScrollView<DateTime>.sectioned(\n'
         '  itemCount: messages.length,\n'
         '  itemId: (i) => messages[i].id,\n'
         '  sectionId: (i) => messages[i].day,\n'
-        '  sectionHeaderBuilder: (context, day, isPinned) =>\n'
-        '      DayHeader(day: day, isPinned: isPinned),\n'
+        '  // DayHeader reads TurnSectionHeader.isStickyOf(context)\n'
+        '  sectionHeaderBuilder: (context, day) => DayHeader(day: day),\n'
+        '  stuckSectionHeaderBuilder: (context, day) => DayHeader(day: day),\n'
         '  itemBuilder: buildRow,\n'
         ');\n'
         '```';
@@ -274,6 +282,8 @@ class _SlackDemoState extends State<SlackDemo> {
                             semanticLabel:
                                 '#engineering-scroll channel messages',
                             child: TurnScrollView<DateTime>.sectioned(
+                              // Messages stay above the keyboard.
+                              shiftWithBottomEdge: true,
                               controller: _controller,
                               itemCount: _messages.length,
                               itemId: (i) => _messages[i].id,
@@ -292,11 +302,12 @@ class _SlackDemoState extends State<SlackDemo> {
                                   ),
                                 ),
                               ],
-                              sectionHeaderBuilder: (context, day, isPinned) =>
-                                  _DaySectionHeader(
-                                    label: _formatDay(day),
-                                    isPinned: isPinned,
-                                  ),
+                              sectionHeaderBuilder: _buildDayHeader,
+                              // While the pill sticks to the top, the rule
+                              // stays and keeps the pill's gap for it to slot
+                              // back into: the same header, which reads that it
+                              // is stuck from its context.
+                              stuckSectionHeaderBuilder: _buildDayHeader,
                               itemBuilder: (context, i) {
                                 final message = _messages[i];
                                 return _SlackMessageRow(
@@ -427,7 +438,14 @@ class _SlackDemoState extends State<SlackDemo> {
                   child: SafeArea(
                     top: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      // The composer sits below the channel, so lifting it
+                      // above the keyboard shortens the message list.
+                      padding: EdgeInsets.fromLTRB(
+                        12,
+                        10,
+                        12,
+                        10 + keyboardInsetOf(context),
+                      ),
                       child: CoilInputMessage(
                         controller: _composerController,
                         placeholder: const Text(
@@ -544,7 +562,7 @@ class _ChannelHeader extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    'TurnScrollView.sectioned · O(1) open · isPinned headers',
+                    'TurnScrollView.sectioned · O(1) open · sticky headers',
                     style: text.muted.micro,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -790,9 +808,9 @@ class _ChannelWelcomeBanner extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 'Backed by TurnScrollView<DateTime>.sectioned for O(1) open, '
-                '0.0px-shift prepend pagination, and section headers that '
-                'adapt between hairline rules inline and transparent floating '
-                'pills when isPinned == true.',
+                '0.0px-shift prepend pagination, and date pills that stick to '
+                'the top and slot back into the gap their rule keeps for '
+                'them.',
                 style: text.muted.caption,
               ),
               const SizedBox(height: 12),
@@ -822,50 +840,30 @@ class _ChannelWelcomeBanner extends StatelessWidget {
   }
 }
 
+/// A day divider: inline, a hairline rule with the date pill in a gap; as
+/// the sticky copy, only the pill, lifting off as the day scrolls under it;
+/// while stuck, the rule with an empty gap for the pill to slot back into.
+///
+/// It reads which of these it is from [TurnSectionHeader].
 class _DaySectionHeader extends StatelessWidget {
-  const _DaySectionHeader({required this.label, required this.isPinned});
+  const _DaySectionHeader({required this.label});
 
   static const double _height = 40;
 
   final String label;
-  final bool isPinned;
 
   @override
   Widget build(BuildContext context) {
     final colors = CoilTheme.of(context).colors;
-    final text = CoilTheme.textOf(context);
-
-    final pill = DecoratedBox(
-      decoration: ShapeDecoration(
-        color: isPinned ? colors.surfaces[2] : colors.surfaces[1],
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.circular(999),
-          side: BorderSide(color: colors.border),
-        ),
-        shadows: isPinned
-            ? [
-                BoxShadow(
-                  color: colors.shadowColor.withValues(alpha: 0.22),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ]
-            : null,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Text(
-          label,
-          style: text.micro.copyWith(fontWeight: text.emphasis),
-        ),
-      ),
-    );
+    final isSticky = TurnSectionHeader.isStickyOf(context);
+    final isStuck = TurnSectionHeader.isStuckOf(context);
+    final pill = _DayPill(label: label, liftsOff: isSticky);
 
     return SizedBox(
       height: _height,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: isPinned
+        child: isSticky
             ? Center(child: pill)
             : Row(
                 children: [
@@ -877,7 +875,7 @@ class _DaySectionHeader extends StatelessWidget {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: pill,
+                    child: Visibility.maintain(visible: !isStuck, child: pill),
                   ),
                   Expanded(
                     child: ColoredBox(
@@ -887,6 +885,58 @@ class _DaySectionHeader extends StatelessWidget {
                   ),
                 ],
               ),
+      ),
+    );
+  }
+}
+
+/// The date pill. When it [liftsOff] (the sticky copy), it gains a fill and
+/// a shadow as its day scrolls past the sticky line, and loses them as the
+/// day comes back, so it slots into the rule looking exactly like the inline
+/// pill.
+class _DayPill extends StatelessWidget {
+  const _DayPill({required this.label, required this.liftsOff});
+
+  /// How far the day scrolls past the sticky line for the pill to fully lift.
+  static const double _liftDistance = 16;
+
+  final String label;
+  final bool liftsOff;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = CoilTheme.of(context).colors;
+    final text = CoilTheme.textOf(context);
+    // Only the sticky copy reads the slot offset, so only it follows the
+    // scroll; the inline pills never rebuild for it.
+    final lift = liftsOff
+        ? (-TurnSectionHeader.slotOffsetOf(context) / _liftDistance).clamp(
+            0.0,
+            1.0,
+          )
+        : 0.0;
+
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: Color.lerp(colors.surfaces[1], colors.surfaces[2], lift),
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(999),
+          side: BorderSide(color: colors.border),
+        ),
+        shadows: [
+          BoxShadow(
+            color: colors.shadowColor.withValues(alpha: 0.22 * lift),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Text(
+          label,
+          style: text.micro.copyWith(fontWeight: text.emphasis),
+        ),
       ),
     );
   }
@@ -1625,7 +1675,7 @@ const _historyAuthors = <_SlackAuthor>[
 const _historyTopics = <String>[
   'Benchmarked `Viewport(center:)` open at `#3,000` — sub-millisecond layout.',
   'Verified `0.0px`-shift prepend pagination inserting 40 older messages.',
-  'Checked sticky push-up across the seam: inline vs `isPinned: true`.',
+  'Checked sticky push-up across the seam: inline vs sticky copy.',
   'Confirmed `MarkdownSession` freezes settled blocks by identity.',
   'Tested trackpad fling mid-spring: `onUserScroll()` cancels immediately.',
   'Reviewed `TurnScrollNotification.leadingExtent` threshold (`160px`).',
@@ -1803,7 +1853,7 @@ List<List<_SlackMessage>> _buildArchivePages() {
         markdown:
             'Typography & spacing review for the Slack channel demo: keep '
             'inline date pills centered on a `1px` rule and float a shadowed '
-            'pill with no rule whenever `isPinned == true`.',
+            'pill with no rule whenever `TurnSectionHeader.isStickyOf`.',
         reactions: [
           const _SlackReaction(kind: _ReactionKind.sparkles, count: 2),
         ],
@@ -1863,7 +1913,7 @@ List<_SlackMessage> _buildInitialMessages() {
       timestamp: '9:05 AM',
       markdown:
           'Morning team! Ready to walk through the `TurnSectionHeaderBuilder` '
-          '`isPinned` API before we freeze `0.1.0`.',
+          '`TurnSectionHeader` API before we freeze `0.1.0`.',
     ),
     _SlackMessage(
       id: _SlackDemoState._rfcMessageId,
@@ -1872,23 +1922,27 @@ List<_SlackMessage> _buildInitialMessages() {
       timestamp: '9:24 AM',
       bookmarkTag: 'RFC #42',
       markdown:
-          '**RFC #42: `TurnScrollView.sectioned` with `isPinned` headers**\n\n'
-          'Passing `bool isPinned` into `TurnSectionHeaderBuilder<S>` lets '
-          'Slack-scale 3,000+ message channels stay on the O(1) bidirectional '
-          '`Viewport(center:)` without forward-only slivers:\n\n'
+          '**RFC #42: `TurnScrollView.sectioned` with `TurnSectionHeader`**\n\n'
+          'Headers read their role and position from context, like '
+          '`MediaQuery`, so Slack-scale 3,000+ message channels stay on the '
+          'O(1) bidirectional `Viewport(center:)` with one header widget:\n\n'
           '```dart\n'
           'TurnScrollView<DateTime>.sectioned(\n'
           '  controller: controller,\n'
           '  itemCount: messages.length,\n'
           '  itemId: (i) => messages[i].id,\n'
           '  sectionId: (i) => messages[i].day,\n'
-          '  sectionHeaderBuilder: (context, day, isPinned) =>\n'
-          '      DayHeader(day: day, isPinned: isPinned),\n'
+          '  sectionHeaderBuilder: (context, day) => DayHeader(day: day),\n'
+          '  stuckSectionHeaderBuilder: (context, day) =>\n'
+          '      DayHeader(day: day),\n'
           '  itemBuilder: buildRow,\n'
           ')\n'
           '```\n\n'
-          '- `isPinned: false` renders the `1px` hairline rule + date pill\n'
-          '- `isPinned: true` floats only the transparent elevated pill on top',
+          '- inline: the `1px` hairline rule + date pill\n'
+          '- `TurnSectionHeader.isStickyOf`: only the pill floats on top, '
+          'lifting off with `slotOffsetOf` as the day scrolls under it\n'
+          '- `isStuckOf`: the rule keeps an empty gap the pill slots back '
+          'into',
       reactions: [
         const _SlackReaction(
           kind: _ReactionKind.rocket,
@@ -2139,7 +2193,7 @@ List<_SlackMessage> _buildInitialMessages() {
           '1. Fixed bookmarks bar right below the channel header\n'
           '2. `TurnScrollView<DateTime>.sectioned` on O(1) '
           '`Viewport(center:)`\n'
-          '3. `isPinned` date headers (hairline inline vs floating pill)\n'
+          '3. Sticky date headers (hairline inline vs floating pill)\n'
           '4. `leadingSlivers` welcome banner + `0.0px`-shift top pagination\n'
           '5. Inline red `"New"` marker + floating `"10 new messages"` pill',
       reactions: [

@@ -31,7 +31,7 @@ void main() {
             itemId: (i) => 'm$i',
             sectionId: (i) => i ~/ 40,
             autoScrollMotion: const CupertinoMotion.smooth(),
-            sectionHeaderBuilder: (context, day, isPinned) =>
+            sectionHeaderBuilder: (context, day) =>
                 SizedBox(height: 28, child: Text('Day $day')),
             itemBuilder: (context, i) {
               built.add(i);

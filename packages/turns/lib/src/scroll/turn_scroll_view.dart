@@ -1,37 +1,38 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 import 'package:turns/src/scroll/turn_child_delegate.dart';
+import 'package:turns/src/scroll/turn_extent_estimator.dart';
 import 'package:turns/src/scroll/turn_scroll_controller.dart';
 import 'package:turns/src/scroll/turn_scroll_engine.dart';
+import 'package:turns/src/scroll/turn_section_header.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
 
 /// Signature for building a section header in [TurnScrollView.sectioned].
 ///
-/// Called with `isPinned: false` when building inline section headers that
-/// scroll with the timeline, and `isPinned: true` when building the sticky
-/// overlay header pinned at top clearance (when
-/// [TurnScrollView.stickySectionHeaders] is `true`).
-///
-/// Use [isPinned] to adapt presentation between inline and pinned states — for
-/// example, rendering a hairline divider inline while floating only a shadowed
-/// pill when pinned.
-// Callback signature intentionally mirrors Flutter sliver/header builders with
-// a trailing positional boolean state flag (`isPinned`).
+/// The same builder builds a section's inline header, which scrolls with the
+/// timeline, and, when [TurnScrollView.stickySectionHeaders] is `true`, its
+/// sticky copy held at the top. Most headers look the same in both roles.
+/// To adapt, read the role and position from [context] with
+/// [TurnSectionHeader]: [TurnSectionHeader.isStickyOf] for a shadowed pill
+/// only while sticky, say, or [TurnSectionHeader.slotOffsetOf] to blend
+/// between looks while scrolling.
 typedef TurnSectionHeaderBuilder<S> =
-    // ignore: avoid_positional_boolean_parameters
-    Widget Function(BuildContext context, S section, bool isPinned);
+    Widget Function(BuildContext context, S section);
 
 /// A first-principles, turn-anchored bidirectional scroll view built for AI
 /// chat transcripts, streaming timelines, and messaging feeds.
 ///
 /// Backed by a two-sliver `Viewport(center:)` for O(1) open at bottom or any
 /// [initialItemId], `0.0px`-shift prepend pagination with preserved widget
-/// `State`, and single-pass [SliverTurnStage] turn pinning.
+/// `State`, and turn pinning that reserves blank trailing space instead of
+/// moving items between slivers.
 ///
 /// Use the unnamed constructor for flat chronological lists, or
 /// [TurnScrollView.sectioned] for typed section headers (e.g. date dividers)
@@ -64,12 +65,19 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.autoScrollMotion,
     this.physics,
     this.scrollCacheExtent,
+    this.followBottom = false,
+    this.shiftWithBottomEdge = false,
+    this.clipBehavior = Clip.hardEdge,
+    this.keyboardDismissBehavior,
+    this.dragStartBehavior = DragStartBehavior.start,
   }) : assert(itemCount >= 0, 'itemCount must be non-negative'),
        assert(itemSpacing >= 0, 'itemSpacing must be non-negative'),
        sectionId = null,
        sectionHeaderBuilder = null,
+       stuckSectionHeaderBuilder = null,
        stickySectionHeaders = false,
        stickyHeaderIgnoresPointer = true,
+       stickyHeaderTopOffset = null,
        sectionHeaderSpacing = 0;
 
   /// Creates a turn-anchored chronological list grouped into typed sections of
@@ -80,11 +88,12 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// [TurnScrollController.scrollTo] lands cleanly below the header.
   ///
   /// When [stickySectionHeaders] is `true`, a scroll-synced header overlay pins
-  /// at top clearance, derives the active section from the top visible item
-  /// (preserving O(1) open at any [initialItemId]), smoothly pushes up as the
-  /// next section's inline header approaches, and hides the underlying inline
-  /// header with [Visibility.maintain] while pinned so floating pills never
-  /// double-render.
+  /// at top clearance (or [stickyHeaderTopOffset]), derives the active section
+  /// from the top visible item (preserving O(1) open at any [initialItemId]),
+  /// smoothly pushes up as the next section's inline header approaches. The
+  /// inline header of that section is stuck meanwhile: it is hidden (keeping
+  /// its space) so the header never shows twice, or shows what
+  /// [stuckSectionHeaderBuilder] builds.
   const TurnScrollView.sectioned({
     required this.itemCount,
     required this.itemId,
@@ -92,8 +101,10 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     required S Function(int index) this.sectionId,
     required TurnSectionHeaderBuilder<S> this.sectionHeaderBuilder,
     super.key,
+    this.stuckSectionHeaderBuilder,
     this.stickySectionHeaders = true,
     this.stickyHeaderIgnoresPointer = true,
+    this.stickyHeaderTopOffset,
     this.sectionHeaderSpacing = 0,
     this.pinnedId,
     this.initialItemId,
@@ -111,6 +122,11 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.autoScrollMotion,
     this.physics,
     this.scrollCacheExtent,
+    this.followBottom = false,
+    this.shiftWithBottomEdge = false,
+    this.clipBehavior = Clip.hardEdge,
+    this.keyboardDismissBehavior,
+    this.dragStartBehavior = DragStartBehavior.start,
   }) : assert(itemCount >= 0, 'itemCount must be non-negative'),
        assert(itemSpacing >= 0, 'itemSpacing must be non-negative'),
        assert(
@@ -131,15 +147,29 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// [TurnScrollView.sectioned]).
   final S Function(int index)? sectionId;
 
-  /// Builds the inline (`isPinned: false`) and sticky overlay
-  /// (`isPinned: true`) header widget for a section (set by
-  /// [TurnScrollView.sectioned]).
+  /// Builds the header of a section, inline and as the sticky copy (set by
+  /// [TurnScrollView.sectioned]); [TurnSectionHeader] in its `context` says
+  /// which, and where the header is.
   ///
-  /// When [stickySectionHeaders] is `true`, the sticky overlay is clipped with
-  /// [ClipRect] during push-up transitions; floating pills with drop shadows
-  /// should include small vertical padding inside the header widget so shadows
-  /// are not clipped.
+  /// When [stickySectionHeaders] is `true`, the sticky overlay is clipped to
+  /// the viewport while the next header pushes it out, like the content.
   final TurnSectionHeaderBuilder<S>? sectionHeaderBuilder;
+
+  /// Builds what an inline section header shows while it is stuck: while the
+  /// sticky copy of the same section is shown at the top in its place.
+  ///
+  /// Defaults to `null`: the stuck inline header is hidden (it keeps its
+  /// space), so a header never shows twice. Pass a builder when only part of
+  /// the inline header is repeated by the sticky copy: a divider with a rule,
+  /// a label and a date pill, whose sticky copy is only the pill, keeps the
+  /// rule and the label. [TurnSectionHeader.isStuckOf] is `true` in what it
+  /// builds, so passing [sectionHeaderBuilder] here too lets one header
+  /// widget handle all three roles.
+  ///
+  /// What it builds must be as tall as the inline header, or the timeline
+  /// shifts when a header sticks. Return the same widget type as
+  /// [sectionHeaderBuilder] does inline to keep the header's `State`.
+  final TurnSectionHeaderBuilder<S>? stuckSectionHeaderBuilder;
 
   /// Whether to pin the active section header at the top clearance while
   /// scrolling.
@@ -151,6 +181,18 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Defaults to `true`. Set to `false` if section headers contain interactive
   /// controls.
   final bool stickyHeaderIgnoresPointer;
+
+  /// Distance from the top of the view to the top of the sticky section
+  /// header overlay, independent of the top padding and safe area.
+  ///
+  /// Defaults to `null`: the overlay sits at the top clearance (safe area plus
+  /// `padding.top`), where items rest at `alignment: 0`. Set it to float the
+  /// overlay somewhere else, such as under a translucent app bar that is
+  /// taller or shorter than the content padding. The point where an inline
+  /// header counts as stuck, how the next header pushes the overlay up and
+  /// the clearance [TurnScrollController.scrollTo] leaves below it all follow
+  /// this offset.
+  final double? stickyHeaderTopOffset;
 
   /// Vertical gap between a section header and the first item in that section.
   final double sectionHeaderSpacing;
@@ -218,8 +260,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Controls where a pinned anchor rests within the usable viewport and how
   /// much trailing space is preserved below tall anchors.
   ///
-  /// Forwarded to the internal [SliverTurnStage]. Defaults to
-  /// [TurnAnchorConfig.standard].
+  /// Defaults to [TurnAnchorConfig.standard].
   final TurnAnchorConfig anchorConfig;
 
   /// Motor spring used for automatic and programmatic scroll flights
@@ -236,6 +277,56 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Optional viewport cache extent.
   final ScrollCacheExtent? scrollCacheExtent;
 
+  /// Whether the view stays at the bottom when the user is at the bottom and
+  /// the content grows (a new item, a streaming reply, an embed finishing
+  /// loading) or shrinks.
+  ///
+  /// The view flies after the bottom with [autoScrollMotion], redirecting as
+  /// the content keeps growing, so a streaming reply is followed smoothly
+  /// rather than line by line. With [Motion.instant] or reduced motion it
+  /// stays exactly at the bottom on every frame instead.
+  ///
+  /// With a [pinnedId], the pinned turn comes first: its prompt flies to the
+  /// top and holds there while the reply fits below it. Once the reply
+  /// outgrows the screen, the view follows the bottom from there. Leave this
+  /// `false` to keep the prompt in place and let a long reply run off the
+  /// bottom.
+  ///
+  /// Any scroll by the user releases it, and so does an app's `jumpTo`;
+  /// coming to rest at the bottom again, or
+  /// [TurnScrollController.scrollToBottom], re-arms it. Defaults to `false`:
+  /// content that grows at the bottom leaves the offset alone.
+  final bool followBottom;
+
+  /// Whether the content moves with the bottom edge of the view when that
+  /// edge moves: a keyboard opening or closing under a view that extends
+  /// behind it, the view itself getting shorter or taller (a composer laid
+  /// out below it, lifted by the keyboard), the bottom safe area, or the
+  /// bottom padding changing.
+  ///
+  /// When `true`, what sat just above the edge stays just above it, the way
+  /// a chat keeps its latest messages above a keyboard that opens; a view
+  /// resting at the bottom stays at the bottom. When `false` (the default),
+  /// the content keeps its offset like any scroll view, and only never rests
+  /// past the bottom: a keyboard opening covers what was under it.
+  ///
+  /// A view that follows the bottom ([followBottom]) stays at the bottom
+  /// either way, and a fling carries on through the change.
+  final bool shiftWithBottomEdge;
+
+  /// How the scroll view clips its content (see
+  /// [CustomScrollView.clipBehavior]).
+  final Clip clipBehavior;
+
+  /// How a drag dismisses the keyboard (see
+  /// [CustomScrollView.keyboardDismissBehavior]); `null` leaves it to the
+  /// ambient [ScrollConfiguration].
+  final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
+
+  /// How a drag gesture is recognized (see
+  /// [CustomScrollView.dragStartBehavior]).
+  final DragStartBehavior dragStartBehavior;
+
   bool get _isSectioned => sectionId != null && sectionHeaderBuilder != null;
 
   @override
@@ -246,24 +337,42 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
 class _StickyHeaderState<S extends Object> {
   const _StickyHeaderState({
     this.section,
-    this.hiddenHeaderItemId,
+    this.stuckHeaderItemId,
     this.pushOffset = 0,
+    this.outgoingSection,
+    this.outgoingOffset = 0,
   });
 
   final S? section;
-  final Object? hiddenHeaderItemId;
+  final Object? stuckHeaderItemId;
   final double pushOffset;
+
+  /// The previous section's sticky header, still sliding out above
+  /// [section]'s: once pushed off the sticky line it rides on the content
+  /// until it has left the viewport (only when the overlay sits below the
+  /// viewport's top edge).
+  final S? outgoingSection;
+
+  /// Where [outgoingSection]'s header is, relative to the sticky line.
+  final double outgoingOffset;
 
   @override
   bool operator ==(Object other) =>
       other is _StickyHeaderState<S> &&
       other.section == section &&
-      other.hiddenHeaderItemId == hiddenHeaderItemId &&
-      (other.pushOffset - pushOffset).abs() <= 0.25;
+      other.stuckHeaderItemId == stuckHeaderItemId &&
+      (other.pushOffset - pushOffset).abs() <= 0.25 &&
+      other.outgoingSection == outgoingSection &&
+      (other.outgoingOffset - outgoingOffset).abs() <= 0.25;
 
   @override
-  int get hashCode =>
-      Object.hash(section, hiddenHeaderItemId, pushOffset.round());
+  int get hashCode => Object.hash(
+    section,
+    stuckHeaderItemId,
+    pushOffset.round(),
+    outgoingSection,
+    outgoingOffset.round(),
+  );
 }
 
 /// State of [TurnScrollView].
@@ -283,12 +392,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   static const _glideViewports = 1.0;
 
   final _topKey = GlobalKey(debugLabel: 'TurnScrollView.top');
-  var _belowKey = GlobalKey(debugLabel: 'TurnScrollView.below');
+  final _belowKey = GlobalKey(debugLabel: 'TurnScrollView.below');
   var _belowListKey = GlobalKey(debugLabel: 'TurnScrollView.belowList');
-  final _afterListKey = GlobalKey(debugLabel: 'TurnScrollView.afterList');
 
-  /// Bumped (with fresh [_belowKey]/[_belowListKey]) to give both item lists
-  /// new render objects on a teleport.
+  /// Bumped (with a fresh [_belowListKey]) to give both item lists new render
+  /// objects on a teleport.
   ///
   /// `RenderSliverList` has no index-to-offset map: moving its scroll offset
   /// far from its current children lays out every child in between. Fresh
@@ -309,19 +417,43 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// id.
   final _sectionHeaderExtents = <Object, double>{};
 
+  /// The one estimate of unbuilt extents: sliver delegates, jump offsets and
+  /// the bottom all ask it. It is rebuilt (O(n)) when the item set changes and
+  /// updated (O(log n)) on every measurement; see [TurnExtentEstimator].
+  final _estimator = TurnExtentEstimator();
+  ({int count, Object? first, Object? last, double spacing, double header})?
+  _estimatorSignature;
+
   /// Currently attached inline section header boxes keyed by first item id.
   final _mountedSectionHeaders = <Object, RenderBox>{};
 
   /// Measured height of the active sticky overlay header.
   double _stickyHeaderHeight = 0;
 
-  /// Reactive sticky header state driving the overlay and `Visibility.maintain`
-  /// on underlying inline headers.
+  /// Reactive sticky header state driving the overlay and which inline header
+  /// is stuck under it.
   final _stickyState = ValueNotifier<_StickyHeaderState<S>>(
     const _StickyHeaderState(),
   );
   var _stickySyncScheduled = false;
   TurnScrollController? _stickyListenedController;
+
+  /// What the mounted inline headers show in their [TurnSectionHeader],
+  /// keyed by the id of the item that starts their section.
+  final _inlineHeaderData = <Object, ValueNotifier<TurnSectionHeaderData>>{};
+
+  /// What the sticky copy shows in its [TurnSectionHeader].
+  final _stickyHeaderData = ValueNotifier(
+    const TurnSectionHeaderData(isSticky: true),
+  );
+
+  /// What the outgoing sticky copy (sliding out above the sticky one) shows.
+  final _outgoingHeaderData = ValueNotifier(
+    const TurnSectionHeaderData(
+      isSticky: true,
+      slotOffset: double.negativeInfinity,
+    ),
+  );
 
   /// One-shot pixel adjustment applied in [adjustPixelsOnDimensions] when
   /// the viewport center key moves between `_topKey` and `_belowKey` (or items
@@ -333,16 +465,20 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// yet when computing center shifts or split-0 coordinate estimates.
   double _lastLeadingExtent = 0;
 
-  /// One-shot synchronous pixel offset applied on recenter
-  /// (`scrollTo(animate: false)`).
-  double? _pendingInstantOffset;
-  ({Object id, double alignment})? _pendingInitialAlign;
-
   @override
   TurnScrollController? get widgetController => widget.controller;
 
   @override
   Object? get widgetPinnedId => widget.pinnedId;
+
+  @override
+  bool get widgetFollowBottom => widget.followBottom;
+
+  @override
+  bool get widgetShiftWithBottomEdge => widget.shiftWithBottomEdge;
+
+  @override
+  int get maxBottomSettlePasses => _maxInitialPasses;
 
   @override
   double get widgetJumpThreshold => widget.jumpThreshold;
@@ -360,13 +496,21 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   @override
   bool canPinId(Object id) => _indexOfId(id) >= 0;
 
+  /// Where the sticky overlay sits (and where an inline header counts as
+  /// stuck under it).
+  double get _stickyTop => widget.stickyHeaderTopOffset ?? effectiveTop;
+
   @override
   double get extraTopObstruction {
     if (!_hasStickyHeaders) return 0;
     final h = _stickyHeaderHeight > 0
         ? _stickyHeaderHeight
         : _meanSectionHeaderExtent;
-    return h + widget.sectionHeaderSpacing;
+    // Items clear the overlay's bottom, and never go above the top clearance.
+    return math.max(
+      0,
+      _stickyTop + h + widget.sectionHeaderSpacing - effectiveTop,
+    );
   }
 
   double get _topSpacer => effectiveTop;
@@ -392,12 +536,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void didUpdateWidget(TurnScrollView<S> oldWidget) {
     super.didUpdateWidget(oldWidget);
     updateEngineController(oldWidget.controller);
+    _syncEstimator();
     _syncStickyListener();
     _reconcileCenter(oldWidget);
-    updateEnginePinnedId(
-      oldWidget.pinnedId,
-      onPinActivated: () => _pendingInitialAlign = null,
-    );
+    updateEnginePinnedId(oldWidget.pinnedId);
+    updateEngineFollowBottom(wasFollowing: oldWidget.followBottom);
     syncAutoScrolling();
     if (_hasStickyHeaders) {
       if (widget.itemCount == 0) {
@@ -406,8 +549,12 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         _scheduleStickySync();
       }
     } else if (_stickyState.value.section != null ||
-        _stickyState.value.hiddenHeaderItemId != null) {
-      _setStickyState(const _StickyHeaderState());
+        _stickyState.value.stuckHeaderItemId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_hasStickyHeaders) {
+          _stickyState.value = const _StickyHeaderState();
+        }
+      });
     }
   }
 
@@ -415,6 +562,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void dispose() {
     _detachStickyListener();
     _stickyState.dispose();
+    _stickyHeaderData.dispose();
+    _outgoingHeaderData.dispose();
     _mountedSectionHeaders.clear();
     _indexHints.clear();
     disposeEngine();
@@ -447,7 +596,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
             : null;
         _stickyState.value = _StickyHeaderState<S>(
           section: sectionOf(idx),
-          hiddenHeaderItemId: hidden,
+          stuckHeaderItemId: hidden,
         );
         return;
       }
@@ -457,7 +606,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         widget.leadingSlivers.isEmpty) {
       _stickyState.value = _StickyHeaderState<S>(
         section: sectionOf(0),
-        hiddenHeaderItemId: widget.itemId(0),
+        stuckHeaderItemId: widget.itemId(0),
       );
     }
   }
@@ -511,19 +660,68 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void _clearSectionHeaderExtents() {
     _sectionHeaderExtents.clear();
     _sectionHeaderExtentSum = 0;
+    _estimator.markStale();
   }
 
-  double _sectionHeaderExtraFor(int index) {
-    if (!_isSectionStart(index)) return 0;
-    final id = widget.itemId(index);
-    final h = _sectionHeaderExtents[id] ?? _meanSectionHeaderExtent;
-    return h + widget.sectionHeaderSpacing;
+  TurnExtentEstimator get _extents {
+    if (_estimator.isStale) {
+      _estimator.rebuild(
+        count: widget.itemCount,
+        itemId: widget.itemId,
+        spacing: widget.itemSpacing,
+        extentOf: (id) => extents[id],
+        headerExtentOf: (id) => _sectionHeaderExtents[id],
+        isSectionStart: _isSectionStart,
+        headerSpacing: widget.sectionHeaderSpacing,
+      );
+    }
+    return _estimator;
+  }
+
+  /// Marks the estimate stale when the item set (or what shapes an item's
+  /// slot) changed.
+  void _syncEstimator() {
+    final count = widget.itemCount;
+    final next = (
+      count: count,
+      first: count == 0 ? null : widget.itemId(0),
+      last: count == 0 ? null : widget.itemId(count - 1),
+      spacing: widget.itemSpacing,
+      header: widget._isSectioned ? widget.sectionHeaderSpacing : -1.0,
+    );
+    if (_estimatorSignature != next) {
+      _estimatorSignature = next;
+      _estimator.markStale();
+    }
+  }
+
+  /// Records a measurement, or notices the item moved from where it was
+  /// built (an insert or removal), which makes the estimate stale.
+  void _recordMeasurement(
+    Object id,
+    double extent, {
+    required bool isHeader,
+  }) {
+    if (_estimator.isStale) return;
+    final index = _indexHints[id];
+    if (index == null ||
+        index >= widget.itemCount ||
+        widget.itemId(index) != id) {
+      _estimator.markStale();
+      return;
+    }
+    if (isHeader) {
+      _estimator.setHeaderExtent(index, extent);
+    } else {
+      _estimator.setItemExtent(index, extent);
+    }
   }
 
   void _onSectionHeaderLayout(Object itemId, double height, RenderBox box) {
     _sectionHeaderExtentSum += height - (_sectionHeaderExtents[itemId] ?? 0);
     _sectionHeaderExtents[itemId] = height;
     _mountedSectionHeaders[itemId] = box;
+    _recordMeasurement(itemId, height, isHeader: true);
     if (_hasStickyHeaders) _scheduleStickySync();
   }
 
@@ -543,6 +741,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   @override
   void onItemLayout(Object id, double extent, RenderBox box) {
     super.onItemLayout(id, extent, box);
+    _recordMeasurement(id, extent, isHeader: false);
     if (_hasStickyHeaders) _scheduleStickySync();
   }
 
@@ -557,7 +756,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (pos == null || !pos.hasPixels || !pos.hasViewportDimension) return;
 
     final pixels = pos.pixels;
-    final pinY = effectiveTop;
+    final pinY = _stickyTop;
     final sectionOf = widget.sectionId!;
 
     final entries =
@@ -617,6 +816,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         pinY: pinY,
         fallbackHeight: _meanSectionHeaderExtent,
       );
+      _publishHeaderData(
+        entries: entries,
+        pinY: pinY,
+        stuckHeaderItemId: null,
+        pushOffset: pushOffset,
+        outgoingOffset: null,
+      );
       _setStickyState(
         _StickyHeaderState<S>(
           section: activeSection,
@@ -629,19 +835,19 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final activeEntry = entries[activePos];
     final activeSection = sectionOf(activeEntry.index);
 
-    Object? hiddenHeaderItemId;
+    Object? stuckHeaderItemId;
     for (var i = activePos; i >= 0; i--) {
       final e = entries[i];
       if (sectionOf(e.index) != activeSection) break;
       if (e.hasHeader && e.slotTop <= pinY + 0.5) {
-        hiddenHeaderItemId = e.id;
+        stuckHeaderItemId = e.id;
         break;
       }
     }
 
     final fallbackHeight =
-        (hiddenHeaderItemId != null
-            ? _sectionHeaderExtents[hiddenHeaderItemId]
+        (stuckHeaderItemId != null
+            ? _sectionHeaderExtents[stuckHeaderItemId]
             : null) ??
         _meanSectionHeaderExtent;
     final pushOffset = _computePushOffset(
@@ -651,13 +857,70 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       fallbackHeight: fallbackHeight,
     );
 
+    // The header that was just pushed off the sticky line keeps riding on top
+    // of the one that pushed it, until it is out of the viewport.
+    S? outgoingSection;
+    var outgoingOffset = 0.0;
+    for (final e in entries) {
+      if (e.id != stuckHeaderItemId) continue;
+      if (e.index > 0 && e.slotTop > 0) {
+        final stickyH = _stickyHeaderHeight > 0
+            ? _stickyHeaderHeight
+            : fallbackHeight;
+        outgoingSection = sectionOf(e.index - 1);
+        outgoingOffset = e.slotTop - (pinY + stickyH);
+      }
+      break;
+    }
+
+    _publishHeaderData(
+      entries: entries,
+      pinY: pinY,
+      stuckHeaderItemId: stuckHeaderItemId,
+      pushOffset: pushOffset,
+      outgoingOffset: outgoingSection == null ? null : outgoingOffset,
+    );
     _setStickyState(
       _StickyHeaderState<S>(
         section: activeSection,
-        hiddenHeaderItemId: hiddenHeaderItemId,
+        stuckHeaderItemId: stuckHeaderItemId,
         pushOffset: pushOffset,
+        outgoingSection: outgoingSection,
+        outgoingOffset: outgoingOffset,
       ),
     );
+  }
+
+  /// Tells each built header where it is: the inline ones where their slot is
+  /// relative to the sticky line, the sticky copy the same for its section,
+  /// and how far it is pushed.
+  void _publishHeaderData({
+    required List<({int index, Object id, double slotTop, bool hasHeader})>
+    entries,
+    required double pinY,
+    required Object? stuckHeaderItemId,
+    required double pushOffset,
+    required double? outgoingOffset,
+  }) {
+    var stickySlot = double.negativeInfinity;
+    for (final e in entries) {
+      if (!e.hasHeader) continue;
+      final slot = e.slotTop - pinY;
+      if (e.id == stuckHeaderItemId) stickySlot = slot;
+      final inline = _inlineHeaderData[e.id];
+      if (inline != null) {
+        inline.value = inline.value.copyWith(slotOffset: slot);
+      }
+    }
+    _stickyHeaderData.value = _stickyHeaderData.value.copyWith(
+      slotOffset: stickySlot,
+      pushOffset: pushOffset,
+    );
+    if (outgoingOffset != null) {
+      _outgoingHeaderData.value = _outgoingHeaderData.value.copyWith(
+        pushOffset: outgoingOffset,
+      );
+    }
   }
 
   double _computePushOffset({
@@ -683,23 +946,18 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   void _initCenter({required bool initial}) {
     _pendingCenterShift = 0;
-    _pendingInstantOffset = null;
-    _pendingInitialAlign = null;
-    initialBottomPasses = 0;
+    _releaseUnlessPinned();
 
     final count = widget.itemCount;
     if (count == 0) {
       _centerIndex = 0;
       _centerItemId = null;
       _builtWithAbove = false;
-      needsInitialBottomJump = false;
       lastUsableBottom = null;
       return;
     }
 
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
+    final pinnedIndex = _pinnedIndex;
     final initialIndex =
         initial && pinnedIndex < 0 && widget.initialItemId != null
         ? _indexOfId(widget.initialItemId!)
@@ -720,20 +978,19 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _builtWithAbove = index > 0;
 
     if (initialIndex >= 0) {
-      needsInitialBottomJump = false;
-      _pendingInitialAlign = (
-        id: widget.initialItemId!,
-        alignment: widget.initialAlignment.clamp(0, 1),
+      final target = ItemAnchor(
+        widget.initialItemId!,
+        widget.initialAlignment.clamp(0, 1),
       );
+      setAnchor(target, sync: false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _pendingInitialAlign == null) return;
-        final align = _pendingInitialAlign!;
-        _pendingInitialAlign = null;
+        if (!mounted || !identical(anchor, target)) return;
+        setAnchor(const FreeAnchor());
         final pos = turnPosition;
         if (pos == null || !pos.hasContentDimensions) return;
         final exact = exactOffsetFor(
-          align.id,
-          alignment: align.alignment,
+          target.id,
+          alignment: target.alignment,
           minScrollExtent: pos.minScrollExtent,
           maxScrollExtent: pos.maxScrollExtent,
           viewportDimension: pos.viewportDimension,
@@ -743,10 +1000,15 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         }
         if (_hasStickyHeaders) _syncStickyHeader();
       });
-    } else {
-      needsInitialBottomJump =
-          initial && widget.initialAtBottom && pinnedIndex < 0;
+    } else if (initial && widget.initialAtBottom && pinnedIndex < 0) {
+      setAnchor(BottomAnchor(settling: true), sync: false);
     }
+  }
+
+  /// Drops whatever the view was holding on to, except a pin (which belongs to
+  /// `pinnedId`, not to the thread).
+  void _releaseUnlessPinned() {
+    if (anchor is! PinAnchor) setAnchor(const FreeAnchor(), sync: false);
   }
 
   void _reconcileCenter(TurnScrollView<S> oldWidget) {
@@ -785,12 +1047,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         ? -1
         : _indexOfId(widget.pinnedId!);
     if (pinnedIndex >= 0 && nextCenter > pinnedIndex) {
-      for (var i = pinnedIndex; i < nextCenter; i++) {
-        _pendingCenterShift +=
-            _sectionHeaderExtraFor(i) +
-            _estimatedExtentOf(i) +
-            widget.itemSpacing;
-      }
+      _pendingCenterShift += _extents.rangeExtent(pinnedIndex, nextCenter);
       nextCenter = pinnedIndex;
     }
 
@@ -812,52 +1069,20 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return false;
   }
 
-  int _indexOfId(Object id, {int? hint}) {
-    final count = widget.itemCount;
-    if (count == 0) return -1;
-    if (hint != null &&
-        hint >= 0 &&
-        hint < count &&
-        widget.itemId(hint) == id) {
-      return hint;
-    }
-    for (var i = count - 1; i >= 0; i--) {
-      if (widget.itemId(i) == id) return i;
-    }
-    return -1;
-  }
+  int _indexOfId(Object id, {int? hint}) => indexOfItemId(
+    count: widget.itemCount,
+    itemId: widget.itemId,
+    id: id,
+    hint: hint,
+  );
 
-  /// What one unbuilt item adds to its list's extent, from every item
-  /// measured so far: its mean height, the spacing after it, and its share
-  /// of section headers. See [TurnChildDelegate].
-  double _slotExtent() {
-    var slot = meanExtent + widget.itemSpacing;
-    if (widget._isSectioned && extents.isNotEmpty) {
-      final headerShare = math.min(
-        1,
-        _sectionHeaderExtents.length / extents.length,
-      );
-      slot +=
-          headerShare *
-          (_meanSectionHeaderExtent + widget.sectionHeaderSpacing);
-    }
-    return slot;
-  }
-
-  double _estimatedExtentOf(int index) =>
-      extents[widget.itemId(index)] ?? meanExtent;
-
-  @override
-  void resetAutoScrollState() {
-    super.resetAutoScrollState();
-    _pendingInstantOffset = null;
-    _pendingInitialAlign = null;
-  }
-
-  @override
-  void onMetricsChanged(double pixels, double maxScrollExtent) {
-    super.onMetricsChanged(pixels, maxScrollExtent);
-    if (_hasStickyHeaders) _scheduleStickySync();
+  /// Maps a delegate child key back to the current global item index, for
+  /// `findChildIndexCallback`.
+  int? _indexOfKey(Key key) {
+    if (key is! ValueKey<Object>) return null;
+    final id = key.value;
+    final index = _indexOfId(id, hint: _indexHints[id]);
+    return index < 0 ? null : index;
   }
 
   /// Returns the rendered total scroll extent of `widget.leadingSlivers`
@@ -934,19 +1159,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     bool clamp = true,
   }) {
     final split = centerIndex ?? _centerIndex;
-    final spacing = widget.itemSpacing;
+    final estimate = _extents;
     var coord = split == 0 ? _topSpacer + _leadingSliversExtent() : 0.0;
-    if (index >= split) {
-      for (var i = split; i < index; i++) {
-        coord += _sectionHeaderExtraFor(i) + _estimatedExtentOf(i) + spacing;
-      }
-    } else {
-      for (var i = split - 1; i >= index; i--) {
-        coord -= _sectionHeaderExtraFor(i) + _estimatedExtentOf(i) + spacing;
-      }
-    }
-    coord += _sectionHeaderExtraFor(index);
-    final estHeight = _estimatedExtentOf(index);
+    coord += index >= split
+        ? estimate.rangeExtent(split, index)
+        : -estimate.rangeExtent(index, split);
+    coord += estimate.headerExtraAt(index);
+    final estHeight = estimate.itemExtentAt(index);
     final topInset = effectiveTop + extraTopObstruction;
     final usable = math.max<double>(
       0,
@@ -957,89 +1176,60 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   }
 
   @override
-  double? adjustPixelsOnDimensions({
-    required double pixels,
+  double takePendingCenterShift() {
+    final shift = _pendingCenterShift;
+    _pendingCenterShift = 0;
+    return shift;
+  }
+
+  @override
+  double? resolveItemAnchor(
+    ItemAnchor anchor, {
     required double minScrollExtent,
     required double maxScrollExtent,
     required double viewportDimension,
   }) {
-    final usableBottom = viewportDimension - effectiveBottom;
-    final prevUsableBottom = lastUsableBottom;
-    lastUsableBottom = usableBottom;
-
-    if (_pendingInitialAlign case final align?) {
-      final idx = _indexOfId(align.id);
-      if (idx >= 0) {
-        final target = _estimatedOffsetFor(
+    final idx = _indexOfId(anchor.id, hint: _indexHints[anchor.id]);
+    if (idx < 0) return null;
+    final target =
+        _estimatedOffsetFor(
           idx,
-          alignment: align.alignment,
+          alignment: anchor.alignment,
           minScrollExtent: minScrollExtent,
           maxScrollExtent: maxScrollExtent,
           viewportDimension: viewportDimension,
-        );
-        if (align.alignment == 0 &&
-            !_isSectionStart(idx) &&
-            !_hasStickyHeaders) {
-          _pendingInitialAlign = null;
-        }
-        _pendingCenterShift = 0;
-        return target;
-      }
-      _pendingInitialAlign = null;
+        ) -
+        anchor.lead;
+    // An item at the top that has no header above it is placed exactly by the
+    // first estimate: nothing left to measure.
+    if (anchor.alignment == 0 && !_isSectionStart(idx) && !_hasStickyHeaders) {
+      setAnchor(const FreeAnchor(), sync: false);
     }
-
-    if (_pendingInstantOffset case final offset?) {
-      _pendingInstantOffset = null;
-      _pendingCenterShift = 0;
-      return offset;
-    }
-
-    if (needsInitialBottomJump) {
-      initialBottomPasses++;
-      if (_hasExactBottomExtent() ||
-          maxScrollExtent <= minScrollExtent ||
-          initialBottomPasses >= _maxInitialPasses) {
-        needsInitialBottomJump = false;
-      }
-      _pendingCenterShift = 0;
-      return maxScrollExtent;
-    }
-
-    var nextPixels = pixels;
-    var shifted = false;
-    if (_pendingCenterShift != 0) {
-      nextPixels += _pendingCenterShift;
-      _pendingCenterShift = 0;
-      shifted = true;
-    }
-
-    return applyBottomEdgeDelta(
-      nextPixels: nextPixels,
-      shifted: shifted,
-      prevUsableBottom: prevUsableBottom,
-      usableBottom: usableBottom,
-      minScrollExtent: minScrollExtent,
-      maxScrollExtent: maxScrollExtent,
-    );
+    return target;
   }
 
-  bool _sliverListReachedEnd(
-    GlobalKey listKey,
-    int childCount, {
-    bool requirePositiveExtent = false,
-  }) {
+  bool _sliverListReachedEnd(GlobalKey listKey, int childCount) {
     if (childCount <= 0) return true;
     final list = listKey.currentContext?.findRenderObject();
     if (list is! RenderSliverList) return false;
     final last = list.lastChild;
-    if (last == null || list.indexOf(last) != childCount - 1) return false;
-    if (requirePositiveExtent && (list.geometry?.scrollExtent ?? 0) <= 0) {
-      return false;
-    }
-    return true;
+    return last != null && list.indexOf(last) == childCount - 1;
   }
 
-  bool _hasExactBottomExtent() {
+  int get _pinnedIndex =>
+      widget.pinnedId == null ? -1 : _indexOfId(widget.pinnedId!);
+
+  /// The center index, never past the pinned item (the anchor lives in the
+  /// forward list).
+  int _clampedCenterIndex(int pinnedIndex) {
+    final count = widget.itemCount;
+    return count == 0
+        ? 0
+        : _centerIndex.clamp(0, pinnedIndex >= 0 ? pinnedIndex : count - 1);
+  }
+
+  @override
+  bool hasExactBottomExtent() {
     final count = widget.itemCount;
     if (count == 0) return true;
     final lastId = widget.itemId(count - 1);
@@ -1050,83 +1240,38 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         isKeptAliveOffscreen(lastBox)) {
       return false;
     }
-
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
-    final centerIndex = _centerIndex.clamp(
-      0,
-      pinnedIndex >= 0 ? pinnedIndex : count - 1,
-    );
-    final belowPrePinEnd = pinnedIndex >= 0 ? pinnedIndex : count;
-    final belowPrePinCount = math.max(0, belowPrePinEnd - centerIndex);
-
-    if (!_sliverListReachedEnd(_belowListKey, belowPrePinCount)) return false;
-    if (pinnedIndex >= 0) {
-      final afterPinCount = math.max(0, count - pinnedIndex - 1);
-      if (!_sliverListReachedEnd(
-        _afterListKey,
-        afterPinCount,
-        requirePositiveExtent: true,
-      )) {
-        return false;
-      }
-    }
-    return true;
+    final centerIndex = _clampedCenterIndex(_pinnedIndex);
+    return _sliverListReachedEnd(_belowListKey, count - centerIndex);
   }
 
-  double? _cachedBottomOffset(TurnScrollPosition pos) {
+  /// The offset of the bottom as estimated from what has been measured.
+  double _estimatedBottomOffset(TurnScrollPosition pos) {
     final count = widget.itemCount;
     if (count == 0) return pos.minScrollExtent;
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
-    final centerIndex = _centerIndex.clamp(
-      0,
-      pinnedIndex >= 0 ? pinnedIndex : count - 1,
-    );
-    final belowPrePinEnd = pinnedIndex >= 0 ? pinnedIndex : count;
-    final spacing = widget.itemSpacing;
+    final pinnedIndex = _pinnedIndex;
+    final centerIndex = _clampedCenterIndex(pinnedIndex);
+    final estimate = _extents;
 
-    double? sectionExtra(int index) {
-      if (!_isSectionStart(index)) return 0;
-      final h = _sectionHeaderExtents[widget.itemId(index)];
-      if (h == null) return null;
-      return h + widget.sectionHeaderSpacing;
-    }
-
-    var total = centerIndex == 0 ? _topSpacer + _leadingSliversExtent() : 0.0;
-    for (var i = centerIndex; i < belowPrePinEnd; i++) {
-      final h = extents[widget.itemId(i)];
-      final sh = sectionExtra(i);
-      if (h == null || sh == null) return null;
-      final isLastBeforePin = pinnedIndex >= 0 && i == pinnedIndex - 1;
-      final hasNext = i < belowPrePinEnd - 1 || isLastBeforePin;
-      total += sh + h + (hasNext ? spacing : 0);
-    }
-
-    if (pinnedIndex >= 0) {
-      final pinSectionH = sectionExtra(pinnedIndex);
-      final anchorH = extents[widget.itemId(pinnedIndex)];
-      if (pinSectionH == null || anchorH == null) return null;
-      total += pinSectionH;
-      var actualTurn = anchorH;
-      for (var i = pinnedIndex + 1; i < count; i++) {
-        final h = extents[widget.itemId(i)];
-        final sh = sectionExtra(i);
-        if (h == null || sh == null) return null;
-        actualTurn += spacing + sh + h;
-      }
+    // The last item has no gap below it.
+    var total =
+        (centerIndex == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
+        estimate.rangeExtent(centerIndex, count) -
+        widget.itemSpacing;
+    if (pinnedIndex >= centerIndex) {
+      final anchorTop =
+          (centerIndex == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
+          estimate.rangeExtent(centerIndex, pinnedIndex) +
+          estimate.headerExtraAt(pinnedIndex);
       final usable = math.max<double>(
         0,
         pos.viewportDimension - effectiveTop - effectiveBottom,
       );
       final minTurn = RenderSliverTurnStage.computeMinExtent(
         usableExtent: usable,
-        anchorExtent: anchorH,
+        anchorExtent: estimate.itemExtentAt(pinnedIndex),
         anchorConfig: widget.anchorConfig,
       );
-      total += math.max(minTurn, actualTurn);
+      total = math.max(total, anchorTop + minTurn);
     }
 
     total += _bottomSpacer;
@@ -1137,7 +1282,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// instead of walking from the old children. Call inside `setState`.
   void _resetItemLists() {
     _listGeneration++;
-    _belowKey = GlobalKey(debugLabel: 'TurnScrollView.below');
     _belowListKey = GlobalKey(debugLabel: 'TurnScrollView.belowList');
   }
 
@@ -1157,9 +1301,19 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// Jumps to the bottom, teleporting when the last item isn't laid out.
   ///
   /// Cost is O(viewport) layout however far away the bottom is.
-  Future<bool> _jumpToBottom(TurnScrollPosition pos, int epoch) async {
-    if (_hasExactBottomExtent()) {
-      programmaticJumpTo(pos, pos.maxScrollExtent);
+  /// Jumps to the bottom, or [lead] short of it: where a long flight's glide
+  /// starts. The first frame shows that place, never the bottom.
+  Future<bool> _jumpToBottom(
+    TurnScrollPosition pos,
+    int epoch, {
+    double lead = 0,
+  }) async {
+    double landing() => (pos.maxScrollExtent - lead).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
+    if (hasExactBottomExtent()) {
+      programmaticJumpTo(pos, landing());
       return true;
     }
     final nextCenter = _tailCenterIndex();
@@ -1172,19 +1326,28 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       _centerItemId = widget.itemId(nextCenter);
       _builtWithAbove = nextCenter > 0;
       _pendingCenterShift = 0;
-      needsInitialBottomJump = true;
-      initialBottomPasses = 0;
+      setAnchor(BottomAnchor(settling: true, lead: lead), sync: false);
     });
     syncAutoScrolling();
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
     }
-    programmaticJumpTo(pos, pos.maxScrollExtent);
+    if (lead != 0) {
+      // Where the glide starts was shown; the flight takes it from there,
+      // aiming at the bottom as it is by then.
+      if (anchor case BottomAnchor(settling: true)) {
+        setAnchor(const FreeAnchor());
+      }
+      return true;
+    }
+    programmaticJumpTo(pos, landing());
     return mounted && epoch == navEpoch;
   }
 
-  /// Jumps to [itemId] at [alignment], teleporting when it isn't laid out.
+  /// Jumps to [itemId] at [alignment], teleporting when it isn't laid out,
+  /// or [lead] short of it (in scroll offset): where a long flight's glide
+  /// starts. The first frame shows that place, never the item itself.
   ///
   /// Cost is O(viewport) layout plus an O(distance) arithmetic estimate over
   /// cached extents, however far away the item is.
@@ -1193,8 +1356,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     int epoch,
     Object itemId,
     int targetIndex,
-    double alignment,
-  ) async {
+    double alignment, {
+    double lead = 0,
+  }) async {
+    double clamped(double offset) =>
+        offset.clamp(pos.minScrollExtent, pos.maxScrollExtent);
     final exact = exactOffsetFor(
       itemId,
       alignment: alignment,
@@ -1203,13 +1369,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       viewportDimension: pos.viewportDimension,
     );
     if (exact != null) {
-      programmaticJumpTo(pos, exact);
+      programmaticJumpTo(pos, clamped(exact - lead));
       return true;
     }
 
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
+    final pinnedIndex = _pinnedIndex;
     final nextCenter = pinnedIndex >= 0
         ? math.min(targetIndex, pinnedIndex)
         : targetIndex;
@@ -1223,18 +1387,25 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       clamp: false,
     );
 
-    pos.correctPixels(initialOffset);
+    final target = ItemAnchor(itemId, alignment, lead: lead);
+    pos.correctPixels(initialOffset - lead);
     setState(() {
       _resetItemLists();
       _centerIndex = nextCenter;
       _centerItemId = widget.itemId(nextCenter);
       _builtWithAbove = nextCenter > 0;
       _pendingCenterShift = 0;
-      _pendingInstantOffset = initialOffset;
+      setAnchor(target, sync: false);
     });
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
+    }
+    if (lead != 0) {
+      // Where the glide starts was shown; the flight takes it from there,
+      // aiming at the item as it is measured by then.
+      if (identical(anchor, target)) setAnchor(const FreeAnchor());
+      return true;
     }
     final refined =
         exactOffsetFor(
@@ -1251,25 +1422,20 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
           maxScrollExtent: pos.maxScrollExtent,
           viewportDimension: pos.viewportDimension,
         );
-    if ((refined - pos.pixels).abs() > 0.5) {
-      programmaticJumpTo(pos, refined);
+    final landing = clamped(refined - lead);
+    if ((landing - pos.pixels).abs() > 0.5) {
+      programmaticJumpTo(pos, landing);
     } else {
       syncAutoScrolling();
     }
-    _pendingInstantOffset = null;
+    if (identical(anchor, target)) setAnchor(const FreeAnchor());
     return mounted && epoch == navEpoch;
   }
 
-  /// After a long-flight teleport, steps back [_glideViewports] against
-  /// [travel] so the remaining flight still reads as motion.
-  void _backOffForGlide(TurnScrollPosition pos, double travel) {
-    final back =
-        pos.pixels - travel.sign * pos.viewportDimension * _glideViewports;
-    programmaticJumpTo(
-      pos,
-      back.clamp(pos.minScrollExtent, pos.maxScrollExtent),
-    );
-  }
+  /// Where a long flight of [travel] lands its teleport: [_glideViewports]
+  /// short of the target, so the rest still reads as motion.
+  double _glideLead(TurnScrollPosition pos, double travel) =>
+      travel.sign * pos.viewportDimension * _glideViewports;
 
   bool _isLongFlight(TurnScrollPosition pos, double travel) =>
       travel.abs() > pos.viewportDimension * _maxFlightViewports;
@@ -1289,21 +1455,45 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (!shouldAnimate) return _jumpToBottom(pos, epoch);
 
     final travel = pos.maxScrollExtent - pos.pixels;
-    if (!_hasExactBottomExtent() && _isLongFlight(pos, travel)) {
+    if (!hasExactBottomExtent() && _isLongFlight(pos, travel)) {
       beginNavigation(epoch);
-      final landed = await _jumpToBottom(pos, epoch);
+      final landed = await _jumpToBottom(
+        pos,
+        epoch,
+        lead: _glideLead(pos, travel),
+      );
       if (!landed) {
         endNavigation(epoch);
         return false;
       }
-      _backOffForGlide(pos, travel);
     }
 
-    double? frozenTarget;
-    if (_hasExactBottomExtent()) {
-      frozenTarget = pos.maxScrollExtent;
+    // A view that follows the bottom flies after it: the bottom it lands on is
+    // wherever the content has grown to by then.
+    if (widget.followBottom) {
+      final bottom = BottomAnchor(settling: false);
+      setAnchor(bottom);
+      final future = followBottomFlight(
+        pos,
+        bottom,
+        motion: flightMotion,
+        estimate: () => _estimatedBottomOffset(pos),
+      );
+      endNavigation(epoch);
+      syncAutoScrolling();
+      final arrived = await future;
+      return arrived && mounted && identical(anchor, bottom);
     }
 
+    // Freeze where the content ends, not the offset: the bottom inset may
+    // still be growing (a keyboard opening) and must count when it lands. A
+    // frozen end also keeps a streaming reply from being chased.
+    double? frozenContentEnd;
+    if (hasExactBottomExtent()) {
+      frozenContentEnd = contentEndOf(pos);
+    }
+
+    bottomFlightEpoch = epoch;
     final future = pos.animateToTarget(
       motion: flightMotion,
       vsync: this,
@@ -1311,11 +1501,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
           return null;
         }
-        if (frozenTarget != null) return frozenTarget;
-        if (_hasExactBottomExtent()) {
-          return frozenTarget = pos.maxScrollExtent;
+        if (frozenContentEnd == null && hasExactBottomExtent()) {
+          frozenContentEnd = contentEndOf(pos);
         }
-        return _cachedBottomOffset(pos) ?? pos.maxScrollExtent;
+        if (frozenContentEnd case final end?) {
+          return bottomOffsetFor(pos, end);
+        }
+        return _estimatedBottomOffset(pos);
       },
     );
     endNavigation(epoch);
@@ -1388,12 +1580,12 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
           itemId,
           targetIndex,
           clampedAlignment,
+          lead: _glideLead(pos, travel),
         );
         if (!landed) {
           endNavigation(epoch);
           return false;
         }
-        _backOffForGlide(pos, travel);
       }
     }
 
@@ -1419,32 +1611,47 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   Widget _buildInlineHeader(BuildContext context, int index, Object itemId) {
     final section = widget.sectionId!(index);
-    final header = widget.sectionHeaderBuilder!(context, section, false);
-    var content = header;
-    if (_hasStickyHeaders) {
-      content = ValueListenableBuilder<_StickyHeaderState<S>>(
-        valueListenable: _stickyState,
-        builder: (context, sticky, child) => Visibility.maintain(
-          visible: sticky.hiddenHeaderItemId != itemId,
-          child: child!,
-        ),
-        child: header,
-      );
-    }
+    // Always the same wrapper, sticky or not, so toggling the sticky overlay
+    // never changes the shape of the tree.
     return TurnItemExtentObserver(
       itemId: itemId,
       onLayout: _onSectionHeaderLayout,
       onDetach: _onSectionHeaderDetach,
-      child: content,
+      child: _InlineSectionHeader<S>(
+        sticky: _stickyState,
+        itemId: itemId,
+        registry: _inlineHeaderData,
+        stickyEnabled: _hasStickyHeaders,
+        builder: (context, {required isStuck}) {
+          final whileStuck = widget.stuckSectionHeaderBuilder;
+          if (whileStuck != null) {
+            return isStuck
+                ? whileStuck(context, section)
+                : widget.sectionHeaderBuilder!(context, section);
+          }
+          // The sticky copy stands in for a stuck inline header: hide it,
+          // keeping its space and its state.
+          return Visibility.maintain(
+            visible: !isStuck,
+            child: widget.sectionHeaderBuilder!(context, section),
+          );
+        },
+      ),
     );
   }
+
+  // Every item gets the same wrapper shape (key -> Padding -> [Column] ->
+  // keyed item), whether or not it starts a section or sits next to a gap, so
+  // an item's element (and `State`) survives gaining or losing a header, a
+  // neighbour or a trailing gap.
+  static const _itemSlotKey = ValueKey('TurnScrollView.item');
+  static const _headerSlotKey = ValueKey('TurnScrollView.header');
+  static const _headerGapKey = ValueKey('TurnScrollView.headerGap');
 
   Widget _buildObservedItem(
     BuildContext context,
     int index, {
-    required double topGap,
     required double bottomGap,
-    bool includeInlineHeader = true,
   }) {
     final id = widget.itemId(index);
     _indexHints[id] = index;
@@ -1452,25 +1659,33 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       id: id,
       child: widget.itemBuilder(context, index),
     );
-    if (includeInlineHeader && _isSectionStart(index)) {
+    if (widget._isSectioned) {
+      final hasHeader = _isSectionStart(index);
       child = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildInlineHeader(context, index, id),
-          if (widget.sectionHeaderSpacing > 0)
-            SizedBox(height: widget.sectionHeaderSpacing),
-          child,
+          if (hasHeader)
+            KeyedSubtree(
+              key: _headerSlotKey,
+              child: _buildInlineHeader(context, index, id),
+            ),
+          if (hasHeader && widget.sectionHeaderSpacing > 0)
+            SizedBox(
+              key: _headerGapKey,
+              height: widget.sectionHeaderSpacing,
+            ),
+          KeyedSubtree(key: _itemSlotKey, child: child),
         ],
       );
     }
-    if (topGap > 0 || bottomGap > 0) {
-      child = Padding(
-        padding: EdgeInsets.only(top: topGap, bottom: bottomGap),
+    return KeyedSubtree(
+      key: ValueKey(id),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomGap),
         child: child,
-      );
-    }
-    return KeyedSubtree(key: ValueKey(id), child: child);
+      ),
+    );
   }
 
   (List<Widget> slivers, Key? center) _buildSlivers() {
@@ -1479,21 +1694,10 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       right: effectiveRight,
     );
     final count = widget.itemCount;
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
-    final centerIndex = count == 0
-        ? 0
-        : _centerIndex.clamp(
-            0,
-            pinnedIndex >= 0 ? pinnedIndex : count - 1,
-          );
+    final pinnedIndex = _pinnedIndex;
+    final centerIndex = _clampedCenterIndex(pinnedIndex);
     final aboveCount = centerIndex;
-    final belowPrePinEnd = pinnedIndex >= 0 ? pinnedIndex : count;
-    final belowPrePinCount = math.max(0, belowPrePinEnd - centerIndex);
-    final afterPinCount = pinnedIndex >= 0
-        ? math.max(0, count - pinnedIndex - 1)
-        : 0;
+    final belowCount = count - centerIndex;
 
     final spacing = widget.itemSpacing;
     final topSpacer = _topSpacer;
@@ -1509,8 +1713,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final leading = hasAbove
         ? widget.leadingSlivers.reversed
         : widget.leadingSlivers;
-    final pinnedHasInlineHeader =
-        pinnedIndex >= 0 && _isSectionStart(pinnedIndex);
 
     final slivers = <Widget>[
       SliverToBoxAdapter(
@@ -1525,13 +1727,21 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         padding: horizontal,
         sliver: SliverList(
           delegate: TurnChildDelegate(
-            slotExtent: _slotExtent,
+            // Local reverse indices `[from, to)` are the global indices
+            // `[centerIndex - to, centerIndex - from)`.
+            unbuiltExtent: (from, to) =>
+                _extents.rangeExtent(centerIndex - to, centerIndex - from),
+            findChildIndexCallback: (key) {
+              final index = _indexOfKey(key);
+              if (index == null) return null;
+              final reverse = centerIndex - 1 - index;
+              return reverse >= 0 && reverse < aboveCount ? reverse : null;
+            },
             (context, reverseIndex) {
               final index = centerIndex - 1 - reverseIndex;
               return _buildObservedItem(
                 context,
                 index,
-                topGap: 0,
                 bottomGap: spacing,
               );
             },
@@ -1540,96 +1750,49 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         ),
       ),
 
-      SliverPadding(
+      // Always the whole forward list, pinned or not, so pinning and unpinning
+      // never move an item to another sliver (which would remount it). The
+      // reserve after the list is what a pinned turn rests in.
+      SliverTurnReserve(
         key: _belowKey,
-        padding: horizontal,
-        sliver: SliverList(
-          key: _belowListKey,
-          delegate: TurnChildDelegate(
-            slotExtent: _slotExtent,
-            (context, localIndex) {
-              final index = centerIndex + localIndex;
-              final isLastBeforePin =
-                  pinnedIndex >= 0 && index == pinnedIndex - 1;
-              final hasNext = index < belowPrePinEnd - 1 || isLastBeforePin;
-              return _buildObservedItem(
-                context,
-                index,
-                topGap: 0,
-                bottomGap: hasNext ? spacing : 0,
-              );
-            },
-            childCount: belowPrePinCount,
-          ),
-        ),
-      ),
-
-      if (pinnedHasInlineHeader)
-        SliverPadding(
-          padding: EdgeInsets.only(
-            left: effectiveLeft,
-            right: effectiveRight,
-            bottom: widget.sectionHeaderSpacing,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Builder(
-              builder: (context) => _buildInlineHeader(
-                context,
-                pinnedIndex,
-                widget.itemId(pinnedIndex),
-              ),
-            ),
-          ),
-        ),
-
-      if (pinnedIndex >= 0)
-        SliverTurnStage(
-          anchorConfig: widget.anchorConfig,
-          anchorSliver: SliverPadding(
-            padding: horizontal,
-            sliver: SliverToBoxAdapter(
-              child: Builder(
-                builder: (context) => _buildObservedItem(
-                  context,
-                  pinnedIndex,
-                  topGap: 0,
-                  bottomGap: 0,
-                  includeInlineHeader: false,
-                ),
-              ),
-            ),
-          ),
-          afterSliver: SliverPadding(
+        anchorId: pinnedIndex >= 0 ? widget.pinnedId : null,
+        anchorBoxOf: anchorFor,
+        anchorConfig: widget.anchorConfig,
+        children: [
+          SliverPadding(
             padding: horizontal,
             sliver: SliverList(
-              key: _afterListKey,
+              key: _belowListKey,
               delegate: TurnChildDelegate(
-                slotExtent: _slotExtent,
+                // The last item of the list has no gap below it.
+                unbuiltExtent: (from, to) =>
+                    _extents.rangeExtent(centerIndex + from, centerIndex + to) -
+                    (to >= belowCount ? spacing : 0),
+                findChildIndexCallback: (key) {
+                  final index = _indexOfKey(key);
+                  if (index == null) return null;
+                  final local = index - centerIndex;
+                  return local >= 0 && local < belowCount ? local : null;
+                },
                 (context, localIndex) {
-                  final index = pinnedIndex + 1 + localIndex;
+                  final index = centerIndex + localIndex;
                   return _buildObservedItem(
                     context,
                     index,
-                    topGap: spacing,
-                    bottomGap: 0,
+                    bottomGap: index < count - 1 ? spacing : 0,
                   );
                 },
-                childCount: afterPinCount,
+                childCount: belowCount,
               ),
             ),
           ),
-          tailSliver: widget.tailSliver == null
-              ? null
-              : SliverPadding(
-                  padding: horizontal,
-                  sliver: widget.tailSliver,
-                ),
-        )
-      else if (widget.tailSliver != null)
-        SliverPadding(
-          padding: horizontal,
-          sliver: widget.tailSliver,
-        ),
+          if (widget.tailSliver != null)
+            SliverPadding(
+              padding: horizontal,
+              sliver: widget.tailSliver,
+            ),
+        ],
+      ),
 
       if (bottomSpacer > 0)
         SliverToBoxAdapter(child: SizedBox(height: bottomSpacer)),
@@ -1652,48 +1815,98 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       center: center,
       physics: widget.physics,
       scrollCacheExtent: widget.scrollCacheExtent,
+      clipBehavior: widget.clipBehavior,
+      keyboardDismissBehavior: widget.keyboardDismissBehavior,
+      dragStartBehavior: widget.dragStartBehavior,
       slivers: slivers,
     );
 
-    if (_hasStickyHeaders) {
+    // The Stack is part of every sectioned view, sticky or not, so toggling
+    // [TurnScrollView.stickySectionHeaders] never remounts the scroll view.
+    if (widget._isSectioned) {
       scrollView = Stack(
         fit: StackFit.passthrough,
         children: [
           scrollView,
-          Positioned(
-            top: effectiveTop,
-            left: effectiveLeft,
-            right: effectiveRight,
-            child: IgnorePointer(
-              ignoring: widget.stickyHeaderIgnoresPointer,
-              child: ValueListenableBuilder<_StickyHeaderState<S>>(
-                valueListenable: _stickyState,
-                builder: (context, sticky, _) {
-                  final section = sticky.section;
-                  if (section == null) return const SizedBox.shrink();
-                  return ClipRect(
-                    child: Transform.translate(
-                      offset: Offset(0, sticky.pushOffset),
-                      child: _StickyHeightObserver(
-                        onHeight: _onStickyHeaderHeight,
-                        child: widget.sectionHeaderBuilder!(
-                          context,
-                          section,
-                          true,
-                        ),
+          if (_hasStickyHeaders)
+            Positioned(
+              top: _stickyTop,
+              left: effectiveLeft,
+              right: effectiveRight,
+              child: IgnorePointer(
+                ignoring: widget.stickyHeaderIgnoresPointer,
+                child: ValueListenableBuilder<_StickyHeaderState<S>>(
+                  valueListenable: _stickyState,
+                  builder: (context, sticky, _) {
+                    final section = sticky.section;
+                    if (section == null) return const SizedBox.shrink();
+                    // Pushed up, the sticky header slides out at the edge of
+                    // the viewport like the content does, not at its own top.
+                    final outgoing = sticky.outgoingSection;
+                    return ClipRect(
+                      clipper: _ViewportClipper(
+                        left: effectiveLeft,
+                        top: _stickyTop,
+                        right: effectiveRight,
                       ),
-                    ),
-                  );
-                },
+                      child: Stack(
+                        // The header gets the overlay's full width, as when
+                        // it was the only child.
+                        fit: StackFit.passthrough,
+                        clipBehavior: Clip.none,
+                        children: [
+                          Transform.translate(
+                            offset: Offset(0, sticky.pushOffset),
+                            child: _StickyHeightObserver(
+                              onHeight: _onStickyHeaderHeight,
+                              child: TurnSectionHeaderScope(
+                                data: _stickyHeaderData,
+                                child: Builder(
+                                  builder: (context) =>
+                                      widget.sectionHeaderBuilder!(
+                                        context,
+                                        section,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (outgoing != null)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: Transform.translate(
+                                offset: Offset(0, sticky.outgoingOffset),
+                                child: TurnSectionHeaderScope(
+                                  data: _outgoingHeaderData,
+                                  child: Builder(
+                                    builder: (context) =>
+                                        widget.sectionHeaderBuilder!(
+                                          context,
+                                          outgoing,
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
-          ),
+            )
+          else
+            const SizedBox.shrink(),
         ],
       );
     }
 
     return TurnScrollScope(
-      topClearance: effectiveTop,
+      // The space reserved below a pinned turn counts the sticky overlay
+      // above it, like the pin's resting place does.
+      topClearance: effectiveTop + extraTopObstruction,
       bottomClearance: effectiveBottom,
       onItemLayout: onItemLayout,
       onItemDetach: onItemDetach,
@@ -1702,6 +1915,105 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       child: wrapWithTurnNotification(scrollView),
     );
   }
+}
+
+/// Builds an inline section header below a [TurnSectionHeader] with its
+/// data. The header itself rebuilds only when it starts or stops being stuck;
+/// the scope below updates on every scroll frame for the widgets that read a
+/// changing value.
+class _InlineSectionHeader<S extends Object> extends StatefulWidget {
+  const _InlineSectionHeader({
+    required this.sticky,
+    required this.itemId,
+    required this.registry,
+    required this.stickyEnabled,
+    required this.builder,
+  });
+
+  final ValueListenable<_StickyHeaderState<S>> sticky;
+  final Object itemId;
+
+  /// Where the view finds this header's data to update it.
+  final Map<Object, ValueNotifier<TurnSectionHeaderData>> registry;
+  final bool stickyEnabled;
+  final Widget Function(BuildContext context, {required bool isStuck}) builder;
+
+  @override
+  State<_InlineSectionHeader<S>> createState() =>
+      _InlineSectionHeaderState<S>();
+}
+
+class _InlineSectionHeaderState<S extends Object>
+    extends State<_InlineSectionHeader<S>> {
+  late final _data = ValueNotifier(
+    TurnSectionHeaderData(isStuck: _computeStuck()),
+  );
+
+  /// The header as last built, kept so a scroll frame does not rebuild it.
+  late Widget _child;
+
+  bool _computeStuck() =>
+      widget.stickyEnabled &&
+      widget.sticky.value.stuckHeaderItemId == widget.itemId;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sticky.addListener(_onSticky);
+    widget.registry[widget.itemId] = _data;
+    _child = _buildChild();
+  }
+
+  @override
+  void didUpdateWidget(_InlineSectionHeader<S> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sticky != widget.sticky) {
+      oldWidget.sticky.removeListener(_onSticky);
+      widget.sticky.addListener(_onSticky);
+    }
+    if (oldWidget.itemId != widget.itemId ||
+        !identical(oldWidget.registry, widget.registry)) {
+      _unregister(oldWidget);
+      widget.registry[widget.itemId] = _data;
+    }
+    _data.value = _data.value.copyWith(
+      isStuck: _computeStuck(),
+      slotOffset: widget.stickyEnabled ? null : 0,
+    );
+    _child = _buildChild();
+  }
+
+  @override
+  void dispose() {
+    widget.sticky.removeListener(_onSticky);
+    _unregister(widget);
+    _data.dispose();
+    super.dispose();
+  }
+
+  void _unregister(_InlineSectionHeader<S> of) {
+    if (identical(of.registry[of.itemId], _data)) {
+      of.registry.remove(of.itemId);
+    }
+  }
+
+  void _onSticky() {
+    final stuck = _computeStuck();
+    if (stuck == _data.value.isStuck) return;
+    _data.value = _data.value.copyWith(isStuck: stuck);
+    setState(() => _child = _buildChild());
+  }
+
+  Widget _buildChild() {
+    final isStuck = _data.value.isStuck;
+    return Builder(
+      builder: (context) => widget.builder(context, isStuck: isStuck),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      TurnSectionHeaderScope(data: _data, child: _child);
 }
 
 class _StickyHeightObserver extends SingleChildRenderObjectWidget {
@@ -1735,4 +2047,33 @@ class _RenderStickyHeightObserver extends RenderProxyBox {
     super.performLayout();
     onHeight(size.height);
   }
+}
+
+/// Clips the sticky overlay to the viewport around it: the overlay sits
+/// [left], [top] and [right] in from the viewport's edges.
+class _ViewportClipper extends CustomClipper<Rect> {
+  const _ViewportClipper({
+    required this.left,
+    required this.top,
+    required this.right,
+  });
+
+  final double left;
+  final double top;
+  final double right;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+    -left,
+    -top,
+    size.width + right,
+    // Nothing pushes the overlay down: leave room below it for a shadow.
+    size.height * 2,
+  );
+
+  @override
+  bool shouldReclip(_ViewportClipper oldClipper) =>
+      oldClipper.left != left ||
+      oldClipper.top != top ||
+      oldClipper.right != right;
 }

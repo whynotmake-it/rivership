@@ -47,6 +47,7 @@ _pumpView(
   List<Widget> leadingSlivers = const [],
   Widget Function(BuildContext context, _TestItem item)? customItemBuilder,
   Widget? customTailSliver,
+  bool shiftWithBottomEdge = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = viewportSize;
@@ -81,6 +82,7 @@ _pumpView(
                 itemCount: s.items.length,
                 itemId: (i) => s.items[i].id,
                 pinnedId: s.pinnedId,
+                shiftWithBottomEdge: shiftWithBottomEdge,
                 initialItemId: initialItemId,
                 initialAlignment: initialAlignment,
                 initialAtBottom: initialAtBottom,
@@ -457,6 +459,7 @@ void main() {
       final (:controller, :state) = await _pumpView(
         tester,
         _HarnessState(items: items),
+        shiftWithBottomEdge: true,
       );
       await tester.pumpAndSettle();
 
