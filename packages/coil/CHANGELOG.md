@@ -1,3 +1,7 @@
+## 0.1.0-dev.2
+
+ - **DEPS**: Update `turns` to `^0.1.0-dev.2`.
+
 ## 0.1.0-dev.1
 
  - **FEAT**: Add `CoilMarkdown` (`package:coil/markdown.dart`) for streaming GitHub-flavored markdown, backed by [`turns`](https://pub.dev/packages/turns) (`MarkdownSession` and `completeMarkdown`), with extensible syntaxes and per-tag builders (#425, #432).

@@ -1,3 +1,8 @@
+## 1.0.0-dev.9
+
+ - **FEAT**: Add `VideoEncoding.gif({int maxColors = 256})` to record videos as looping animated GIFs (resampling frame rates above 50 fps to 50 fps for browser compatibility) (#433).
+
+
 ## 1.0.0-dev.8
 
  - **FIX**: Restore the test's own window size, pixel ratio, and padding after device `snap()` calls and `TestDevicesVariant` runs without leaving a pinned surface size override (#428).
