@@ -1,3 +1,8 @@
+## 0.2.1
+
+ - **DOCS**: Refresh README badges, installation instructions, and snippets (#370, #424).
+ - **CHORE**: Add `.pubignore` to exclude test and build artifacts from published archives (#361).
+
 ## 0.2.0
 
 > Note: This release has breaking changes.

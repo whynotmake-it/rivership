@@ -1,3 +1,11 @@
+## 0.1.0-dev.1
+
+ - **FEAT**: Add `CoilMarkdown` (`package:coil/markdown.dart`) for streaming GitHub-flavored markdown, backed by [`turns`](https://pub.dev/packages/turns) (`MarkdownSession` and `completeMarkdown`), with extensible syntaxes and per-tag builders (#425, #432).
+ - **FEAT**: Add `CoilThinkingStep.status` (`done`, `running`, `error`), `CoilShimmer` and `CoilPulse` fixed-rate primitives, rolling thinking-step header transitions, polished connectors, and touch context-menu actions on `CoilChatMessage` (#425, #430).
+ - **FEAT**: Add independent `startExtent` / `endExtent` on `CoilScrollEdgeFade` and `fadeStartExtent` / `fadeEndExtent` on `CoilScrollAreaStyle` (#426).
+ - **FEAT**: Add `autofocus` and `holdHeight` options to `CoilCommandMenu` / `showCoilCommandMenu`, and `autofocus` to `CoilMenuSearch` (#427).
+ - **DEPS**: Update `fixed_ticker` to `^0.2.1`, `motor` to `^2.0.0-dev.1`, `motor_widgets` to `^0.1.0-dev.1`, `stupid_simple_sheet` to `^1.0.0-dev.9`, and `turns` to `^0.1.0-dev.1`.
+
 ## 0.1.0-dev.0
 
 First preview of Coil — a Flutter design system built on [Motor](https://pub.dev/packages/motor) 2.0. Works under any `WidgetsApp` with no Material or Cupertino app shell. Requires Flutter 3.47 or later.

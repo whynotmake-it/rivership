@@ -1,3 +1,8 @@
+## 0.1.0-dev.1
+
+ - **FIX**: Avoid opacity flicker in `MotionSizeSwitcher` during in-place resize (#431).
+ - **DEPS**: Update `motor` to `^2.0.0-dev.1`.
+
 ## 0.1.0-dev.0
 
 First preview of `motor_widgets`, built on [Motor](https://pub.dev/packages/motor) 2.0 pre-releases.

@@ -1,3 +1,11 @@
+## 2.0.0-dev.1
+
+ - **FEAT**: Add `TrackStep.loop(from: ...)` to loop a trailing suffix of steps (#436).
+ - **FEAT**: Apply in-place motion updates when a `TrackBuilder`'s motion changes mid-flight (#436).
+ - **FIX**: Preserve `initialValues` when `TrackBuilder` starts with `active: false` (#436).
+ - **DEPS**: Update `fixed_ticker` to `^0.2.1`.
+
+
 ## 2.0.0-dev.0
 
 > Note: This is the first Motor 2.0 pre-release. Existing `Motion.*` factories,

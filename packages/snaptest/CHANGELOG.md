@@ -1,3 +1,8 @@
+## 1.0.0-dev.8
+
+ - **FIX**: Restore the test's own window size, pixel ratio, and padding after device `snap()` calls and `TestDevicesVariant` runs without leaving a pinned surface size override (#428).
+
+
 ## 1.0.0-dev.7
 
  - **BREAKING** **FEAT**: Replace the video pointer painter with a stateful widget overlay (`SnapVideoSettings.overlay` / `SnapPointerOverlay`) for smooth animated pointer indicators in recorded videos (#393).

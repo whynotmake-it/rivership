@@ -1,3 +1,7 @@
+## 0.1.0-dev.1
+
+ - **DEPS**: Update `coil` to `^0.1.0-dev.1`.
+
 ## 0.1.0-dev.0
 
 First preview of `coil_cli`, the companion CLI and test toolkit for [Coil](https://pub.dev/packages/coil). Add it as a dev dependency. Requires Flutter 3.47 or later and a Coil 0.1 pre-release.

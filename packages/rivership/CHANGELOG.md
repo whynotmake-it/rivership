@@ -1,3 +1,8 @@
+## 1.0.0-dev.1
+
+ - **FIX**: Add `<1.0.0` upper bounds for `intl` and `material_color_utilities`.
+ - **DEPS**: Update `motor` to `^2.0.0-dev.1` and `heroine` to `^1.0.0-dev.1`.
+
 ## 1.0.0-dev.0
 
  - **BREAKING** **DEPS**: Require `motor: ^2.0.0-dev.0` and `heroine: ^1.0.0-dev.0`.

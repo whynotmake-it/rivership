@@ -1,3 +1,7 @@
+## 1.0.0-dev.1
+
+ - **DEPS**: Update `motor` to `^2.0.0-dev.1`.
+
 ## 1.0.0-dev.0
 
  - **BREAKING** **DEPS**: Require `motor: ^2.0.0-dev.0`.

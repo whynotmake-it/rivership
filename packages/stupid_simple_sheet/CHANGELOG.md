@@ -1,3 +1,7 @@
+## 1.0.0-dev.9
+
+ - **DEPS**: Update `motor` to `^2.0.0-dev.1` and `motor_widgets` to `^0.1.0-dev.1`.
+
 ## 1.0.0-dev.8
 
  - **DEPS**: Update `motor` to `^2.0.0-dev.0` and `scroll_drag_detector` to `^1.0.0-dev.4`.
