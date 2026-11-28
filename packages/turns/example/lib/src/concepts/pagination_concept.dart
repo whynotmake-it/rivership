@@ -191,63 +191,58 @@ class _PaginationConceptState extends State<PaginationConcept> {
     _timers.add(timer);
   }
 
-  Widget _settings() {
-    Widget sized(Widget child) => SizedBox(width: 196, child: child);
-    return Wrap(
-      spacing: 16,
-      runSpacing: 12,
-      children: [
-        sized(
-          PlaygroundChoice<_OpenAt>(
-            label: 'Open at',
-            value: _openAt,
-            options: const {
-              _OpenAt.deepLink: 'Message #$_deepLink',
-              _OpenAt.latest: 'Latest',
-            },
-            onChanged: (v) {
-              _openAt = v;
-              _restart();
-            },
-          ),
+  List<Widget> _settings() {
+    Widget sized(Widget child) => child;
+    return [
+      sized(
+        PlaygroundChoice<_OpenAt>(
+          label: 'Open at',
+          value: _openAt,
+          options: const {
+            _OpenAt.deepLink: 'Message #$_deepLink',
+            _OpenAt.latest: 'Latest',
+          },
+          onChanged: (v) {
+            _openAt = v;
+            _restart();
+          },
         ),
-        sized(
-          PlaygroundChoice<int>(
-            label: 'Page size',
-            value: _pageSize,
-            options: const {10: '10', 40: '40', 100: '100'},
-            onChanged: (v) {
-              _pageSize = v;
-              _restart();
-            },
-          ),
+      ),
+      sized(
+        PlaygroundChoice<int>(
+          label: 'Page size',
+          value: _pageSize,
+          options: const {10: '10', 40: '40', 100: '100'},
+          onChanged: (v) {
+            _pageSize = v;
+            _restart();
+          },
         ),
-        sized(
-          PlaygroundChoice<int>(
-            label: 'Server latency',
-            value: _latency,
-            options: const {0: 'None', 400: '0.4 s', 1500: '1.5 s'},
-            onChanged: (v) => setState(() => _latency = v),
-          ),
+      ),
+      sized(
+        PlaygroundChoice<int>(
+          label: 'Server latency',
+          value: _latency,
+          options: const {0: 'None', 400: '0.4 s', 1500: '1.5 s'},
+          onChanged: (v) => setState(() => _latency = v),
         ),
-        sized(
-          PlaygroundChoice<int>(
-            label: 'Load when within',
-            value: _trigger,
-            options: const {200: '200', 600: '600', 1500: '1500 px'},
-            onChanged: (v) => setState(() {
-              _trigger = v;
-              _updateCode();
-            }),
-          ),
+      ),
+      sized(
+        PlaygroundChoice<int>(
+          label: 'Load when within',
+          value: _trigger,
+          options: const {200: '200', 600: '600', 1500: '1500 px'},
+          onChanged: (v) => setState(() {
+            _trigger = v;
+            _updateCode();
+          }),
         ),
-      ],
-    );
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = CoilTheme.of(context).colors;
     final chat = NotificationListener<TurnScrollNotification>(
       onNotification: _onScroll,
       child: KeyedSubtree(
@@ -293,64 +288,38 @@ class _PaginationConceptState extends State<PaginationConcept> {
 
     return ConceptPage(
       routeName: turnsPaginationRouteName,
-      lead:
-          'The chat opens on message #$_deepLink of $_total without building '
-          'anything above it. Scroll either way: when fewer than '
-          '$_trigger px are left, the next page is fetched, and '
-          'older pages land above you without moving a pixel. The rail shows '
-          'what is loaded, what is in flight, and where you are.',
-      controls: _settings(),
-      stage: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: chat),
-          SizedBox(width: 1, child: ColoredBox(color: colors.border)),
-          SizedBox(
-            width: 92,
-            child: ValueListenableBuilder(
-              valueListenable: _visible,
-              builder: (context, visible, _) => _HistoryRail(
-                lo: _lo,
-                hi: _hi,
-                olderInFlight: _loadingOlder
-                    ? (math.max(0, _lo - _pageSize), _lo)
-                    : null,
-                newerInFlight: _loadingNewer
-                    ? (_hi, math.min(_total, _hi + _pageSize))
-                    : null,
-                visible: visible,
-              ),
-            ),
-          ),
-        ],
+      actions: [
+        CoilButton(
+          variant: CoilButtonVariant.secondary,
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.rotateCcw, size: 14),
+          onPressed: _restart,
+          child: const Text('Open again'),
+        ),
+      ],
+      settings: _settings(),
+      stage: chat,
+      xrayWidth: 96,
+      xray: ValueListenableBuilder(
+        valueListenable: _visible,
+        builder: (context, visible, _) => _HistoryRail(
+          lo: _lo,
+          hi: _hi,
+          olderInFlight: _loadingOlder
+              ? (math.max(0, _lo - _pageSize), _lo)
+              : null,
+          newerInFlight: _loadingNewer
+              ? (_hi, math.min(_total, _hi + _pageSize))
+              : null,
+          visible: visible,
+        ),
       ),
       stageHeight: 480,
-      readout: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          ValueListenableBuilder(
-            valueListenable: _visible,
-            builder: (context, visible, _) => ConceptStats(
-              children: [
-                ConceptStat(
-                  label: 'Loaded',
-                  value: '${_hi - _lo} of $_total',
-                ),
-                ConceptStat(label: 'Requests', value: '$_requests'),
-                ConceptStat(
-                  label: 'On screen',
-                  value: visible == null
-                      ? '–'
-                      : '#${visible.$1}–#${visible.$2}',
-                  tone: ConceptTone.good,
-                ),
-              ],
-            ),
-          ),
-          _Log(entries: _log),
-        ],
-      ),
+      stats: [
+        ConceptStat(label: 'messages loaded', value: '${_hi - _lo} of $_total'),
+        ConceptStat(label: 'page requests', value: '$_requests'),
+      ],
+      below: _Log(entries: _log),
       code: _code,
     );
   }

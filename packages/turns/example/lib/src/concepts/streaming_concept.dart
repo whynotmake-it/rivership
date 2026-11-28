@@ -80,6 +80,13 @@ class _StreamingConceptState extends State<StreamingConcept> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    // Open part-way through, mid-sentence, so there is something to see.
+    _seek((_reply.length * 0.45).round());
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     _scroll.dispose();
@@ -237,66 +244,49 @@ class _StreamingConceptState extends State<StreamingConcept> {
 
     return ConceptPage(
       routeName: turnsStreamingRouteName,
-      lead:
-          'Drag through a reply as it streams in. A block freezes once the '
-          'text after it can no longer change it: it is parsed once and its '
-          'widget reused. Only the tail is parsed again on every token, '
-          'after completeMarkdown closes what is half written, so watch the '
-          'two boxes on the right around ** and backticks.',
-      controls: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          Row(
-            children: [
-              CoilButton.icon(
-                key: const Key('concept.streaming.play'),
-                variant: CoilButtonVariant.secondary,
-                size: CoilSize.compact,
-                semanticLabel: _playing ? 'Pause' : 'Play',
-                icon: Icon(
-                  _playing ? LucideIcons.pause : LucideIcons.play,
-                  size: 14,
-                ),
-                onPressed: _togglePlay,
-              ),
-              const SizedBox(width: 6),
-              CoilButton(
-                key: const Key('concept.streaming.next_repair'),
-                variant: CoilButtonVariant.ghost,
-                size: CoilSize.compact,
-                leading: const Icon(LucideIcons.wrench, size: 14),
-                onPressed: _nextRepair,
-                child: const Text('Next repair'),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: CoilSlider(
-                  key: const Key('concept.streaming.scrubber'),
-                  value: _cursor.toDouble(),
-                  max: _reply.length.toDouble(),
-                  divisions: _reply.length,
-                  size: CoilSize.compact,
-                  label: const Text('Streamed'),
-                  valueBuilder: (context, v) =>
-                      Text('${v.round()} / ${_reply.length}'),
-                  semanticLabel: 'Characters streamed',
-                  onChanged: (v) => setState(() => _seek(v.round())),
-                ),
-              ),
-            ],
+      actions: [
+        CoilButton(
+          key: const Key('concept.streaming.play'),
+          size: CoilSize.compact,
+          leading: Icon(
+            _playing ? LucideIcons.pause : LucideIcons.play,
+            size: 14,
           ),
-          SizedBox(
-            width: 260,
-            child: PlaygroundChoice<_Speed>(
-              label: 'Play speed',
-              value: _speed,
-              options: {for (final s in _Speed.values) s: s.label},
-              onChanged: (v) => setState(() => _speed = v),
-            ),
+          onPressed: _togglePlay,
+          child: Text(_playing ? 'Pause' : 'Stream'),
+        ),
+        CoilButton(
+          key: const Key('concept.streaming.next_repair'),
+          variant: CoilButtonVariant.secondary,
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.wrench, size: 14),
+          onPressed: _nextRepair,
+          child: const Text('Next repair'),
+        ),
+        SizedBox(
+          width: 260,
+          child: CoilSlider(
+            key: const Key('concept.streaming.scrubber'),
+            value: _cursor.toDouble(),
+            max: _reply.length.toDouble(),
+            divisions: _reply.length,
+            size: CoilSize.compact,
+            label: const Text('Streamed'),
+            valueBuilder: (context, v) =>
+                Text('${v.round()} / ${_reply.length}'),
+            semanticLabel: 'Characters streamed',
+            onChanged: (v) => setState(() => _seek(v.round())),
           ),
-        ],
-      ),
+        ),
+      ],
+      settings: [
+        PlaygroundChoice<_Speed>(
+          label: 'Speed',
+          value: _speed,
+          options: {for (final s in _Speed.values) s: s.label},
+          onChanged: (v) => setState(() => _speed = v),
+        ),
+      ],
       stage: LayoutBuilder(
         builder: (context, constraints) {
           final wide = constraints.maxWidth >= 640;
@@ -320,25 +310,23 @@ class _StreamingConceptState extends State<StreamingConcept> {
         },
       ),
       stageHeight: 500,
-      readout: ConceptStats(
-        children: [
-          ConceptStat(
-            label: 'Frozen blocks',
-            value: '${_doc.stable.length}',
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'Parsed on this token',
-            value: '${pending?.source.length ?? 0} chars',
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'Parsing it all would be',
-            value: '${streamed.length} chars',
-            tone: ConceptTone.bad,
-          ),
-        ],
-      ),
+      stats: [
+        ConceptStat(
+          label: 'blocks frozen',
+          value: '${_doc.stable.length}',
+          tone: ConceptTone.good,
+        ),
+        ConceptStat(
+          label: 'parsed on this token',
+          value: '${pending?.source.length ?? 0} chars',
+          tone: ConceptTone.good,
+        ),
+        ConceptStat(
+          label: 'without a session',
+          value: '${streamed.length} chars',
+          tone: ConceptTone.bad,
+        ),
+      ],
       code: _code,
     );
   }

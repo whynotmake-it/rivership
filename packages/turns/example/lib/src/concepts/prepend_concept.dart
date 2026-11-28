@@ -99,33 +99,22 @@ class _PrependConceptState extends State<PrependConcept> {
     );
     return ConceptPage(
       routeName: turnsPrependRouteName,
-      lead:
-          'Both panes show the same chat, one color per day. Press "Load an '
-          'older day" and watch the outlined message: the ListView shoves it '
-          'down by a whole day, the TurnScrollView leaves it exactly where '
-          'it was and grows the new day upward, out of sight.',
-      controls: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          CoilButton(
-            key: const Key('concept.prepend.load'),
-            size: CoilSize.compact,
-            leading: const Icon(LucideIcons.arrowUpToLine, size: 14),
-            onPressed: _firstPage > 0 ? _loadOlder : null,
-            child: Text(
-              _firstPage > 0 ? 'Load an older day' : 'All history loaded',
-            ),
-          ),
-          CoilButton(
-            variant: CoilButtonVariant.ghost,
-            size: CoilSize.compact,
-            leading: const Icon(LucideIcons.rotateCcw, size: 14),
-            onPressed: _reset,
-            child: const Text('Reset'),
-          ),
-        ],
-      ),
+      actions: [
+        CoilButton(
+          key: const Key('concept.prepend.load'),
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.arrowUpToLine, size: 14),
+          onPressed: _firstPage > 0 ? _loadOlder : null,
+          child: Text(_firstPage > 0 ? 'Load an older day' : 'All loaded'),
+        ),
+        CoilButton(
+          variant: CoilButtonVariant.ghost,
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.rotateCcw, size: 14),
+          onPressed: _reset,
+          child: const Text('Reset'),
+        ),
+      ],
       stage: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < 520;
@@ -145,14 +134,12 @@ class _PrependConceptState extends State<PrependConcept> {
         },
       ),
       stageHeight: 480,
-      readout: ConceptStats(
-        children: [
-          ConceptStat(
-            label: 'Loaded',
-            value: '${_pages - _firstPage} of $_pages days',
-          ),
-        ],
-      ),
+      stats: [
+        ConceptStat(
+          label: 'days loaded',
+          value: '${_pages - _firstPage} of $_pages',
+        ),
+      ],
       code: _code,
     );
   }

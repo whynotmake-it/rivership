@@ -205,7 +205,6 @@ class _PinningConceptState extends State<PinningConcept> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = CoilTheme.of(context).colors;
     final reply = _reply.substring(
       0,
       (_reply.length * _replyLength).round().clamp(0, _reply.length),
@@ -226,117 +225,84 @@ class _PinningConceptState extends State<PinningConcept> {
 
     return ConceptPage(
       routeName: turnsPinningRouteName,
-      lead:
-          'When you send a prompt, its reply has not been written yet, so '
-          'there is nothing below it to scroll to. SliverTurnStage reserves '
-          'that room: the prompt can rest at the top while the reply is '
-          'short, the reserved space shrinks as the reply grows, and the '
-          'scroll extent stays put. Drag the reply length and watch the '
-          'diagram. A prompt taller than the view scrolls up until half the '
-          'view is free for the reply.',
-      controls: Wrap(
-        spacing: 16,
-        runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        children: [
-          SizedBox(
-            width: 200,
-            child: PlaygroundChoice<bool>(
-              label: 'Prompt',
-              value: _tall,
-              options: const {false: 'Short', true: 'Very long'},
-              onChanged: (v) {
-                _tall = v;
-                _resend();
-              },
-            ),
-          ),
-          SizedBox(
-            width: 200,
-            child: PlaygroundToggle(
-              key: const Key('concept.pinning.pin'),
-              label: 'Pin the prompt',
-              value: _pinning,
-              onChanged: (v) {
-                _pinning = v;
-                _resend();
-              },
-            ),
-          ),
-          CoilButton(
-            variant: CoilButtonVariant.secondary,
+      actions: [
+        CoilButton(
+          size: CoilSize.compact,
+          leading: const Icon(LucideIcons.send, size: 14),
+          onPressed: _resend,
+          child: const Text('Send'),
+        ),
+        SizedBox(
+          width: 240,
+          child: CoilSlider(
+            key: const Key('concept.pinning.reply'),
+            value: _replyLength,
             size: CoilSize.compact,
-            leading: const Icon(LucideIcons.send, size: 14),
-            onPressed: _resend,
-            child: const Text('Send again'),
+            label: const Text('Reply'),
+            valueBuilder: (context, v) => Text('${(v * 100).round()} %'),
+            semanticLabel: 'Reply written',
+            onChanged: (v) => setState(() => _replyLength = v),
           ),
-          SizedBox(
-            width: 320,
-            child: CoilSlider(
-              key: const Key('concept.pinning.reply'),
-              value: _replyLength,
-              size: CoilSize.compact,
-              label: const Text('Reply written'),
-              valueBuilder: (context, v) => Text('${(v * 100).round()} %'),
-              semanticLabel: 'Reply written',
-              onChanged: (v) => setState(() => _replyLength = v),
-            ),
-          ),
-        ],
-      ),
-      stage: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: KeyedSubtree(
-              key: _scrollKey,
-              child: TurnScrollView<Object>(
-                key: ValueKey(_turn),
-                controller: _controller,
-                itemCount: items.length,
-                itemId: (i) => items[i].id,
-                pinnedId: _pinning ? _promptId : null,
-                itemSpacing: 12,
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                itemBuilder: (context, i) {
-                  final item = items[i];
-                  return KeyedSubtree(
-                    key: item.key,
-                    child: CoilChatMessage(
-                      sender: item.mine
-                          ? CoilChatSender.user
-                          : CoilChatSender.assistant,
-                      child: Text(item.text.isEmpty ? '…' : item.text),
-                    ),
-                  );
-                },
+        ),
+      ],
+      settings: [
+        PlaygroundChoice<bool>(
+          label: 'Prompt',
+          value: _tall,
+          options: const {false: 'Short', true: 'Very long'},
+          onChanged: (v) {
+            _tall = v;
+            _resend();
+          },
+        ),
+        PlaygroundToggle(
+          key: const Key('concept.pinning.pin'),
+          label: 'Pin the prompt',
+          hint: 'Off, nothing is reserved and the prompt cannot reach the top.',
+          value: _pinning,
+          onChanged: (v) {
+            _pinning = v;
+            _resend();
+          },
+        ),
+      ],
+      stage: KeyedSubtree(
+        key: _scrollKey,
+        child: TurnScrollView<Object>(
+          key: ValueKey(_turn),
+          controller: _controller,
+          itemCount: items.length,
+          itemId: (i) => items[i].id,
+          pinnedId: _pinning ? _promptId : null,
+          itemSpacing: 12,
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          itemBuilder: (context, i) {
+            final item = items[i];
+            return KeyedSubtree(
+              key: item.key,
+              child: CoilChatMessage(
+                sender: item.mine
+                    ? CoilChatSender.user
+                    : CoilChatSender.assistant,
+                child: Text(item.text.isEmpty ? '…' : item.text),
               ),
-            ),
-          ),
-          SizedBox(width: 1, child: ColoredBox(color: colors.border)),
-          SizedBox(width: 200, child: _ExtentDiagram(geometry: geometry)),
-        ],
+            );
+          },
+        ),
       ),
-      stageHeight: 520,
-      readout: ConceptStats(
-        children: [
-          ConceptStat(
-            label: 'Reserved below the reply',
-            value: geometry == null ? '–' : px(geometry.reserved),
-            tone: ConceptTone.good,
-          ),
-          ConceptStat(
-            label: 'maxScrollExtent',
-            value: geometry == null ? '–' : px(geometry.maxScroll),
-          ),
-          ConceptStat(
-            label: 'Reply height',
-            value: geometry == null
-                ? '–'
-                : px(geometry.replyBottom - geometry.promptBottom),
-          ),
-        ],
-      ),
+      xray: _ExtentDiagram(geometry: geometry),
+      stageHeight: 500,
+      stats: [
+        ConceptStat(
+          label: 'reserved for the reply',
+          value: geometry == null ? '–' : px(geometry.reserved),
+          tone: ConceptTone.good,
+        ),
+        ConceptStat(
+          label: 'scroll extent, while the reply fits',
+          value: geometry == null ? '–' : px(geometry.maxScroll),
+        ),
+      ],
       code: _code,
     );
   }
@@ -354,12 +320,13 @@ class _ExtentDiagram extends StatelessWidget {
     final colors = CoilTheme.of(context).colors;
     final text = CoilTheme.textOf(context);
     final geometry = this.geometry;
+    final compact = ConceptLayout.compactOf(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Scroll extent, to scale', style: text.muted.micro),
+          ConceptXRayTitle(compact ? 'To scale' : 'The whole scroll, to scale'),
           const SizedBox(height: 8),
           Expanded(
             child: geometry == null
@@ -375,6 +342,7 @@ class _ExtentDiagram extends StatelessWidget {
                       viewport: colors.foreground,
                       labelStyle: text.micro,
                       mutedStyle: text.muted.micro,
+                      barWidth: compact ? 22 : 40,
                     ),
                   ),
           ),
@@ -394,8 +362,10 @@ class _DiagramPainter extends CustomPainter {
     required this.viewport,
     required this.labelStyle,
     required this.mutedStyle,
+    required this.barWidth,
   });
 
+  final double barWidth;
   final _Geometry geometry;
   final Color history;
   final Color prompt;
@@ -407,7 +377,6 @@ class _DiagramPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const barWidth = 44.0;
     final g = geometry;
     final scale = size.height / math.max(1, g.total);
     double y(double v) => v * scale;
@@ -470,9 +439,9 @@ class _DiagramPainter extends CustomPainter {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
         textDirection: TextDirection.ltr,
-      )..layout(maxWidth: size.width - barWidth - 12);
+      )..layout(maxWidth: math.max(0, size.width - barWidth - 8));
       final top = math.max(at - painter.height / 2, lastBottom + 2);
-      painter.paint(canvas, Offset(barWidth + 12, top));
+      painter.paint(canvas, Offset(barWidth + 8, top));
       lastBottom = top + painter.height;
     }
 
@@ -481,17 +450,18 @@ class _DiagramPainter extends CustomPainter {
     label('Reply', y((g.promptBottom + g.replyBottom) / 2), labelStyle);
     if (g.reserved > 0.5) {
       label(
-        'Reserved\n${g.reserved.round()} px',
+        'Room for\nthe reply',
         y((reservedTop + reservedBottom) / 2),
         labelStyle,
       );
     }
-    label('Viewport', y(g.viewTop + g.viewport / 2), mutedStyle);
+    label('On screen', y(g.viewTop + g.viewport / 2), mutedStyle);
   }
 
   @override
   bool shouldRepaint(_DiagramPainter old) =>
       old.geometry != geometry ||
+      old.barWidth != barWidth ||
       old.history != history ||
       old.viewport != viewport;
 }
