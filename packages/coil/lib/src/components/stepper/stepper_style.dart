@@ -35,25 +35,24 @@ class CoilStepperStyle extends CoilComponentStyle<CoilStepperStyle> {
     final c = theme.colors;
     final type = theme.typography.resolve(metrics.tier, metrics.size);
     const none = Color(0x00000000);
-    final focused = c.foreground.withValues(alpha: 0.4);
     return CoilStepperStyle(
       fill: WidgetStatePropertyAll(
-        variant == CoilStepperVariant.segmented ? c.accent : none,
+        variant == CoilStepperVariant.segmented ? c.fill : none,
       ),
       // Typing always shows where the field is, even without an outline.
       border: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.focused: focused,
+        WidgetState.focused: c.borderStrong,
         WidgetState.any: switch (variant) {
           CoilStepperVariant.field || CoilStepperVariant.attached => c.border,
           CoilStepperVariant.segmented || CoilStepperVariant.split => none,
         },
       }),
-      divider: c.foreground.withValues(alpha: 0.12),
+      divider: c.border,
       textStyle: (variant == CoilStepperVariant.split ? type.title : type.field)
           .tabular
           .copyWith(color: c.foreground, fontWeight: type.emphasis),
-      cursorColor: theme.selectsInBrand ? c.brandMark : c.foreground,
-      selectionColor: c.brand.withValues(alpha: 0.3),
+      cursorColor: c.mark,
+      selectionColor: c.textSelection,
       radius: theme.shape.radii(metrics.tier).item,
       height: metrics.controlHeight,
       buttonInset: metrics.size == CoilSize.compact ? 2 : 4,
