@@ -42,6 +42,7 @@ export 'settings_dialog.dart';
 export 'sidebar.dart';
 export 'skeleton.dart';
 export 'slider.dart';
+export 'stepper.dart';
 export 'switch.dart';
 export 'table.dart';
 export 'tabs.dart';

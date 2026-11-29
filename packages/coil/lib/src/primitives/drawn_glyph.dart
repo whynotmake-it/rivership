@@ -48,6 +48,8 @@ class CoilIcon extends StatelessWidget {
     CoilIconRole.chevronUp => CoilGlyph.chevronUp,
     CoilIconRole.send => CoilGlyph.arrowUp,
     CoilIconRole.stop => CoilGlyph.stop,
+    CoilIconRole.increment => CoilGlyph.plus,
+    CoilIconRole.decrement => CoilGlyph.minus,
   };
 
   @override
@@ -98,6 +100,12 @@ enum CoilGlyph {
 
   /// A rounded square: stop.
   stop,
+
+  /// A plus: add one.
+  plus,
+
+  /// A minus, as wide as [plus]: take one away.
+  minus,
 }
 
 /// Draws a [CoilGlyph] on the 24-unit grid with a round stroke.
@@ -209,6 +217,16 @@ class _GlyphPainter extends CustomPainter {
           const Radius.circular(2),
         ),
       ),
+    CoilGlyph.plus =>
+      ui.Path()
+        ..moveTo(12, 6)
+        ..lineTo(12, 18)
+        ..moveTo(6, 12)
+        ..lineTo(18, 12),
+    CoilGlyph.minus =>
+      ui.Path()
+        ..moveTo(6, 12)
+        ..lineTo(18, 12),
     CoilGlyph.cross =>
       ui.Path()
         ..moveTo(7, 7)

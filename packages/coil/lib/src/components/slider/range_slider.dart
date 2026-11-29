@@ -221,6 +221,8 @@ class CoilRangeSlider extends StatelessWidget {
       style: style,
       semanticLabel: semanticLabel,
       thumbLabels: [startSemanticLabel, endSemanticLabel],
+      relative: false,
+      scrub: null,
     );
   }
 }

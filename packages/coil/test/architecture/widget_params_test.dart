@@ -38,6 +38,10 @@ final _allowed = {
       'the file name: announced, and its extension is the fallback tile',
   'components/kbd/kbd.dart CoilKbd.keys':
       'key names the caps are drawn from, also read from a shortcut',
+  'components/stepper/stepper.dart CoilStepper.semanticFormatter':
+      'the value as screen readers hear it',
+  'components/stepper/stepper.dart CoilStepper.editFormatter':
+      'the text the value field edits',
   for (final file in [
     'components/slider/slider.dart CoilSlider',
     'components/slider/range_slider.dart CoilRangeSlider',
