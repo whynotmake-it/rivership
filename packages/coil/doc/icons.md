@@ -28,6 +28,8 @@ only the roles it names.
 | `chevronUp` | table sorted ascending |
 | `send` | the composer's send button |
 | `stop` | the composer's stop button |
+| `increment` | a stepper's plus button |
+| `decrement` | a stepper's minus button |
 
 The order of precedence is:
 
@@ -117,6 +119,8 @@ const lucideIcons = CoilIcons(
   chevronUp: LucideIcon(LucideIcons300.chevronUp, LucideIcons400.chevronUp),
   send: LucideIcon(LucideIcons300.arrowUp, LucideIcons400.arrowUp),
   stop: LucideIcon(LucideIcons300.square, LucideIcons400.square),
+  increment: LucideIcon(LucideIcons300.plus, LucideIcons400.plus),
+  decrement: LucideIcon(LucideIcons300.minus, LucideIcons400.minus),
 );
 
 /// A Lucide icon at Coil's two strokes: 1.5 at rest, 2 where Coil raises
@@ -166,6 +170,8 @@ const materialSymbolsIcons = CoilIcons(
   chevronUp: Icon(Symbols.keyboard_arrow_up),
   send: Icon(Symbols.arrow_upward),
   stop: Icon(Symbols.stop),
+  increment: Icon(Symbols.add),
+  decrement: Icon(Symbols.remove),
 );
 ```
 

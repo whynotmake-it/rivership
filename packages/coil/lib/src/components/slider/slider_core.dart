@@ -47,8 +47,14 @@ class SliderCore extends StatefulWidget {
     required this.style,
     required this.semanticLabel,
     required this.thumbLabels,
+    required this.relative,
+    required this.scrub,
     super.key,
-  }) : assert(values.length == 1 || values.length == 2, 'one or two thumbs');
+  }) : assert(values.length == 1 || values.length == 2, 'one or two thumbs'),
+       assert(
+         values.length == 1 || (!relative && scrub == null),
+         'only one thumb drags relatively',
+       );
 
   final List<double> values;
   final ValueChanged<List<double>>? onChanged;
@@ -77,6 +83,13 @@ class SliderCore extends StatefulWidget {
 
   /// Each thumb's own label in a range.
   final List<String> thumbLabels;
+
+  /// Whether a drag moves the value by the pointer's travel instead of
+  /// jumping to it.
+  final bool relative;
+
+  /// A scrub that drags the slider relatively while active.
+  final CoilScrub? scrub;
 
   @override
   State<SliderCore> createState() => _SliderCoreState();
@@ -196,6 +209,21 @@ class _SliderCoreState extends State<SliderCore>
   int? _focused;
 
   bool _dragging = false;
+
+  /// A relative drag's thumb, as a fraction of the range, not snapped; null
+  /// while no relative drag is on.
+  double? _relativeAt;
+
+  /// The pointer's x (in the track for a drag, from the scrub's origin for a
+  /// scrub) when [_relativeAt] last moved.
+  double _relativeX = 0;
+
+  /// The x in the track where the last pointer went down.
+  double _downX = 0;
+
+  /// Whether [CoilSlider.scrub] is driving the slider.
+  bool _scrubbing = false;
+
   PointerDeviceKind _kind = PointerDeviceKind.mouse;
 
   /// The thumb a press or drag moves.
@@ -407,6 +435,13 @@ class _SliderCoreState extends State<SliderCore>
     }
     _editFocus.addListener(_onEditFocus);
     CoilInputModality.instance.addListener(_syncFocused);
+    widget.scrub?.addListener(_onScrub);
+    // A slider built for a scrub already on takes it up once it is laid out.
+    if (widget.scrub?.active ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _onScrub();
+      });
+    }
   }
 
   @override
@@ -503,6 +538,11 @@ class _SliderCoreState extends State<SliderCore>
   @override
   void didUpdateWidget(SliderCore oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrub != widget.scrub) {
+      oldWidget.scrub?.removeListener(_onScrub);
+      widget.scrub?.addListener(_onScrub);
+      if (_scrubbing) _endScrub();
+    }
     if (oldWidget.statesController != widget.statesController) {
       (oldWidget.statesController ?? _ownStates)
         ?..removeListener(_forgetHover)
@@ -537,6 +577,7 @@ class _SliderCoreState extends State<SliderCore>
 
   @override
   void dispose() {
+    widget.scrub?.removeListener(_onScrub);
     CoilInputModality.instance.removeListener(_syncFocused);
     _states
       ..removeListener(_forgetHover)
@@ -617,11 +658,15 @@ class _SliderCoreState extends State<SliderCore>
   /// A press beside the track, on the pill's label or value, changes
   /// nothing.
   void _pressDown(TapDownDetails d) {
+    if (widget.relative) {
+      setState(() => _pressValue = widget.values[_active]);
+    }
     final track = _trackKey.currentContext?.findRenderObject();
     if (track is! RenderBox) return;
     final local = track.globalToLocal(d.globalPosition);
     if (!(Offset.zero & track.size).contains(local)) return;
     _beginPress();
+    if (widget.relative) return;
     _dragTo(local.dx, track.size.width, _reach(_style(_metrics)));
   }
 
@@ -658,11 +703,75 @@ class _SliderCoreState extends State<SliderCore>
     _dragging = true;
     setState(() {});
     _beginPress();
-    _dragTo(_trackX(d.globalPosition, d.localPosition), width, reach);
+    final x = _trackX(d.globalPosition, d.localPosition);
+    if (widget.relative) {
+      // From where the pointer went down, so the travel that made this a
+      // drag counts too.
+      _relativeAt = _scale.norm(widget.values[_active]);
+      _relativeX = _downX;
+      _pressAt.value = _relativeAt!;
+      setState(() => _pressValue = widget.values[_active]);
+    }
+    _dragTo(x, width, reach);
   }
 
   void _dragTo(double dx, double width, SliderReach reach) {
-    final f = reach.fractionAt(dx, width, rtl: _rtl);
+    if (_relativeAt != null) return _relativeTo(dx, width, reach);
+    _dragToFraction(reach.fractionAt(dx, width, rtl: _rtl));
+  }
+
+  /// Moves a relative drag's thumb by the pointer's travel since the last
+  /// move, at the track's width now, so a track that grows meanwhile keeps
+  /// up with the pointer.
+  ///
+  /// Travel past an end is dropped, so coming back moves the value at once.
+  void _relativeTo(double x, double width, SliderReach reach) {
+    final span = width - reach.inset * 2;
+    final by = (x - _relativeX) / (span <= 0 ? 1 : span);
+    _relativeX = x;
+    final f = (_relativeAt! + (_rtl ? -by : by)).clamp(0.0, 1.0);
+    _relativeAt = f;
+    _dragToFraction(f);
+  }
+
+  // ---- scrub -----------------------------------------------------------
+
+  void _onScrub() {
+    final scrub = widget.scrub!;
+    if (!scrub.active) {
+      if (_scrubbing) _endScrub();
+      return;
+    }
+    if (!_enabled) return;
+    if (!_scrubbing) {
+      _scrubbing = true;
+      _kind = scrub.kind;
+      _active = 0;
+      _dragging = true;
+      _states.update(WidgetState.pressed, true);
+      _beginPress();
+      _relativeAt = _scale.norm(widget.values[0]);
+      _relativeX = scrub.offset;
+      _pressAt.value = _relativeAt!;
+      setState(() => _pressValue = widget.values[0]);
+      return;
+    }
+    final track = _trackKey.currentContext?.findRenderObject();
+    if (track is! RenderBox || !track.hasSize) {
+      // Not laid out yet: the move is dropped, not saved for later.
+      _relativeX = scrub.offset;
+      return;
+    }
+    _relativeTo(scrub.offset, track.size.width, _reach(_style(_metrics)));
+  }
+
+  void _endScrub() {
+    _scrubbing = false;
+    _states.update(WidgetState.pressed, false);
+    _endPress();
+  }
+
+  void _dragToFraction(double f) {
     if (_tied && f != _downFraction) {
       _tied = false;
       _active = f > _downFraction ? 1 : 0;
@@ -690,6 +799,7 @@ class _SliderCoreState extends State<SliderCore>
   }
 
   void _endPress() {
+    _relativeAt = null;
     if (_dragging) setState(() => _dragging = false);
     if (!_pressing) return _syncBubble();
     setState(() {
@@ -1321,6 +1431,7 @@ class _SliderCoreState extends State<SliderCore>
           onPointerDown: (e) {
             _kind = e.kind;
             if (_pressing) return;
+            _downX = e.localPosition.dx;
             _downFraction = reach.fractionAt(
               e.localPosition.dx,
               width,

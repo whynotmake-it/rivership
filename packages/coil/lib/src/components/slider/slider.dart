@@ -1,4 +1,8 @@
+/// @docImport 'package:coil/stepper.dart';
+library;
+
 import 'package:coil/foundation.dart';
+import 'package:coil/primitives.dart';
 import 'package:coil/src/components/slider/range_slider.dart';
 import 'package:coil/src/components/slider/slider_core.dart';
 import 'package:coil/src/components/slider/slider_scale.dart';
@@ -115,6 +119,20 @@ enum CoilSliderValueDisplay {
   tooltip,
 }
 
+/// What a drag on a [CoilSlider] does with the value.
+enum CoilSliderDrag {
+  /// A press jumps the value to the pointer, and the drag carries it there.
+  jump,
+
+  /// A press leaves the value where it is, and the drag moves it by how far
+  /// the pointer travels: across the whole track for the whole range.
+  ///
+  /// A drag past an end holds the value there, and coming back moves it
+  /// again at once. Taps change nothing; keys and screen readers work as
+  /// usual.
+  relative,
+}
+
 /// A slider for one value between [min] and [max].
 ///
 /// The slider is controlled: it shows [value] and asks for changes through
@@ -131,6 +149,11 @@ enum CoilSliderValueDisplay {
 /// Arrows step by one step, or 1 % when continuous. Shift+arrow, Page Up
 /// and Page Down move 10 %. Home and End go to [min] and [max]. Left and
 /// right follow the reading direction.
+///
+/// With [drag] set to [CoilSliderDrag.relative], a drag moves the value from
+/// where it is instead of jumping to the pointer. A [scrub] drives the
+/// slider the same way from a hold that started elsewhere, such as on a
+/// [CoilStepper] inside a [CoilScrubSource].
 ///
 /// For two values, use [CoilRangeSlider]. The animated parts are
 /// [CoilSliderTrack] values; override them with [motions].
@@ -161,6 +184,8 @@ class CoilSlider extends StatelessWidget {
     this.motions,
     this.style,
     this.semanticLabel,
+    this.drag = CoilSliderDrag.jump,
+    this.scrub,
   }) : assert(min < max, 'min must be less than max'),
        assert(
          divisions == null || divisions > 0,
@@ -280,6 +305,21 @@ class CoilSlider extends StatelessWidget {
   /// A label for assistive technology when [label] is not plain text.
   final String? semanticLabel;
 
+  /// What a drag on the track does with the value.
+  final CoilSliderDrag drag;
+
+  /// A scrub that drives this slider while it is active, as a relative drag
+  /// by the scrubbing finger (see [CoilSliderDrag.relative]).
+  ///
+  /// Get one from [CoilScrubScope.of]. The slider can appear after the scrub
+  /// started: it picks it up where it is, and the value moves only once the
+  /// finger does. Each move counts at the track's width at that moment, so a
+  /// slider that grows while it is scrubbed keeps up with the finger.
+  ///
+  /// The scrub calls [onChangeStart] when it starts driving the slider and
+  /// [onChangeEnd] when the finger lifts.
+  final CoilScrub? scrub;
+
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
@@ -314,6 +354,8 @@ class CoilSlider extends StatelessWidget {
       style: style,
       semanticLabel: semanticLabel,
       thumbLabels: const [],
+      relative: drag == CoilSliderDrag.relative,
+      scrub: scrub,
     );
   }
 }

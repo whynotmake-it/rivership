@@ -33,6 +33,7 @@ import 'package:coil_example/src/pages/components/settings_dialog_page.dart';
 import 'package:coil_example/src/pages/components/sidebar_page.dart';
 import 'package:coil_example/src/pages/components/skeleton_page.dart';
 import 'package:coil_example/src/pages/components/slider_page.dart';
+import 'package:coil_example/src/pages/components/stepper_page.dart';
 import 'package:coil_example/src/pages/components/switch_page.dart';
 import 'package:coil_example/src/pages/components/table_page.dart';
 import 'package:coil_example/src/pages/components/tabs_page.dart';
@@ -121,6 +122,7 @@ const catalogEntries = <CatalogEntry>[
   checkboxGroupEntry,
   radioGroupEntry,
   sliderEntry,
+  stepperEntry,
   toggleGroupEntry,
   tabsEntry,
   inputGroupEntry,

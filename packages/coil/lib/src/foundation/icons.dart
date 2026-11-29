@@ -58,6 +58,12 @@ enum CoilIconRole {
 
   /// Stop a reply that is streaming.
   stop,
+
+  /// Add one: a stepper's plus.
+  increment,
+
+  /// Take one away: a stepper's minus.
+  decrement,
 }
 
 /// The icons Coil's components show, by [CoilIconRole], for an app that
@@ -105,6 +111,8 @@ class CoilIcons with Diagnosticable {
     this.chevronUp,
     this.send,
     this.stop,
+    this.increment,
+    this.decrement,
   });
 
   /// See [CoilIconRole.check].
@@ -143,6 +151,12 @@ class CoilIcons with Diagnosticable {
   /// See [CoilIconRole.stop].
   final Widget? stop;
 
+  /// See [CoilIconRole.increment].
+  final Widget? increment;
+
+  /// See [CoilIconRole.decrement].
+  final Widget? decrement;
+
   /// The icon for [role], or null for Coil's drawn glyph.
   Widget? operator [](CoilIconRole role) => switch (role) {
     CoilIconRole.check => check,
@@ -157,6 +171,8 @@ class CoilIcons with Diagnosticable {
     CoilIconRole.chevronUp => chevronUp,
     CoilIconRole.send => send,
     CoilIconRole.stop => stop,
+    CoilIconRole.increment => increment,
+    CoilIconRole.decrement => decrement,
   };
 
   /// Returns a copy with the given roles replaced.
@@ -175,6 +191,8 @@ class CoilIcons with Diagnosticable {
     Object? chevronUp = _keep,
     Object? send = _keep,
     Object? stop = _keep,
+    Object? increment = _keep,
+    Object? decrement = _keep,
   }) {
     Widget? pick(Object? value, Widget? current) =>
         identical(value, _keep) ? current : value as Widget?;
@@ -191,6 +209,8 @@ class CoilIcons with Diagnosticable {
       chevronUp: pick(chevronUp, this.chevronUp),
       send: pick(send, this.send),
       stop: pick(stop, this.stop),
+      increment: pick(increment, this.increment),
+      decrement: pick(decrement, this.decrement),
     );
   }
 
@@ -211,6 +231,8 @@ class CoilIcons with Diagnosticable {
       chevronUp: other.chevronUp ?? chevronUp,
       send: other.send ?? send,
       stop: other.stop ?? stop,
+      increment: other.increment ?? increment,
+      decrement: other.decrement ?? decrement,
     );
   }
 
