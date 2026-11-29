@@ -899,12 +899,14 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - `attached`: the outlined box with `primary` buttons as its ends, as tall as the box and with its corners, so a filled button covers the outline there.
   - `segmented`: one `fill` box with no outline, `ghost` buttons, and `border` hairlines (half the height) between the segments.
   - `split`: no box; `secondary` buttons with the number between them in `title` type.
-  - `buttonBuilder` replaces Coil's buttons with the app's, given a `CoilStepperButton` (direction, `onPressed` null at an end, the icon, the semantic label).
+  - `buttonBuilder` replaces Coil's buttons with the app's, given a `CoilStepperButton` (direction, `onPressed` null at an end, the icon, the semantic label, and a focus node Tab skips).
 - **Number:** tabular figures (kept even when a custom `textStyle` sets other font features) in the emphasis weight (`field` type, `title` for `split`), centered, `valueBuilder` for the shown value and `semanticFormatter` for screen readers, scaled down to fit.
 - **Icons:** the `increment` and `decrement` roles (§11): Coil draws a plus and an equally wide minus.
-- **Keyboard:** the number is a tab stop; Up and Down step it, Enter opens the field. The buttons are their own tab stops.
+- **Keyboard and focus:** the stepper is one tab stop, the number, like a slider: the buttons skip Tab (React Aria's NumberField does the same) and Up and Down step instead. Enter opens the field. Keyboard focus rings the whole stepper, concentric with its corners (§13.4), as the slider's row rings the row; while typing, the outline shows focus as an input's does.
 - **Semantics:** the number is a text field node with the `semanticLabel`, the shown value, and increase/decrease actions that step. The buttons are named "Increase …" / "Decrease …" (`increaseLabel`, `decreaseLabel`).
-- **Style:** `CoilStepperStyle`: `fill` and `border` by state (`focused` while typing), `textStyle`, cursor and selection colors, `radius`, `height`, `buttonInset`, `divider`. `CoilStepperStyle.fallback` takes the variant.
+- **States:** a hovering pointer over the number gives the outlined variants an input's `hover` wash and a field's relief under a plastic theme. Invalid (`invalid`, or a `CoilField` with an error) turns the outline `error.onMuted`, under typing. Disabled 50 %. The outline and fill animate on `fade` (`CoilStepperTrack.border`, `CoilStepperTrack.fill`; override with `motions`).
+- **Field:** inside a `CoilField`, a tap on the label opens the number for typing (or focuses it when not `editable`).
+- **Style:** `CoilStepperStyle`: `fill` and `border` by state (`focused` while typing, `hovered`, `error`), `textStyle`, cursor and selection colors, `radius`, `height`, `buttonInset`, `divider`, `motions`, `plasticity`. `CoilStepperStyle.fallback` takes the variant.
 
 #### Tabs
 

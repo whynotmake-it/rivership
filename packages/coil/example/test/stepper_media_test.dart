@@ -26,7 +26,11 @@ Widget _card(CoilThemeData theme, {Widget child = const SetLoggerDemo()}) =>
               color: CoilTheme.of(context).colors.background,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-                child: Align(alignment: Alignment.topCenter, child: child),
+                // A scope for Tab to move through, as a navigator gives.
+                child: FocusScope(
+                  autofocus: true,
+                  child: Align(alignment: Alignment.topCenter, child: child),
+                ),
               ),
             ),
           ),
@@ -43,6 +47,8 @@ Future<void> _frames(WidgetTester tester, Duration total) async {
 
 void main() {
   setUp(() {
+    // Fresh keyboard-or-pointer tracking, so each test's Tab shows the ring.
+    CoilInputModality.debugReset();
     TestWidgetsFlutterBinding.instance.platformDispatcher.views.first
       ..physicalSize = const Size(390 * 3, 140 * 3)
       ..devicePixelRatio = 3;
@@ -61,6 +67,14 @@ void main() {
       await tester.pumpWidget(_card(theme));
       await tester.pumpAndSettle();
       await snap(name: 'stepper_${name}_rest');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      await snap(name: 'stepper_${name}_focused');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('60 kg'));
       await tester.pump();
