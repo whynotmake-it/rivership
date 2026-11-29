@@ -751,18 +751,29 @@ class _SliderCoreState extends State<SliderCore>
       _states.update(WidgetState.pressed, true);
       _beginPress();
       _relativeAt = _scale.norm(widget.values[0]);
-      _relativeX = scrub.offset;
+      // From the scrub's origin: a drag that started it already travelled,
+      // and that travel moves the value too. A hold starts at 0.
+      _relativeX = 0;
       _pressAt.value = _relativeAt!;
       setState(() => _pressValue = widget.values[0]);
-      return;
     }
     final track = _trackKey.currentContext?.findRenderObject();
-    if (track is! RenderBox || !track.hasSize) {
-      // Not laid out yet: the move is dropped, not saved for later.
-      _relativeX = scrub.offset;
+    final own = context.findRenderObject();
+    if (track is! RenderBox ||
+        !track.hasSize ||
+        own is! RenderBox ||
+        !own.hasSize) {
+      // Not laid out yet: the move waits for the next one.
       return;
     }
-    _relativeTo(scrub.offset, track.size.width, _reach(_style(_metrics)));
+    // The finger's travel counts against the track the slider has once it
+    // fills the scope, not the one it has while it grows into it, so the
+    // value keeps pace with the finger from the first pixel.
+    final chrome = own.size.width - track.size.width;
+    final width = scrub.extent > chrome
+        ? scrub.extent - chrome
+        : track.size.width;
+    _relativeTo(scrub.offset, width, _reach(_style(_metrics)));
   }
 
   void _endScrub() {
