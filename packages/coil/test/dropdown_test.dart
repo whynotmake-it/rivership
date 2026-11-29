@@ -161,18 +161,18 @@ void main() {
     expect(find.text('Rename'), findsNothing, reason: 'it closed');
   });
 
-  testWidgets("separators are FF's faint hairline: the border token at "
-      '60 %', (tester) async {
+  testWidgets("separators are FF's faint hairline: the borderFaint "
+      'token', (tester) async {
     useScreen(tester, TestScreen.desktop);
     await tester.pumpWidget(testApp(home: const _Menu(log: [])));
     await open(tester);
-    final border = CoilThemeData.light.colors.border;
+    final border = CoilThemeData.light.colors.borderFaint;
     final lines = tester
         .widgetList<ColoredBox>(find.byType(ColoredBox))
         .where((box) => box.color.a > 0 && box.color.a < 1)
         .map((box) => box.color)
         .toList();
-    expect(lines, [border.withValues(alpha: border.a * 0.6)]);
+    expect(lines, [border]);
   });
 
   testWidgets('shortcuts show for a pointer, not for touch', (tester) async {

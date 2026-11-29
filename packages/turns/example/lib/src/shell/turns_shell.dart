@@ -481,7 +481,7 @@ class _TurnsNavigationState extends State<_TurnsNavigation> {
                 context: context,
                 removeTop: true,
                 child: framed
-                    ? _PhonePreviewFrame(background: colors.muted, child: body)
+                    ? _PhonePreviewFrame(background: colors.fill, child: body)
                     : body,
               ),
             ),
@@ -698,7 +698,7 @@ class _Brand extends StatelessWidget {
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: states.contains(WidgetState.pressed)
-                  ? colors.active
+                  ? colors.pressed
                   : states.contains(WidgetState.hovered)
                   ? colors.hover
                   : null,

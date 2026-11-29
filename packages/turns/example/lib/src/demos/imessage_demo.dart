@@ -871,11 +871,13 @@ class _IMessageBubbleItemState extends State<_IMessageBubbleItem> {
     final msg = widget.message;
 
     final bubbleFill = msg.fromMe
-        ? colors.brandFill
+        ? colors.brandFill.fill
         : colors.brightness == Brightness.dark
         ? colors.surfaces[3]
-        : colors.muted;
-    final bubbleTextColor = msg.fromMe ? colors.onBrandFill : colors.foreground;
+        : colors.fill;
+    final bubbleTextColor = msg.fromMe
+        ? colors.brandFill.on
+        : colors.foreground;
 
     const tight = Radius.circular(6);
     const round = Radius.circular(18);
@@ -911,13 +913,13 @@ class _IMessageBubbleItemState extends State<_IMessageBubbleItem> {
             if (g <= 0.005) return child!;
             return DecoratedBox(
               decoration: ShapeDecoration(
-                color: colors.brandWash.withValues(
-                  alpha: colors.brandWash.a * g,
+                color: colors.selection.fill.withValues(
+                  alpha: colors.selection.fill.a * g,
                 ),
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(20),
                   side: BorderSide(
-                    color: colors.brandMark.withValues(alpha: 0.75 * g),
+                    color: colors.ring.withValues(alpha: 0.75 * g),
                     width: 1.5,
                   ),
                 ),
@@ -1078,7 +1080,7 @@ class _ReplyPreviewChip extends StatelessWidget {
               shape: RoundedSuperellipseBorder(
                 borderRadius: radius,
                 side: BorderSide(
-                  color: hovered ? colors.brandMark : colors.border,
+                  color: hovered ? colors.ring : colors.border,
                 ),
               ),
             ),
@@ -1154,11 +1156,11 @@ class _TapbackCluster extends StatelessWidget {
                 borderRadius: radius,
                 child: DecoratedBox(
                   decoration: ShapeDecoration(
-                    color: active ? colors.brandFill : colors.surfaces[2],
+                    color: active ? colors.brandFill.fill : colors.surfaces[2],
                     shape: RoundedSuperellipseBorder(
                       borderRadius: radius,
                       side: BorderSide(
-                        color: active ? colors.brandFill : colors.border,
+                        color: active ? colors.brandFill.fill : colors.border,
                       ),
                     ),
                   ),
@@ -1169,10 +1171,10 @@ class _TapbackCluster extends StatelessWidget {
                     ),
                     child: _tapbackGlyph(
                       kind,
-                      color: active ? colors.onBrandFill : colors.foreground,
+                      color: active ? colors.brandFill.on : colors.foreground,
                       textStyle: text.micro.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: active ? colors.onBrandFill : colors.foreground,
+                        color: active ? colors.brandFill.on : colors.foreground,
                       ),
                     ),
                   ),
@@ -1212,7 +1214,7 @@ class _TypingIndicatorBubble extends StatelessWidget {
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final fill = colors.brightness == Brightness.dark
         ? colors.surfaces[3]
-        : colors.muted;
+        : colors.fill;
 
     return Align(
       alignment: Alignment.centerLeft,

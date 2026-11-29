@@ -76,16 +76,20 @@ void main() {
 
               // Off: today's neutral tokens, exactly.
               final off = _selection(theme);
-              expect(off.dot, colors.foreground, reason: reason);
-              expect(off.cursor, colors.foreground, reason: reason);
-              expect(off.rawTabPill, colors.active, reason: reason);
+              expect(off.dot, colors.ring, reason: reason);
+              expect(off.cursor, colors.ring, reason: reason);
+              expect(off.rawTabPill, colors.pressed, reason: reason);
               expect(off.tabLabel, colors.foreground, reason: reason);
-              expect(off.rawSegment, colors.active, reason: reason);
+              expect(off.rawSegment, colors.pressed, reason: reason);
               expect(off.segmentLabel, colors.foreground, reason: reason);
 
-              final on = _selection(theme.copyWith(brandSelection: true));
-              expect(on.dot, colors.brandMark, reason: reason);
-              expect(on.cursor, colors.brandMark, reason: reason);
+              final on = _selection(
+                theme.copyWith(
+                  colors: colors.withSelection(CoilSelection.brand),
+                ),
+              );
+              expect(on.dot, colors.ring, reason: reason);
+              expect(on.cursor, colors.ring, reason: reason);
               expect(_isNeutral(on.tabHover), isTrue, reason: reason);
               expect(_isNeutral(on.segmentHover), isTrue, reason: reason);
               if (policy == CoilBrandFill.accessible) {
@@ -116,7 +120,10 @@ void main() {
           brandFill: CoilBrandFill.exact,
         ).highContrast();
         expect(colors.brand, brand, reason: name);
-        final wash = Color.alphaBlend(colors.brandWash, colors.background);
+        final wash = Color.alphaBlend(
+          colors.withSelection(CoilSelection.brand).selection.fill,
+          colors.background,
+        );
         for (final ground in [wash, colors.background]) {
           expect(
             _ratio(colors.brandInk, ground),
@@ -136,7 +143,15 @@ void main() {
       for (final MapEntry(key: name, value: brand) in _brands.entries) {
         final colors = seeded.copyWith(brand: brand);
         expect(colors.brandInk, brand, reason: name);
-        expect(colors.brandWash.withValues(alpha: 1), brand, reason: name);
+        expect(
+          colors
+              .withSelection(CoilSelection.brand)
+              .selection
+              .fill
+              .withValues(alpha: 1),
+          brand,
+          reason: name,
+        );
       }
     });
 
@@ -175,7 +190,9 @@ void main() {
               },
             ),
             CoilTheme.override(
-              transform: (t) => t.copyWith(brandSelection: true),
+              transform: (t) => t.copyWith(
+                colors: t.colors.withSelection(CoilSelection.brand),
+              ),
               child: Builder(
                 builder: (context) {
                   inside = CoilTheme.of(context);
@@ -190,12 +207,13 @@ void main() {
     final colors = CoilThemeData.light.colors;
     final out = _selection(outside);
     final ins = _selection(inside);
-    expect(out.dot, colors.foreground);
-    expect(out.rawTabPill, colors.active);
-    expect(out.rawSegment, colors.active);
-    expect(ins.dot, colors.brandMark);
-    expect(ins.rawTabPill, colors.brandWash);
+    expect(out.dot, colors.ring);
+    expect(out.rawTabPill, colors.pressed);
+    expect(out.rawSegment, colors.pressed);
+    final brand = colors.withSelection(CoilSelection.brand);
+    expect(ins.dot, colors.ring);
+    expect(ins.rawTabPill, brand.selection.fill);
     expect(ins.tabLabel, colors.brandInk);
-    expect(ins.rawSegment, colors.brandWash);
+    expect(ins.rawSegment, brand.selection.fill);
   });
 }

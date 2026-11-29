@@ -34,15 +34,15 @@ class CoilCheckboxStyle extends CoilComponentStyle<CoilCheckboxStyle> {
     return CoilCheckboxStyle(
       plasticity: theme.plasticity,
       border: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.hovered: c.foreground.withValues(alpha: 0.4),
+        WidgetState.hovered: c.borderStrong,
         // A press shows what hover does, so a finger sees it too.
-        WidgetState.pressed: c.foreground.withValues(alpha: 0.4),
+        WidgetState.pressed: c.borderStrong,
         WidgetState.selected: c.border.withValues(alpha: 0),
-        WidgetState.error: c.destructive.withValues(alpha: 0.5),
+        WidgetState.error: c.destructive.onMuted,
         WidgetState.any: c.border,
       }),
       borderWidth: 1.5,
-      glyphColor: c.foreground,
+      glyphColor: c.accent.fill,
       size: metrics.checkboxSize,
       radius: theme.shape == CoilShape.sharp ? 0 : metrics.checkboxRadius,
     );

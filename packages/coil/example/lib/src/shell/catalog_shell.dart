@@ -196,7 +196,7 @@ class CatalogHomeLink extends StatelessWidget {
           excludeFromSemantics: true,
           builder: (context, states, child) {
             final fill = states.contains(WidgetState.pressed)
-                ? colors.active
+                ? colors.pressed
                 : states.contains(WidgetState.hovered)
                 ? colors.hover
                 : colors.hover.withValues(alpha: 0);

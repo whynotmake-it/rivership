@@ -159,7 +159,7 @@ class _Avatar extends StatelessWidget {
       dimension: 20,
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: colors.accent,
+          color: colors.fillStrong,
           shape: const CircleBorder(),
         ),
         child: Center(

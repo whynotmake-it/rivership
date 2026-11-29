@@ -384,6 +384,14 @@ class _CoilBannerState extends State<CoilBanner>
       ),
       child: fixed ? SafeArea(bottom: false, child: content) : content,
     );
+    // A fixed bar covers scrolling content, so its wash sits on an opaque
+    // page.
+    if (fixed) {
+      surface = ColoredBox(
+        color: CoilTheme.of(context).colors.background,
+        child: surface,
+      );
+    }
 
     if (widget.onDismissRequested != null && widget.visible) {
       surface = GestureDetector(

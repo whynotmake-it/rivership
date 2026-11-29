@@ -38,9 +38,8 @@ void main() {
             ).highContrast(),
           ]) {
             final theme = CoilThemeData(
-              colors: colors,
+              colors: colors.withSelection(CoilSelection.brand),
               tier: CoilTier.pointer,
-              brandSelection: true,
             );
             final tabs = CoilTabsStyle.fallback(theme, _metrics(theme));
             final toggle = CoilToggleGroupStyle.fallback(
@@ -79,9 +78,8 @@ void main() {
             ).highContrast(),
           ]) {
             final theme = CoilThemeData(
-              colors: colors,
+              colors: colors.withSelection(CoilSelection.brand),
               tier: CoilTier.pointer,
-              brandSelection: true,
             );
             final metrics = _metrics(theme);
             final marks = {
@@ -119,7 +117,7 @@ void main() {
           expect(colors.brand, brand, reason: name);
           expect(colors.highContrast().brand, brand, reason: name);
           if (showing.contains(name)) {
-            expect(colors.brandMark, brand, reason: name);
+            expect(colors.ring, brand, reason: name);
           }
         }
       });
@@ -129,7 +127,7 @@ void main() {
         final mark = CoilColors.fromSeed(
           brightness: brightness,
           brand: yellow,
-        ).brandMark;
+        ).ring;
         expect(
           CoilColorMix.toOklch(mark).h,
           lessThanOrEqualTo(CoilColorMix.toOklch(yellow).h + 1),
@@ -143,7 +141,7 @@ void main() {
             brand: brand,
             brandFill: CoilBrandFill.exact,
           );
-          expect(colors.brandMark, brand, reason: name);
+          expect(colors.ring, brand, reason: name);
           expect(colors.brandInk, brand, reason: name);
         }
       });
@@ -155,11 +153,10 @@ void main() {
           brand: _brands['graphite'],
         );
         final on = CoilThemeData(
-          colors: colors,
+          colors: colors.withSelection(CoilSelection.brand),
           tier: CoilTier.pointer,
-          brandSelection: true,
         );
-        final off = on.copyWith(brandSelection: false);
+        final off = CoilThemeData(colors: colors, tier: CoilTier.pointer);
         final metrics = _metrics(on);
         expect(
           CoilTabsStyle.fallback(on, metrics),
@@ -183,7 +180,7 @@ void main() {
             metrics,
             CoilButtonVariant.brand,
           ).fill!.resolve({}),
-          colors.brandFill,
+          colors.brandFill.fill,
         );
       });
     });

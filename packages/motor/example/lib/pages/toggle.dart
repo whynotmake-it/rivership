@@ -293,7 +293,11 @@ class _Switch extends StatelessWidget {
         height: _height,
         padding: const .all(6),
         decoration: ShapeDecoration(
-          color: Color.lerp(colors.accent, colors.foreground, tint.clamp(0, 1)),
+          color: Color.lerp(
+            colors.fillStrong,
+            colors.foreground,
+            tint.clamp(0, 1),
+          ),
           shape: RoundedSuperellipseBorder(
             borderRadius: .circular(radii.item * 2),
           ),

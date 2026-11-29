@@ -31,7 +31,7 @@ class Palette {
     canvas: colors.background,
     surface: colors.surface(4),
     inset: colors.surface(3),
-    control: colors.muted,
+    control: colors.fill,
     border: colors.border,
     borderStrong: colors.foreground.withValues(alpha: 0.2),
     text: colors.foreground,

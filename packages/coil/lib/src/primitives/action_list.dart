@@ -711,7 +711,7 @@ class _CoilActionListState extends State<CoilActionList>
     final radius = widget.radius ?? theme.shape.radii(metrics.tier).item;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final items = _items;
-    final pressFill = widget.pressFill ?? theme.colors.active;
+    final pressFill = widget.pressFill ?? theme.colors.pressed;
     Widget row(int i, CoilAction action, {Widget? trailing, bool? expanded}) =>
         CoilHoverItem(
           key: _rowKeys[i],
@@ -1052,7 +1052,7 @@ class _RowState extends State<_Row> {
                   states.contains(WidgetState.hovered) ||
                   states.contains(WidgetState.focused);
               final color = action.tone == CoilActionTone.destructive
-                  ? colors.redLabel
+                  ? colors.destructive.on
                   : emphasized || action.selected
                   ? colors.foreground
                   : colors.mutedForeground;
@@ -1236,9 +1236,7 @@ class _Separator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 60 % of the hairline's own alpha (the border
-    // token is foreground at 12 %, 40 % in high contrast).
-    final border = CoilTheme.of(context).colors.border;
+    final border = CoilTheme.of(context).colors.borderFaint;
     return Padding(
       padding: padding,
       // Negative side padding reaches across the popup's inset.
@@ -1246,7 +1244,7 @@ class _Separator extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: -inset),
         child: SizedBox(
           height: 1,
-          child: ColoredBox(color: border.withValues(alpha: border.a * 0.6)),
+          child: ColoredBox(color: border),
         ),
       ),
     );
@@ -1306,9 +1304,7 @@ class _SearchField extends StatelessWidget {
                               .resolve(metrics.tier, metrics.size)
                               .body)
                       .copyWith(color: colors.foreground),
-              cursorColor: theme.selectsInBrand
-                  ? colors.brandMark
-                  : colors.foreground,
+              cursorColor: colors.cursor,
               textInputAction: TextInputAction.search,
               autocorrect: false,
               onSubmitted: (_) => onSubmitted(),

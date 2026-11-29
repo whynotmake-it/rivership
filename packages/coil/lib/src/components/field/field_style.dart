@@ -50,7 +50,7 @@ class CoilFieldStyle extends CoilComponentStyle<CoilFieldStyle> {
       requiredColor: c.mutedForeground,
       requiredGap: 4,
       descriptionStyle: t.caption.copyWith(color: c.mutedForeground),
-      errorStyle: t.caption.copyWith(color: c.destructive),
+      errorStyle: t.caption.copyWith(color: c.destructive.on),
       errorIconSize: metrics.size == CoilSize.compact ? 12 : 14,
       errorIconGap: 6,
       legendStyle: t.subtitle.copyWith(

@@ -58,7 +58,7 @@ class CoilAccordionStyle extends CoilComponentStyle<CoilAccordionStyle> {
           CoilAccordionVariant.plain => c.hover,
           CoilAccordionVariant.group => clear,
         },
-        WidgetState.pressed: c.active,
+        WidgetState.pressed: c.pressed,
         WidgetState.any: clear,
       }),
       highlight: c.hover,

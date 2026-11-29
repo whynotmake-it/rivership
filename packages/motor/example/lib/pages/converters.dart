@@ -336,8 +336,8 @@ class _ColorDemoState extends State<_ColorDemo> {
     final swatches = [
       ('Foreground', colors.foreground),
       ('Brand', colors.brand),
-      ('Success', colors.success),
-      ('Warning', colors.warning),
+      ('Success', colors.success.on),
+      ('Warning', colors.warning.on),
     ];
     return Padding(
       padding: const EdgeInsets.only(top: 64, bottom: 16),

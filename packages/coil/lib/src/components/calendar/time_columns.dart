@@ -299,7 +299,7 @@ class _CoilTimeColumnsState extends State<CoilTimeColumns> {
                       borderRadius: radius,
                       child: DecoratedBox(
                         decoration: ShapeDecoration(
-                          color: theme.colors.active,
+                          color: theme.colors.selection.fill,
                           shape: RoundedSuperellipseBorder(
                             borderRadius: radius,
                           ),

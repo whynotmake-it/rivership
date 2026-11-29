@@ -150,7 +150,7 @@ class _UsageSnippetState extends State<UsageSnippet> {
         const SizedBox(height: 12),
         DecoratedBox(
           decoration: ShapeDecoration(
-            color: colors.muted,
+            color: colors.fill,
             shape: RoundedSuperellipseBorder(
               borderRadius: radius,
               side: BorderSide(color: colors.border),

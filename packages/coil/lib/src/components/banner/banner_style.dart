@@ -36,25 +36,19 @@ class CoilBannerStyle extends CoilComponentStyle<CoilBannerStyle> {
     required CoilBannerPlacement placement,
   }) {
     final c = theme.colors;
-    final hue = switch (status) {
-      CoilBannerStatus.neutral => c.foreground,
-      CoilBannerStatus.info => c.info,
-      CoilBannerStatus.success => c.success,
-      CoilBannerStatus.warning => c.warning,
-      CoilBannerStatus.destructive => c.destructive,
-    };
-    final fill = switch (variant) {
-      CoilBannerVariant.plain => c.hover,
-      CoilBannerVariant.tinted => hue.withValues(alpha: 0.08),
+    // A status banner is a wash of its role; the neutral one is the quiet
+    // pressed wash. The icon takes the role's content color.
+    final (fill, hue) = switch (status) {
+      CoilBannerStatus.neutral => (c.pressed, c.foreground),
+      CoilBannerStatus.info => (c.info.fill, c.info.on),
+      CoilBannerStatus.success => (c.success.fill, c.success.on),
+      CoilBannerStatus.warning => (c.warning.fill, c.warning.on),
+      CoilBannerStatus.destructive => (c.destructive.fill, c.destructive.on),
     };
     final compact = metrics.size == CoilSize.compact;
     final text = theme.typography.resolve(metrics.tier, metrics.size);
     return CoilBannerStyle(
-      // A fixed bar covers scrolling content, so its fill sits on an
-      // opaque background.
-      background: placement == CoilBannerPlacement.fixed
-          ? Color.alphaBlend(fill, c.background)
-          : fill,
+      background: variant == CoilBannerVariant.plain ? c.hover : fill,
       statusColor: hue,
       titleStyle: text.body.copyWith(
         fontWeight: text.emphasis,

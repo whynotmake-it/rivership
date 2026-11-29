@@ -106,7 +106,7 @@ class _Heights extends StatelessWidget {
                     height: m.controlHeight,
                     child: DecoratedBox(
                       decoration: ShapeDecoration(
-                        color: colors.active,
+                        color: colors.pressed,
                         shape: RoundedSuperellipseBorder(borderRadius: radius),
                       ),
                       child: Center(

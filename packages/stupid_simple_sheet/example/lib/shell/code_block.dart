@@ -100,7 +100,7 @@ class _CodeBlockState extends State<CodeBlock> {
     final touch = CoilTheme.tierOf(context) == CoilTier.touch;
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: colors.muted,
+        color: colors.fill,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(radii.item),
         ),

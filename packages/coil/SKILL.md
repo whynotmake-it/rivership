@@ -26,10 +26,11 @@ CoilButton(onPressed: save, child: const Text('Save'))
 Change things here before ejecting. Every layer below wraps a subtree.
 
 - **App-wide:** `CoilTheme(data: CoilThemeData(...), child: app)`. Start from `CoilThemeData.light` or `.dark`.
-- **Colors:** Use `CoilColors.fromSeed(...)` with `brightness`, `brand`, `brandFill`, `neutralHue`, and `neutralChroma`.
-  - `brand` stays as given. Text on a brand surface sits on `brandFill` under `onBrandFill` (`CoilBrandFill.accessible` by default; `CoilBrandFill.exact` keeps the raw brand color).
-  - Selections are monochrome by default. Pass `CoilThemeData(brandSelection: true)` (or use a nested `CoilTheme.override`) to apply the brand color to selected tabs, segments, radios, and the text cursor.
-  - Marks (focus ring, active switch, radio dot, and cursor) use `brandMark`, which shifts the brand's lightness just enough to reach 3 : 1 contrast on page, card, and dialog surfaces in both themes. A grey brand (chroma under 0.03) keeps the neutral selection.
+- **Colors:** Use `CoilColors.fromSeed(...)` with `brightness`, `brand`, `brandFill`, `selection`, `neutralHue`, and `neutralChroma`. Every painted color is a token in `CoilColors`, so any of them can be overridden with `copyWith`; components never compute colors from tokens. The math lives in `fromSeed`, `highContrast()`, `copyWith`, and the `CoilColorRole` factories (`solid`, `wash`, `accessible`, `accent`).
+  - A **role** (`CoilColorRole`) bundles `fill`, `hover`, `pressed`, `on`, and `onMuted`: `primary`, `secondary`, `brandFill`, `selection`, `accent`, `destructive`, `info`, `success`, `warning`. Override one (`colors.copyWith(selection: CoilColorRole.solid(plum, Colors.white))`) to restyle everything that uses it.
+  - `brand` stays as given. Text on a brand surface sits on `brandFill.fill` under `brandFill.on` (`CoilBrandFill.accessible` by default; `CoilBrandFill.exact` keeps the raw brand color).
+  - Selections are monochrome by default. Pass `selection: CoilSelection.brand`, `.inverse`, or `.brandSolid` to `fromSeed` (or use `colors.withSelection(...)` in a nested `CoilTheme.override`) to mark selected tabs, segments, and rows another way. A grey brand (chroma under 0.03) keeps the neutral selection for `brand` and `brandSolid`.
+  - Marks (focus ring, `accent`: the active switch, radio dot, checkbox tick, and the cursor) use `ring`, which shifts the brand's lightness just enough to reach 3 : 1 contrast on page, card, and dialog surfaces in both themes.
 - **Shape:** `shape: CoilShape.rounded`, `.pill`, or `.sharp`.
 - **Icons:** `icons: CoilIcons(check: Icon(...), close: Icon(...))` swaps Coil's drawn glyphs for an icon set everywhere they appear; unnamed roles keep Coil's glyphs. An icon can animate itself from `CoilIconPresence.maybeOf(context)`. See `doc/icons.md`.
 - **Size tier:** `tier: CoilTier.pointer` or `.touch`. By default it follows the platform.

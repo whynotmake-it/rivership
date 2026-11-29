@@ -407,7 +407,7 @@ class _CoilTimeFieldState extends State<CoilTimeField> {
                   bottom: -2,
                   child: DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: active ? theme.colors.active : null,
+                      color: active ? theme.colors.selection.fill : null,
                       shape: RoundedSuperellipseBorder(
                         borderRadius: segmentRadius,
                       ),

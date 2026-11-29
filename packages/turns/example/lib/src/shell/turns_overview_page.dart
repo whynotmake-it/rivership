@@ -254,10 +254,10 @@ class TurnsAnatomy extends StatelessWidget {
         painter: _AnatomyPainter(
           frame: colors.border,
           screen: colors.surfaces[1],
-          history: colors.muted,
-          prompt: colors.brandFill,
+          history: colors.fill,
+          prompt: colors.brandFill.fill,
           reply: colors.mutedForeground.withValues(alpha: 0.35),
-          room: colors.brandMark,
+          room: colors.ring,
           ink: colors.foreground,
           label: text.caption.copyWith(fontWeight: text.emphasis),
           note: text.muted.micro,

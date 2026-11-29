@@ -1,44 +1,52 @@
+import 'dart:math' as math;
+
 import 'package:coil/coil.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Every color token, by name.
+/// Every color token, by name: the plain tokens and each role's colors.
 Map<String, Color> _tokens(CoilColors c) => {
   for (var i = 1; i <= 8; i++) 'surface($i)': c.surface(i),
   'foreground': c.foreground,
-  'muted': c.muted,
   'mutedForeground': c.mutedForeground,
-  'accent': c.accent,
-  'selected': c.selected,
-  'input': c.input,
   'border': c.border,
-  'destructive': c.destructive,
-  'destructiveLight': c.destructiveLight,
-  'info': c.info,
-  'success': c.success,
-  'warning': c.warning,
-  'brand': c.brand,
-  'brandFill': c.brandFill,
-  'onBrandFill': c.onBrandFill,
-  'brandInk': c.brandInk,
-  'brandWash': c.brandWash,
-  'overlay': c.overlay,
+  'borderStrong': c.borderStrong,
   'hover': c.hover,
-  'active': c.active,
-  'tint': c.tint,
-  'tintHover': c.tintHover,
-  'red': c.red,
-  'redLabel': c.redLabel,
+  'pressed': c.pressed,
+  'fill': c.fill,
+  'fillStrong': c.fillStrong,
+  'fillStrongHover': c.fillStrongHover,
+  'ring': c.ring,
+  'brand': c.brand,
+  'brandInk': c.brandInk,
+  'textSelection': c.textSelection,
+  'cursor': c.cursor,
   'shadowColor': c.shadowColor,
+  for (final (name, role) in [
+    ('primary', c.primary),
+    ('secondary', c.secondary),
+    ('brandFill', c.brandFill),
+    ('selection', c.selection),
+    ('accent', c.accent),
+    ('destructive', c.destructive),
+    ('info', c.info),
+    ('success', c.success),
+    ('warning', c.warning),
+  ]) ...{
+    '$name.fill': role.fill,
+    '$name.hover': role.hover,
+    '$name.pressed': role.pressed,
+    '$name.on': role.on,
+    '$name.onMuted': role.onMuted,
+  },
 };
 
+/// The colors of status roles that are held against the page.
 const _statusTokens = [
-  'destructive',
-  'info',
-  'success',
-  'warning',
-  'red',
-  'redLabel',
+  'destructive.on',
+  'info.on',
+  'success.on',
+  'warning.on',
 ];
 
 double _ratio(Color a, Color b) => CoilColorMix.contrastRatio(a, b);
@@ -76,7 +84,6 @@ void main() {
             expect((got - exp).abs(), lessThanOrEqualTo(1 / 255), reason: name);
           }
         }
-        expect(generated.borderAlpha, expected.borderAlpha);
         expect(generated.brightness, brightness);
       });
 
@@ -89,7 +96,7 @@ void main() {
           );
 
           test('is tinted', () {
-            final (l: _, :c, :h) = CoilColorMix.toOklch(colors.muted);
+            final (l: _, :c, :h) = CoilColorMix.toOklch(colors.fill);
             expect(c, greaterThan(0.005));
             expect(h, closeTo(seed.hue, 2));
           });
@@ -115,7 +122,11 @@ void main() {
               expect(
                 _ratio(generated[name]!, colors.background),
                 greaterThanOrEqualTo(
-                  _ratio(reference[name]!, expected.background),
+                  // A status hue is held to 3 : 1 as content.
+                  math.min(
+                    _ratio(reference[name]!, expected.background),
+                    name == 'destructive.on' ? 4.5 : 3,
+                  ),
                 ),
                 reason: name,
               );
@@ -141,7 +152,7 @@ void main() {
 
           test('high contrast still layers on top', () {
             final high = colors.highContrast();
-            expect(high.borderAlpha, 0.4);
+            expect(high.border.a, closeTo(0.4, 0.01));
             final theme = CoilThemeData(colors: colors).highContrast();
             expect(
               _ratio(
@@ -164,7 +175,7 @@ void main() {
       brand: teal,
     );
     expect(colors.brand, teal);
-    expect(const CoilFocusRingTheme().colorOf(colors), colors.brandMark);
+    expect(const CoilFocusRingTheme().colorOf(colors), colors.ring);
   });
 
   test('oklch maps out-of-gamut colors at the same lightness and hue', () {

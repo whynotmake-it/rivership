@@ -37,7 +37,7 @@ class KeyboardCardExample extends StatelessWidget {
         children: [
           NetworkPhoto(
             _photo.fit(1600),
-            background: CoilTheme.of(context).colors.muted,
+            background: CoilTheme.of(context).colors.fill,
             motion: CoilTheme.motionOf(context).fade,
           ),
           Align(

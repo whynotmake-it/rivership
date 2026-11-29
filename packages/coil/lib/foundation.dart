@@ -8,6 +8,7 @@ export 'package:fixed_ticker/fixed_ticker.dart'
     show TickerRate, TickerRateScope;
 export 'src/foundation/adaptive.dart';
 export 'src/foundation/color_mix.dart';
+export 'src/foundation/color_role.dart';
 export 'src/foundation/colors.dart';
 export 'src/foundation/focus_ring_theme.dart';
 export 'src/foundation/haptics.dart';

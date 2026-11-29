@@ -268,7 +268,7 @@ class _LagChart extends StatelessWidget {
                 samples: samples,
                 range: range,
                 line: colors.brandInk,
-                fill: colors.brandWash,
+                fill: colors.selection.fill,
                 axis: colors.border,
               ),
             ),

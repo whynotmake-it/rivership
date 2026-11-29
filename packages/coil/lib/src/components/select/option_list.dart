@@ -322,6 +322,7 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
                 return CoilHoverHighlight(
                   color: style.highlight,
                   radius: style.radius,
+                  selected: {..._checked},
                   background: [if (widget.multiple) blocks else selectedFill],
                   foreground: [ring],
                   child: rows!,

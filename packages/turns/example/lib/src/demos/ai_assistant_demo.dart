@@ -1524,8 +1524,8 @@ class _StageOverlayState extends State<_StageOverlay> {
         painter: _StagePainter(
           turn: geometry.turn,
           reserved: geometry.reserved,
-          stroke: colors.brandMark,
-          fill: colors.brandWash,
+          stroke: colors.ring,
+          fill: colors.selection.fill,
           labelStyle: text.micro.copyWith(
             color: colors.brandInk,
             fontWeight: text.emphasis,

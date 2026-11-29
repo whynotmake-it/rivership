@@ -42,7 +42,7 @@ class CoilRadioGroupStyle extends CoilComponentStyle<CoilRadioGroupStyle> {
     final c = theme.colors;
     return CoilRadioGroupStyle(
       plasticity: theme.plasticity,
-      selection: c.active,
+      selection: c.selection.fill,
       highlight: c.hover,
       // Touch rows rest at full strength: "the pointer is here" means nothing
       // to a finger.
@@ -56,13 +56,13 @@ class CoilRadioGroupStyle extends CoilComponentStyle<CoilRadioGroupStyle> {
       textStyle: theme.typography.resolve(metrics.tier, metrics.size).body,
       radius: theme.shape.radii(metrics.tier).item,
       border: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.hovered: c.foreground.withValues(alpha: 0.4),
+        WidgetState.hovered: c.borderStrong,
         WidgetState.selected: c.border.withValues(alpha: 0),
         WidgetState.any: c.border,
       }),
       borderWidth: 1.5,
       size: metrics.checkboxSize,
-      dot: theme.selectsInBrand ? c.brandMark : c.foreground,
+      dot: c.accent.fill,
       dotRatio: 0.5,
       dotScale: 0.3,
     );

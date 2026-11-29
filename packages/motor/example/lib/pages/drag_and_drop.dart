@@ -208,7 +208,7 @@ class _Well extends StatelessWidget {
       padding: const .only(bottom: _spacing),
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: colors.active,
+          color: colors.pressed,
           shape: RoundedSuperellipseBorder(
             borderRadius: .circular(radii.item),
             side: BorderSide(color: colors.border),

@@ -396,7 +396,7 @@ class ConceptStat extends StatelessWidget {
     final ink = switch (tone) {
       ConceptTone.neutral => colors.foreground,
       ConceptTone.good => colors.brandInk,
-      ConceptTone.bad => colors.destructive,
+      ConceptTone.bad => colors.destructive.on,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

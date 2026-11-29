@@ -36,7 +36,7 @@ class CoilCheckboxGroupStyle
   ) {
     final c = theme.colors;
     return CoilCheckboxGroupStyle(
-      selection: c.active,
+      selection: c.selection.fill,
       highlight: c.hover,
       // Touch rows rest at full strength: "the pointer is here" means nothing
       // to a finger.

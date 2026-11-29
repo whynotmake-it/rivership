@@ -92,7 +92,7 @@ class CoilTextTheme with Diagnosticable {
   CoilTextTheme get brand => _withColor(_requireColors.brand);
 
   /// The roles in `--destructive`.
-  CoilTextTheme get destructive => _withColor(_requireColors.destructive);
+  CoilTextTheme get destructive => _withColor(_requireColors.destructive.on);
 
   CoilColors get _requireColors {
     assert(

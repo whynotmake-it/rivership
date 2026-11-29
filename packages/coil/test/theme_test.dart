@@ -141,7 +141,7 @@ void main() {
     );
     const violet = Color(0xFF8B5CF6);
     final colors = theme.colors.copyWith(brand: violet);
-    expect(theme.focusRing.colorOf(colors), colors.brandMark);
+    expect(theme.focusRing.colorOf(colors), colors.ring);
   });
 
   test('the scrim is a color token: black 20 % in light, 30 % in dark', () {

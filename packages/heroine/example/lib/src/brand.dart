@@ -83,7 +83,7 @@ class HeroineBrand extends StatelessWidget {
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: states.contains(WidgetState.pressed)
-                  ? colors.active
+                  ? colors.pressed
                   : states.contains(WidgetState.hovered)
                   ? colors.hover
                   : null,

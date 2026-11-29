@@ -9,8 +9,8 @@ const colorsEntry = CatalogEntry(
   title: 'Colors',
   group: CatalogGroup.foundations,
   summary:
-      'The surface, neutral, state-tint and status colors, shown in both '
-      'themes.',
+      'Every painted color is a token: surfaces, neutrals, washes, the '
+      'brand, and the roles that carry fills and their labels.',
   page: ColorsPage.new,
 );
 
@@ -25,29 +25,37 @@ final _surfaces = <_Token>[
 final _neutrals = <_Token>[
   ('foreground', (c) => c.foreground),
   ('mutedForeground', (c) => c.mutedForeground),
-  ('muted', (c) => c.muted),
-  ('accent', (c) => c.accent),
-  ('selected', (c) => c.selected),
-  ('input', (c) => c.input),
+  ('fill', (c) => c.fill),
+  ('fillStrong', (c) => c.fillStrong),
+  ('fillStrongHover', (c) => c.fillStrongHover),
   ('border', (c) => c.border),
+  ('borderStrong', (c) => c.borderStrong),
 ];
 
 final _tints = <_Token>[
   ('hover', (c) => c.hover),
-  ('active', (c) => c.active),
-  ('tint', (c) => c.tint),
-  ('tintHover', (c) => c.tintHover),
+  ('pressed', (c) => c.pressed),
+  ('scrim', (c) => c.scrim),
+  ('shadowColor', (c) => c.shadowColor),
 ];
 
 final _brand = <_Token>[
   ('brand', (c) => c.brand),
-  ('brandFill', (c) => c.brandFill),
-  ('onBrandFill', (c) => c.onBrandFill),
   ('brandInk', (c) => c.brandInk),
-  ('brandWash', (c) => c.brandWash),
-  ('brandMark', (c) => c.brandMark),
-  ('red', (c) => c.red),
-  ('redLabel', (c) => c.redLabel),
+  ('ring', (c) => c.ring),
+  ('cursor', (c) => c.cursor),
+  ('textSelection', (c) => c.textSelection),
+];
+
+/// A named role: its five colors.
+typedef _RoleToken = (String name, CoilColorRole Function(CoilColors c) read);
+
+final _roles = <_RoleToken>[
+  ('primary', (c) => c.primary),
+  ('secondary', (c) => c.secondary),
+  ('brandFill', (c) => c.brandFill),
+  ('selection', (c) => c.selection),
+  ('accent', (c) => c.accent),
   ('destructive', (c) => c.destructive),
   ('info', (c) => c.info),
   ('success', (c) => c.success),
@@ -78,26 +86,28 @@ class ColorsPage extends StatelessWidget {
         tokens: _TokenGroup.neutrals,
       ),
       _TokenSection(
-        title: 'State tints',
+        title: 'Washes and depth',
         description:
-            'Hover sits at 4% and pressed or selected at 7%, and none of '
-            'them are derived from the accent color.',
+            'Hover sits at 4% and pressed at 7%, the translucent washes of '
+            'ghost controls and rows, and the scrim and shadow color sit '
+            'behind modal surfaces and under raised ones.',
         tokens: _TokenGroup.tints,
       ),
       _TokenSection(
-        title: 'Brand and status',
+        title: 'Brand',
         description:
-            'Reserved for accents and status feedback. Brand fill pairs with '
-            'its own label color for readable buttons and badges, while brand '
-            'wash and ink highlight selected tabs and segments.',
+            'The brand itself, untouched, plus the colors derived from it for '
+            'text (ink), marks (ring and cursor) and highlighted text.',
         tokens: _TokenGroup.brand,
       ),
+      _RoleSection(),
       DemoSection(
-        title: 'Brand selection',
+        title: 'Selection presets',
         description:
-            'Selections are monochrome unless the theme turns brand '
-            'selection on. A nested theme turns it on for one part of an '
-            'app: here, only the right-hand group.',
+            'The selection role marks the current tab, segment, and row. '
+            'Pick a preset in fromSeed, or switch one part of an app with '
+            'colors.withSelection in a nested theme: each column below is '
+            'one preset.',
         child: _BrandSelection(),
       ),
       DemoSection(
@@ -123,6 +133,123 @@ enum _TokenGroup {
     tints => _tints,
     brand => _brand,
   };
+}
+
+class _RoleSection extends StatelessWidget {
+  const _RoleSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = CatalogSettingsScope.maybeOf(context);
+    final highContrast = MediaQuery.highContrastOf(context);
+    CoilColors resolve(Brightness brightness) {
+      final c =
+          settings?.theme(brightness).colors ??
+          (brightness == Brightness.dark ? CoilColors.dark : CoilColors.light);
+      return highContrast ? c.highContrast() : c;
+    }
+
+    return DemoSection(
+      title: 'Roles',
+      description:
+          'A role bundles the five colors of one kind of surface: fill, '
+          'hover, pressed, the label on it (on), and its quieter content '
+          '(onMuted). Override one role to restyle every surface that uses '
+          'it.',
+      child: Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          for (final brightness in Brightness.values)
+            SizedBox(
+              width: 320,
+              child: _RoleColumn(colors: resolve(brightness)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoleColumn extends StatelessWidget {
+  const _RoleColumn({required this.colors});
+
+  final CoilColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = CoilTheme.textOf(context);
+    final radius = CoilTheme.radiiOf(context).item;
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colors.background,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(radius + 4),
+          side: BorderSide(color: colors.border),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            for (final (name, read) in _roles)
+              Row(
+                spacing: 4,
+                children: [
+                  SizedBox(
+                    width: 84,
+                    child: Text(
+                      name,
+                      style: text.caption.copyWith(color: colors.foreground),
+                    ),
+                  ),
+                  for (final (label, fill) in [
+                    ('fill', read(colors).fill),
+                    ('hover', read(colors).hover),
+                    ('pressed', read(colors).pressed),
+                  ])
+                    Expanded(
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: colors.background,
+                          shape: RoundedSuperellipseBorder(
+                            borderRadius: BorderRadius.circular(radius),
+                          ),
+                        ),
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: fill,
+                            shape: RoundedSuperellipseBorder(
+                              borderRadius: BorderRadius.circular(radius),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Center(
+                              child: Text(
+                                label,
+                                style: text.micro.copyWith(
+                                  color: read(colors).on,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Text(
+                    'Aa',
+                    style: text.caption.copyWith(color: read(colors).onMuted),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _TokenSection extends StatelessWidget {
@@ -356,8 +483,7 @@ class _Elevation extends StatelessWidget {
   }
 }
 
-/// The same selections under the app theme and under a nested theme with
-/// brand selection on.
+/// The same controls under each selection preset, in nested themes.
 class _BrandSelection extends StatefulWidget {
   const _BrandSelection();
 
@@ -412,14 +538,14 @@ class _BrandSelectionState extends State<_BrandSelection> {
     spacing: 48,
     runSpacing: 32,
     children: [
-      SizedBox(width: 280, child: _group('App theme')),
-      SizedBox(
-        width: 280,
-        child: CoilTheme.override(
-          transform: (t) => t.copyWith(brandSelection: true),
-          child: _group('Nested theme, brand selection on'),
+      for (final style in CoilSelection.values)
+        SizedBox(
+          width: 280,
+          child: CoilTheme.override(
+            transform: (t) => t.copyWith(colors: t.colors.withSelection(style)),
+            child: _group(style.name),
+          ),
         ),
-      ),
     ],
   );
 }

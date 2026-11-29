@@ -289,12 +289,12 @@ class _Segment extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = CoilTheme.of(context).colors;
     final text = CoilTheme.textOf(context);
-    final rule = pending ? colors.brandMark : colors.border;
+    final rule = pending ? colors.ring : colors.border;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: pending ? colors.brandWash.withValues(alpha: 0.35) : null,
+          color: pending ? colors.selection.fill.withValues(alpha: 0.35) : null,
           border: BorderDirectional(start: BorderSide(color: rule, width: 3)),
         ),
         child: Padding(
@@ -354,9 +354,9 @@ class _Source extends StatelessWidget {
       color: colors.foreground,
     );
     final changed = base.copyWith(
-      color: showCompleted ? colors.brandInk : colors.destructive,
+      color: showCompleted ? colors.brandInk : colors.destructive.on,
       fontWeight: text.emphasis,
-      backgroundColor: (showCompleted ? colors.brandWash : colors.muted),
+      backgroundColor: (showCompleted ? colors.selection.fill : colors.fill),
       decoration: showCompleted ? null : TextDecoration.lineThrough,
     );
     final cut = same.clamp(start, shown.length);

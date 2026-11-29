@@ -465,7 +465,7 @@ class _CardSlot extends StatelessWidget {
         height: height,
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: colors.active,
+            color: colors.pressed,
             shape: RoundedSuperellipseBorder(
               borderRadius: BorderRadius.circular(
                 CoilTheme.radiiOf(context).container,
@@ -800,7 +800,7 @@ class _GridState extends State<_Grid> {
           child: DecoratedBox(
             // A pressed well where the tile will drop, with a hairline.
             decoration: ShapeDecoration(
-              color: theme.colors.active,
+              color: theme.colors.pressed,
               shape: RoundedSuperellipseBorder(
                 borderRadius: radius,
                 side: BorderSide(color: theme.colors.border),
@@ -882,7 +882,7 @@ class _GridTile extends StatelessWidget {
       child: DecoratedBox(
         // A quiet fill: tiles are content, not raised surfaces.
         decoration: ShapeDecoration(
-          color: theme.colors.muted,
+          color: theme.colors.fill,
           shape: RoundedSuperellipseBorder(borderRadius: radius),
         ),
         child: Center(

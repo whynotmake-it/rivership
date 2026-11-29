@@ -16,15 +16,15 @@ class CoilKbdStyle extends CoilComponentStyle<CoilKbdStyle> {
   });
 
   /// The defaults from [theme]'s tokens at [metrics]' tier and size, with
-  /// [text] the ambient text color: the keys take it, and the fill is a
-  /// faint wash of it, so the caps fit any surface, an inverted tooltip
-  /// bubble included.
+  /// [text] the ambient text color, which the keys take, and the fill the
+  /// theme's `border`; a surface that inverts the page, such as the tooltip
+  /// bubble, passes its own fill.
   factory CoilKbdStyle.fallback(
     CoilThemeData theme,
     CoilMetrics metrics,
     Color text,
   ) => CoilKbdStyle(
-    fill: text.withValues(alpha: text.a * 0.15),
+    fill: theme.colors.border,
     textStyle: theme.typography
         .resolve(metrics.tier, metrics.size)
         .micro

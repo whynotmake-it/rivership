@@ -299,7 +299,7 @@ class _Verdict extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = CoilTheme.of(context).colors;
     final text = CoilTheme.textOf(context);
-    final ink = covered ? colors.destructive : colors.brandInk;
+    final ink = covered ? colors.destructive.on : colors.brandInk;
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: colors.background,

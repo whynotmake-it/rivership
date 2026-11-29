@@ -72,7 +72,6 @@ class CoilSidebarDot extends StatelessWidget {
     final icon = IconTheme.of(context);
     final color = icon.color ?? CoilTheme.of(context).colors.mutedForeground;
     final box = CoilIconSize.of(context);
-    final tint = color.withValues(alpha: color.a * 0.6);
     return SizedBox.square(
       dimension: box,
       child: Center(
@@ -80,10 +79,10 @@ class CoilSidebarDot extends StatelessWidget {
           dimension: 8,
           child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: style == CoilSidebarDotStyle.filled ? tint : null,
+              color: style == CoilSidebarDotStyle.filled ? color : null,
               shape: CircleBorder(
                 side: style == CoilSidebarDotStyle.ring
-                    ? BorderSide(color: tint)
+                    ? BorderSide(color: color)
                     : BorderSide.none,
               ),
             ),
@@ -361,7 +360,7 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
         exitMotion: motion.fadeExit,
         exitTravelMotion: selectionMotion,
         fade: motion.fade,
-        decoration: fill(colors.active),
+        decoration: fill(colors.selection.fill),
       );
       return CoilRovingFocus(
         nodes: _nodes,
@@ -371,6 +370,10 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
           followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
           child: CoilHoverHighlight(
             radius: radii.item,
+            selected: {
+              ?selectedAt(nested: false),
+              ?selectedAt(nested: true),
+            },
             motion: widget.motion,
             glideMotion: _motionFor(CoilSidebarTrack.highlight, motion.quick),
             background: [
@@ -754,8 +757,8 @@ class _PressedFill extends StatelessWidget {
       motion: pressed ? tokens.quick : tokens.fadeExit,
       builder: (context, amount, child) => DecoratedBox(
         decoration: ShapeDecoration(
-          color: theme.colors.active.withValues(
-            alpha: theme.colors.active.a * amount.clamp(0.0, 1.0),
+          color: theme.colors.pressed.withValues(
+            alpha: theme.colors.pressed.a * amount.clamp(0.0, 1.0),
           ),
           shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(radii.item),

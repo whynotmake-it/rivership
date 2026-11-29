@@ -30,6 +30,22 @@ Contents: [1 Principles](#1-principles) · [2 Color](#2-color) · [3 Type](#3-ty
 
 ## 2. Color
 
+### 2.0 Every painted color is a token
+
+Any color Coil paints is a token in `CoilColors`, so any of them can be overridden with `copyWith` (for the whole app, or for one subtree with `CoilTheme.override`). Component styles and widgets read tokens directly: no `withValues(alpha:)`, no Oklab mix, no `Color.lerp` between tokens for a resting or state color. The only color math left at paint time is interpolation over an animation (a fade between two tokens, a hover amount, a press). Everything else is derived once, in constructors and helpers: `CoilColors.light` and `.dark`, `CoilColors.fromSeed` (OKLCH tinting, the contrast floors), `highContrast()`, `copyWith` (which derives again what follows from a changed token), and `CoilColorRole`'s factories.
+
+Plain tokens are single colors. A **role** (`CoilColorRole`) bundles the five colors of one kind of painted surface:
+
+| Field | Meaning |
+|---|---|
+| `fill` | resting fill |
+| `hover` | fill under the pointer |
+| `pressed` | fill when pressed, or held selected |
+| `on` | label and glyph on the fill |
+| `onMuted` | secondary content on the fill: chevrons, trailing text, captions |
+
+`CoilColorRole.solid(fill, on)` does the opaque case once (hover 10 % and pressed 20 % toward `on` in Oklab, `onMuted` an opaque blend of `on` over `fill`); `.wash(base, on, ...)` the translucent case; `.accessible(fill, ...)` moves an opaque fill in Oklch lightness until its label reaches 4.5 : 1 at rest, hovered and pressed; `.accent(mark)` makes the checked-control color.
+
 ### 2.1 Neutrals and surfaces
 
 | Token | Light | Dark | Use |
@@ -40,73 +56,98 @@ Contents: [1 Principles](#1-principles) · [2 Color](#2-color) · [3 Type](#3-ty
 | `surface(4)` | `#FFFFFF` | `#2C2C2C` | nested surfaces, such as a card on a popover |
 | `surface(5)` | `#FFFFFF` | `#333333` | dialogs |
 | `surface(6..8)` | `#FFFFFF` | `#3A3A3A` · `#414141` · `#484848` | rare stacking |
-| `foreground` | `#171717` | `#F5F5F5` | text, primary button fill |
+| `foreground` | `#171717` | `#F5F5F5` | text |
 | `mutedForeground` | `#737373` | `#A3A3A3` | secondary text, resting pointer rows |
-| `muted` | `#F4F4F5` | `#1E1E1E` | quiet fills |
-| `accent` | `#E5E5E5` | `#525252` | neutral accent (switch-off track, gray badge) |
-| `selected` | `#D4D4D4` | `#525252` | strong selection (slider fill base) |
-| `input` | `#E5E5E5` | `#404040` | field chrome where a fill is needed |
-| `border` | `foreground` @ 12 % | same | hairlines |
+| `fill` | `#F4F4F5` | `#1E1E1E` | quiet fills: grouped controls, code, file thumbnails, the queued card |
+| `fillStrong` | `#E5E5E5` | `#525252` | the switch's off track, the gray badge |
+| `fillStrongHover` | `#C7C7C7` | `#626262` | `fillStrong` under the pointer (the off track) |
+| `border` | `foreground` 12 % | same | hairlines |
+| `borderFaint` | `foreground` 7.2 % | same | separators between rows, the thinking rail |
+| `borderStrong` | `foreground` 40 % | same | a hovered, focused, or selected control's outline; the carousel's active dot; the sidebar rail |
+
+`border`, `borderFaint`, and `borderStrong` are stored tokens: `fromSeed` derives them from `foreground`, and `highContrast()` makes them 40 %, 24 %, and 70 %.
 
 A surface opened from another surface sits **level + 2** for popovers and sheets, and **level + 4** for dialogs, capped at 8. Children read the level they sit on, so a popover inside a dialog is level 7.
 
-### 2.2 State tints (separate tokens, never derived from accent)
+### 2.2 Washes (separate tokens, never derived from the brand)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `hover` | black 4 % | white 6 % | hover fill (pointer only) |
-| `active` | black 7 % | white 10 % | pressed fill, selected fill, merged selection, tab pill (the hover pill always) |
-| `tint` | black 8 % | white 25 % | secondary button |
-| `tintHover` | black 6.5 % | white 20 % | secondary button hover |
+| `hover` | black 4 % | white 6 % | hover fill (pointer only); the settings dialog's sidebar |
+| `pressed` | black 7 % | white 10 % | pressed fill on touch, the chat bubble, the slider's range and pill |
 
-**Hover is never colored.** The 4 / 7 % ladder is the whole state vocabulary.
+**Hover is never colored.** The 4 / 7 % ladder is the whole neutral state vocabulary. A selection has its own hover (`selection.hover`): a hovered selected row never gets the grey wash over an opaque selection.
 
-### 2.3 Brand and status
+### 2.3 Roles
 
-| Token | Light | Dark | Use: the only places these appear |
+| Role | Default | Where it is read |
+|---|---|---|
+| `primary` | `solid(foreground, background)` | the primary button, the tooltip bubble |
+| `secondary` | black 8 % (dark white 25 %) wash, 6.5 % (20 %) hovered, `foreground` | the secondary button, the sheet's close button |
+| `brandFill` | the accessible brand fill under white or near-black | the brand button, the solid brand badge |
+| `selection` | the `pressed` wash under `foreground` (a `CoilSelection` preset) | the selected row of a sidebar, menu, list, table, or calendar; the tab pill; toggle segments |
+| `accent` | `ring` as `fill`; `on` is white or near-black by APCA | the switch's on track, the radio's dot, the checkbox tick |
+| `destructive` | red-700 (dark red-400) washes at 15 / 25 % (dark 20 / 30 %); `on` is the label red (4.5 : 1, also field error text); `onMuted` is `on` at 50 % (the error border) | the destructive button, errors |
+| `info` / `success` / `warning` | the status color at 8 / 12 / 16 %; `on` is the status color held to 3 : 1 against the page | the banner |
+
+### 2.4 Brand
+
+| Token | Light | Dark | Use |
 |---|---|---|---|
-| `brand` | `#6B97FF` | `#6B97FF` | text selection (30 %), drop targets, the InputCopy flash, the today-dot in Calendar, the brand badge's dot |
-| `brandMark` | `#618DF4` | `brand` | brand as a mark: focus ring, switch-on track; with brand selection, the selected radio's dot and the text cursor |
-| `brandFill` / `onBrandFill` | `#4168CB` / white | `#4168CB` / white | a surface that carries text on the brand: the solid brand badge |
-| `brandWash` | `brand` 14 % | `brand` 22 % | with brand selection, the selected tab's pill and toggle segments |
-| `brandInk` | `#3E65C8` | `#98B8FF` | with brand selection, the selected tab's and segments' labels |
-| `red` / `redLabel` | `#FB2C36` / `#C10007` | `#FB2C36` / `#FF6467` | destructive: 15 % fill (dark 20 %) under `redLabel` text. Never a solid red button |
-| `destructive` | `#EF4444` | `#FCA5A5` | invalid borders (50 %), error text and icons |
-| `info` / `success` / `warning` | `#3B82F6` / `#22C55E` / `#F59E0B` | `#93C5FD` / `#86EFAC` / `#FCD34D` | Banner icons and badges only |
+| `brand` | `#6B97FF` | `#6B97FF` | the seed, as given, always present: drop targets, the InputCopy flash, the today-dot in Calendar, the brand badge's dot |
+| `ring` | `#618DF4` | `brand` | brand as a mark: the focus ring and the source of `accent`, at least 3 : 1 on surfaces 1 to 5 |
+| `cursor` | `ring` | `ring` | the text cursor |
+| `textSelection` | `brand` 30 % | same | selected text, and the InputCopy flash |
+| `brandInk` | `#3E65C8` | `#98B8FF` | brand as text: the label of the brand selection presets |
+| `brandFill.fill` / `.on` | `#4168CB` / white | `#4168CB` / white | a surface that carries text on the brand |
 
-**Brand as given, brand as a fill.** `brand` is always the color the theme was given, in light, dark, and high contrast. Marks and text that must stay visible use derived tokens instead (`brandMark`, `brandInk`, below). Text never sits directly on `brand`. A surface that carries text on the brand uses `brandFill` under `onBrandFill`, which `CoilColors.fromSeed(brandFill: ...)` derives using a `CoilBrandFill` policy:
+**Brand as given, brand as a fill.** `brand` is always the color the theme was given, in light, dark, and high contrast. Marks and text that must stay visible use derived tokens instead (`ring`, `brandInk`, below). Text never sits directly on `brand`. A surface that carries text on the brand uses the `brandFill` role, which `CoilColors.fromSeed(brandFill: ...)` derives using a `CoilBrandFill` policy:
 
-- **`accessible`** (the default, and the default themes): the label is white or near-black, whichever reads better on the brand by APCA (white on a mid blue, orange, green, or purple; dark on a yellow or lime). The fill then moves in Oklch, hue and chroma kept, until that label reaches 4.5 : 1, including at the brand button's hover and pressed tones (`CoilColors.brandStateShift`, 0.03 lighter and darker). Coil's blue deepens from `#6B97FF` to `#4168CB`; a yellow keeps its color under a dark label. In dark mode, a brand darker than Oklch lightness 0.5 (navy) is first lifted to 0.5 so it stands off the page.
+- **`accessible`** (the default, and the default themes): the label is white or near-black, whichever reads better on the brand by APCA (white on a mid blue, orange, green, or purple; dark on a yellow or lime). The fill then moves in Oklch, hue and chroma kept, until that label reaches 4.5 : 1, including at the role's hover and pressed tones (0.03 lighter and darker). Coil's blue deepens from `#6B97FF` to `#4168CB`; a yellow keeps its color under a dark label. In dark mode, a brand darker than Oklch lightness 0.5 (navy) is first lifted to 0.5 so it stands off the page.
 - **`exact`**: the brand as given, under the APCA-picked label. A mid-tone brand's label falls below 4.5 : 1 by WCAG 2 (about 2.8 : 1 for Coil's blue), so this is a deliberate brand decision, not a default.
 
-**Brand selection is opt-in.** Coil is monochrome by default: selections use the neutral `active` fill and `foreground`. `CoilThemeData.brandSelection` puts the brand on selected states only: the selected tab's pill and the selected toggle segments sit on `brandWash` under `brandInk`, and the selected radio's dot and the text cursor use `brandMark`. Hover stays neutral (§2.2), and the switch, the slider fill, and the checkbox tick never change. Turn it on in the root theme for the whole app, or for one subtree with a nested theme:
+**Selection is a preset.** Coil is monochrome by default: the `selection` role is the neutral `pressed` wash under `foreground`. `CoilColors.fromSeed(selection: ...)` takes a `CoilSelection`, which derives the role once:
+
+| Preset | `selection` role |
+|---|---|
+| `neutral` | the `pressed` wash under `foreground` (the default) |
+| `brand` | the brand wash (brand at 14 %, dark 22 %) under `brandInk` |
+| `inverse` | the `primary` role: `foreground` as a fill under the page color (white on black in dark) |
+| `brandSolid` | the `brandFill` role |
+
+Components read `selection` and never ask which preset made it. The preset is stored (`selectionStyle`), so `copyWith(brand: ...)` derives it again, as it does `brandFill`. To change one part of an app, use `colors.withSelection(...)` in a nested theme, or override the token itself:
 
 ```dart
 CoilTheme.override(
-  transform: (t) => t.copyWith(brandSelection: true),
+  transform: (t) => t.copyWith(
+    colors: t.colors.withSelection(CoilSelection.brand),
+  ),
   child: const BillingSettings(),
 )
 ```
 
-**A grey brand keeps the neutral selection.** Below Oklch chroma 0.03 (`CoilColors.brandChromaFloor`), a brand reads as grey: graphite and zinc (about 0.014), stone (0.010), and Tailwind's gray (0.027) fall under it; slate (0.046) and muted navies and teals sit over it. A grey wash under grey ink can only lower contrast, so for these brands, brand selection keeps the neutral selection (`CoilThemeData.selectsInBrand` is false). The brand button still fills with `brandFill`, and the switch and focus ring still use `brandMark`.
+**A grey brand keeps the neutral selection.** Below Oklch chroma 0.03 (`CoilColors.brandChromaFloor`), a brand reads as grey: graphite and zinc (about 0.014), stone (0.010), and Tailwind's gray (0.027) fall under it; slate (0.046) and muted navies and teals sit over it. A grey wash under grey ink can only lower contrast, so for these brands `brand` and `brandSolid` fall back to the neutral selection. The brand button still fills with `brandFill`, and the switch and focus ring still use `ring`.
 
 **Contrast floors.** Brand text and marks must show clearly on every surface a control sits on: levels 1 to 5 (page, card, popover, sheet, dialog). Levels 6 to 8 are rare stacking, and holding them would wash out the ink everywhere else. Under `accessible`:
 
-- `brandInk` reaches **4.5 : 1** on `brandWash` over each of those surfaces and on each bare surface. It moves in Oklch lightness only; a yellow darkens toward amber, not olive (`CoilColorMix.warmShadeHue`).
-- `brandMark` reaches **3 : 1** against those surfaces in both themes, as WCAG 1.4.11 requires of a control's marks. A brand that doesn't meet this floor is moved in Oklch lightness with chroma kept. In light mode it darkens: Coil's blue a little (`#6B97FF` → `#618DF4`), orange a little, and yellow to amber (never olive); green, purple, navy, and graphite already pass. In dark mode it lightens: navy and graphite, and purple slightly; blue, orange, green, and yellow already pass.
+- `brandInk` reaches **4.5 : 1** on the brand wash over each of those surfaces and on each bare surface. It moves in Oklch lightness only; a yellow darkens toward amber, not olive (`CoilColorMix.warmShadeHue`). Every `selection.on` reaches 4.5 : 1 on `selection.fill` over surfaces 1 to 5, for every preset.
+- `ring` reaches **3 : 1** against those surfaces in both themes, as WCAG 1.4.11 requires of a control's marks. A brand that doesn't meet this floor is moved in Oklch lightness with chroma kept. In light mode it darkens: Coil's blue a little (`#6B97FF` → `#618DF4`), orange a little, and yellow to amber (never olive); green, purple, navy, and graphite already pass. In dark mode it lightens: navy and graphite, and purple slightly; blue, orange, green, and yellow already pass.
 
-`brandInk`, `brandWash`, and `brandMark` follow the brand-fill policy. In dark mode, the wash lifts a deep brand to Oklch lightness 0.5 and leans a yellow toward amber, since a thin brand over a dark page reads as a dark shade of it. Under `exact`, the ink and the mark are `brand`, and the wash is `brand` at 14 % (22 % in dark). High contrast forces the accessible ink, wash, and mark.
+`brandInk`, `ring`, and the brand wash follow the brand-fill policy. In dark mode, the wash lifts a deep brand to Oklch lightness 0.5 and leans a yellow toward amber, since a thin brand over a dark page reads as a dark shade of it. Under `exact`, the ink and the ring are `brand`, and the wash is `brand` at 14 % (22 % in dark). High contrast forces the accessible values.
 
-High contrast always uses the accessible fill. `copyWith(brand: ...)` derives the accessible fill again unless `brandFill` and `onBrandFill` are passed too. Components read these tokens and never derive brand colors themselves.
+High contrast always uses the accessible fill. `copyWith(brand: ...)` derives `brandFill`, `ring`, `cursor`, `accent`, `textSelection`, `brandInk`, and `selection` again unless you pass them too. Components read these tokens and never derive brand colors themselves.
 
-Color mixes use **Oklab** (`CoilColorMix.oklab`). For example, primary hover is `foreground` 90 % into `background` and pressed is 80 %. sRGB lerps look visibly different, so don't use them.
+Color mixes in the helpers use **Oklab** (`CoilColorMix.oklab`). For example, primary hover is `foreground` 90 % into `background` and pressed is 80 % (`CoilColorRole.solid`). sRGB lerps look visibly different, so don't use them.
 
-### 2.4 High contrast
+**Recipes that stay recipes.** The elevation recipes (`shadow()`, `insetRing()`, `topHighlight()`, and the lit-control `CoilPlasticity` layers) and the drawer's veil are shaped by a level or an amount, not by a state. They keep their own constants and are not tokens. Fixed badge hues (`CoilBadgeColor.red`, `teal`, ...) are user-chosen colors, not theme tokens; their wash is one `CoilColorRole.wash` call, replaced with `CoilBadgeStyle.fill`.
+
+### 2.5 High contrast
 
 High contrast is driven by `MediaQuery.highContrastOf` and applied last (`CoilThemeData.highContrast()`):
 
-- `borderAlpha` 12 % → **40 %**, so every hairline and field border is visible;
-- `accent` is mixed 70 % toward `foreground`, which makes the selected and tab pills visible;
+- `border` 12 % → **40 %**, `borderFaint` → 24 %, and `borderStrong` → 70 %, so every hairline and field border is visible;
+- `fillStrong` and `fillStrongHover` are mixed 70 % toward `foreground`, which makes the off track visible;
+- the accessible brand tokens replace the theme's (`brandFill`, `brandInk`, `ring`, `selection`);
 - the focus ring is darkened until it's ≥ 3 : 1 against the background, and it's 2 px wide;
 - the checkbox draws a 1.5 px box around the checked tick, so all three states read in a 1-bit screenshot;
 - pointer rows rest at `foreground`, not muted.
@@ -324,9 +365,9 @@ Reduced motion (`MediaQuery.disableAnimations`) is applied last:
 | State | Mouse / trackpad / hovering pen | Touch | Keyboard |
 |---|---|---|---|
 | **Hover** | `hover` fill, or the gliding highlight in lists; muted → foreground label; icon weight 400 → 533 | never | — |
-| **Press** | buttons collapse 1 px per side; rows show no extra fill (the highlight is already there) | `active` fill on touch-down. Inside scrollables it waits `kPressTimeout` (100 ms); it clears on up, cancel, scroll start, or a slide past 18 px; it shows for at least 90 ms | Space/Enter: the same pressed look while the key is held |
-| **Focus-visible** | no ring after a click | no ring after a tap | 1 px `brandMark` ring 2 px outside, radius + 2; shows only while the keyboard is the last input (`CoilInputModality`) |
-| **Selected** | `active` fill, foreground, semibold | same | same |
+| **Press** | buttons collapse 1 px per side; rows show no extra fill (the highlight is already there) | `pressed` fill on touch-down. Inside scrollables it waits `kPressTimeout` (100 ms); it clears on up, cancel, scroll start, or a slide past 18 px; it shows for at least 90 ms | Space/Enter: the same pressed look while the key is held |
+| **Focus-visible** | no ring after a click | no ring after a tap | 1 px `ring` ring 2 px outside, radius + 2; shows only while the keyboard is the last input (`CoilInputModality`) |
+| **Selected** | `selection.fill`, `selection.on`, semibold | same | same |
 | **Disabled** | 50 % opacity, no hover, skipped by arrows | 40 % on touch rows | skipped |
 
 Text fields are the exception: they show their focus border (`foreground` @ 40 %) however they were focused.
@@ -358,7 +399,7 @@ Lists keep an **active item** separate from focus and hover (like `aria-activede
 
 ### 8.4 Merged selection
 
-- Adjacent selected rows (or segments) share one `active` block with only its outer corners rounded.
+- Adjacent selected rows (or segments) share one `selection.fill` block with only its outer corners rounded.
 - Selecting the row between two runs **merges** them: the edges converge on the bridging row and the inner corners stay round until the halves meet.
 - Deselecting a row inside a run **splits** it: it snaps to the seam, then the halves diverge.
 - Both run on `standard`.
@@ -440,7 +481,7 @@ Coil's keys are Flutter shortcuts: each widget maps keys to an `Intent` in `Shor
 Every component ships with all of these. They're required to call it done.
 
 - **Text scaling** up to 2×, checked at 1, 1.5, and 2. Rows and controls grow, and icons scale through `IconThemeData.applyTextScaling`. Gaps and paddings don't scale.
-- **High contrast** (§2.4) and **bold text** (`MediaQuery.boldTextOf`: normal → semibold).
+- **High contrast** (§2.5) and **bold text** (`MediaQuery.boldTextOf`: normal → semibold).
 - **Contrast:**
   - body text ≥ 4.5 : 1;
   - muted text on its surface ≥ 4.5 : 1 for content, 3 : 1 for placeholders;
@@ -529,7 +570,7 @@ Every component ships with all of these. They're required to call it done.
   - Use `StupidSimpleSheetController.maybeOf(context)` to move the sheet from code. Keyboard riding, the theme's scrim, and `gentle` motion stay fixed (only `motion` overrides the spring).
 - **Header** (`CoilSheetPanel`): one line holding an optional title and the close button, 44 tall (the touch control height), centered vertically on the top corner's center (36 down for the default shape via `CoilSheetPanel.headerCenterOf`, spanning 14–58). With neither a title nor a close button, there is no header and content starts 12 down (`CoilSheetPanel.topGap`).
 - **Close button** (`CoilSheetCloseButton`, the panel's `close` slot, shown by default):
-  - **Look:** a round 36 button (touch compact control height) with a 16 ✕ at stroke 2, secondary `tint` fill (`tintHover` on hover, 1 px press collapse), inside a 44 hit target.
+  - **Look:** a round 36 button (touch compact control height) with a 16 ✕ at stroke 2, secondary fill (`secondary.hover` on hover, 1 px press collapse), inside a 44 hit target.
   - **Placement and scaling:** centered on the corner's center (36, 36 for the default shape) so it sits concentric inside the 36 corner, 18 from the top and side edges (`CoilShape.nested(36, 18)`). Tighter corners (`sharp`) keep it 12 from the edges. It scales with text like its glyph (52 at 2×, still 12 from the edges).
   - **Behavior:** pops the route via `Navigator.maybePop` (so `PopScope` can intercept it), is labeled "Close" for screen readers, supports Tab, Enter, and Space, and plays no haptic (consistent with Coil's buttons and platform close buttons).
   - **Customization:** automatically hidden on non-dismissible routes. Pass `close: null` to omit it, or pass a custom `CoilSheetCloseButton(onPressed: ..., semanticLabel: ...)` or any widget to replace it.
@@ -553,7 +594,7 @@ Every component ships with all of these. They're required to call it done.
 
 ### 13.4 Focus ring
 
-1 px `brandMark` (2 px in high contrast), 2 px outside the element, radius = element radius + 2, so it's concentric with the element. Every control draws it the same way: single controls, choice cards, groups, rows, menus, tabs, calendar days, and the switch alike. `CoilThemeData.focusRing` (`CoilFocusRingTheme`) sets the width, the gap (`offset`, 2 by default), and a color other than brand; the corner comes from the shape. In lists, **one ring** travels between rows on `quick` and fades on `fade`, drawn with `CoilFocusRingTheme.decorationAround` on the row grown by `extent` (gap + width).
+1 px `ring` (2 px in high contrast), 2 px outside the element, radius = element radius + 2, so it's concentric with the element. Every control draws it the same way: single controls, choice cards, groups, rows, menus, tabs, calendar days, and the switch alike. `CoilThemeData.focusRing` (`CoilFocusRingTheme`) sets the width, the gap (`offset`, 2 by default), and a color other than brand; the corner comes from the shape. In lists, **one ring** travels between rows on `quick` and fades on `fade`, drawn with `CoilFocusRingTheme.decorationAround` on the row grown by `extent` (gap + width).
 
 **Room for the ring.** A parent that clips keeps `extent` (3 px, 4 in high contrast) clear around what it holds, or lets the ring paint past its edge: a popup's rows sit `popupInset` (4 / 6) in; the tabs strip and the calendar's pagers clip only their scrolling sides, so the ring shows above and below; the calendar keeps `extent` beside its edge days (`CoilCalendar.edgeInsetOf`); a sheet's pinned footer scrolls inside the gaps around it. Inside clipping parents that can't do that (ScrollArea, table cells, a card's stretched action), the ring is inset by 1 instead.
 
@@ -624,12 +665,12 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
   | Variant | Rest | Hover | Pressed / selected | Label |
   |---|---|---|---|---|
-  | primary | `foreground` | 90 % Oklab toward background | 80 % | `background` |
-  | brand | `brandFill` | 0.03 lighter in Oklch, chroma kept | 0.03 darker | `onBrandFill` |
-  | secondary | `tint` | `tintHover` | `tint` | foreground |
-  | tertiary | clear, hairline | `hover` | `active` | foreground |
-  | ghost | clear | `hover` | `active` | muted → foreground |
-  | destructive | red 15 % (dark 20 %) | 25 % (30 %) | 15 % | `redLabel` |
+  | primary | `primary.fill` | `primary.hover` (90 % Oklab toward background) | `primary.pressed` (80 %) | `primary.on` |
+  | brand | `brandFill.fill` | `brandFill.hover` (0.03 lighter in Oklch, chroma kept) | `brandFill.pressed` (0.03 darker) | `brandFill.on` |
+  | secondary | `secondary.fill` | `secondary.hover` | `secondary.pressed` | `secondary.on` |
+  | tertiary | clear, hairline | `hover` | `pressed` | foreground |
+  | ghost | clear | `hover` | `pressed` | muted → foreground |
+  | destructive | `destructive.fill` (15 %, dark 20 %) | `destructive.hover` (25 %, 30 %) | `destructive.pressed` (25 %, 30 %) | `destructive.on` |
 
 - **States:**
   - `loading`: at full strength, `Semantics(value: 'Loading')`. A spinner replaces the leading widget (or an icon-only button's icon) in place, at the same size. Without a leading widget, the spinner enters as a leading slot: the button grows by the spinner plus `buttonGap` and the label stays visible ("spinner Save").
@@ -637,7 +678,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - Disabled: 50 %.
 - **Motion:** fill and label colors on `fade`; press collapse on `quick` (release on `standard`); icon weight on `fade`; leading/loading swap with the blur-fade on `quick`. The width springs on `standard` (`standardExit` shrinking) when the label changes (cross-fading on `fade`) or a leading part, a trailing part, or the loading spinner comes or goes, each with its gap and the padding it changes (`CoilButtonTrack.size`). A change of the room around the button relayouts at once.
 - **Keyboard:** Enter or Space activates.
-- **Brand:** the primary in the theme's brand color, for the one main action of a branded view (an upgrade, a checkout). Its fill and label are `brandFill` / `onBrandFill` (§2.3), so the label holds 4.5 : 1 at rest, hovered, and pressed under the accessible policy. It moves in Oklch rather than toward the background so it never greys or washes out. Lit, it's the `filled` role with every layer recolored in the brand's hue (§6.1). The focus ring stays `brandMark`; its 2 px gap keeps it apart from the fill.
+- **Brand:** the primary in the theme's brand color, for the one main action of a branded view (an upgrade, a checkout). Its fill and label are the `brandFill` role (§2.4), so the label holds 4.5 : 1 at rest, hovered, and pressed under the accessible policy. It moves in Oklch rather than toward the background so it never greys or washes out. Lit, it's the `filled` role with every layer recolored in the brand's hue (§6.1). The focus ring stays `ring`; its 2 px gap keeps it apart from the fill.
 - **Do:** one primary or brand button per view; destructive actions as `destructive` with a confirm.
 - **Don't:** scale on press; ripple; a solid red button; two primaries side by side, or a primary beside a brand button.
 
@@ -646,7 +687,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Anatomy:** [dot 7 (6 compact)] label (micro/caption).
 - **Sizes:** P 24 high, padding 10, caption, gap 6. Compact: 20, padding 8, micro, gap 4. **No touch bump.** A badge isn't interactive.
 - **Variants:**
-  - `solid`: the hue at 15 % into the background, foreground text; gray uses `accent`, and brand is `brandFill` under `onBrandFill` (a 15 % brand wash reads olive for a yellow brand in dark).
+  - `solid`: the hue as a 15 % wash, foreground text; gray uses `fillStrong`, and brand is `brandFill` under its label (a 15 % brand wash reads olive for a yellow brand in dark).
   - `dot`: hairline outline, foreground text, colored dot.
   - `ghost`: no outline, no padding, inherits text color. It keeps the badge's height (24, compact 20), so it lines up with the others in a row.
   - Colors: gray (default), brand, and the Tailwind-500 hues (red … rose).
@@ -666,11 +707,11 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### Checkbox
 
-- **Anatomy:** a box (1.5 px border); when checked, a bare tick with no box; a dash when null.
+- **Anatomy:** a box (1.5 px border); when checked, a bare tick in `accent.fill` with no box; a dash when null.
 - **Sizes:** box 16 / 14 / 20 / 18, radius 5 / 4 / 6 / 5, glyph 18 / 16 / 22 / 20. Hit box 44 on touch. Inside a row, use `CoilCheckboxIndicator`, which has no hit box of its own.
 - **States:**
-  - unchecked: `border`; hover and press: foreground 40 % (so a finger, which never hovers, sees its press); invalid: destructive 50 %;
-  - checked / indeterminate: border transparent; hover and press bring the 40 % border back;
+  - unchecked: `border`; hover and press: `borderStrong` (so a finger, which never hovers, sees its press); invalid: `destructive.onMuted`;
+  - checked / indeterminate: border transparent; hover and press bring the `borderStrong` border back;
   - disabled: 50 %.
   - High contrast draws the box around the tick.
 - **API:** `value: bool?` + `tristate`. A tap cycles false → true → (null) → false.
@@ -685,8 +726,8 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Anatomy:** track → thumb, plus an optional label. The whole row is the target.
 - **Sizes:** see §4.2. The thumb is inset 2. Hover grows the thumb +2 (pointer only, into a pill). Press widens it +4 and flattens it −4 (+5 / −5 on touch). The labeled row's vertical padding is (row − track) / 2.
 - **Colors:**
-  - off: `accent`; on: `brandMark` (the brand, moved only as far as 3 : 1 against the surface needs);
-  - hover shifts the track 10 % toward `overlay` (off) or 8 % toward black (on), in Oklab;
+  - off: `fillStrong`; on: `accent.fill` (the brand, moved only as far as 3 : 1 against the surface needs);
+  - hover is `fillStrongHover` (off) or `accent.hover` (on);
   - thumb white with `shadow(2)`;
   - the label is muted when off and foreground when on, on every tier: the label shows the switch's state, which a finger can read too.
 - **Motion** (tracks `CoilSwitchTrack.thumb` / `.squish` / `.tint`):
@@ -750,7 +791,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Spacing:** fields 12 apart (touch 16). FieldSet legend: subtitle semibold, 4 below.
 - **ChoiceCard:** a checkbox, switch, or radio at the start, centered on the title's first line, then the title (body, foreground) and description (caption, muted), in a 1 px `border` container at the container radius. Padding is `controlPaddingX` (12, 10 compact, 16 touch).
   - The whole card is the target. Inside it the control drops its own hit-area padding.
-  - Hover (pointer): the `hover` fill, and the control shows its hover look. Touch press: the `active` fill.
+  - Hover (pointer): the `hover` fill, and the control shows its hover look. Touch press: the `pressed` fill.
   - Selected: border `foreground` 40 %.
   - Keyboard focus rings the whole card, 2 px outside like every ring (§13.4). The control leaves out its own ring, told by `CoilFieldScope.framed`.
   - Fill and border on `fade` / `fadeExit`. Pass the control's value as `selected`, as with a list tile.
@@ -769,7 +810,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Anatomy:** a column of rows: [checkbox] label. Labels wrap and grow the row.
 - **Sizes:** row = §13.1. The checkbox shrink-wraps inside the row.
 - **States:**
-  - checked rows merge into one `active` block (§8.4);
+  - checked rows merge into one `selection.fill` block (§8.4);
   - the pointer highlight glides on top;
   - the label is foreground (it rests muted on pointer when unchecked).
 - **Motion:** merge/split on `standard`, highlight `quick`, tick `fade`, ring `quick`.
@@ -783,9 +824,9 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 - **Anatomy:** rows of [radio] label. The radio is a 16 / 14 / 20 / 18 circle, 1.5 px border, with a dot 8 / 7 / 10 / 9.
 - **States:**
-  - **one selected fill (`active`) glides between rows** on `standard`;
+  - **one selected fill (`selection.fill`) glides between rows** on `standard`;
   - the selected label is semibold foreground (with a ghost width);
-  - the selected radio's border is transparent and its dot is foreground (`brand` with brand selection);
+  - the selected radio's border is transparent and its dot is `accent.fill`;
   - hover is the gliding highlight.
 - **Motion:** dot in from scale 0.3 + fade on `quick`, out on `fadeExit` (bespoke and short); selected fill `standard`.
 - **Keyboard:** roving focus, so the selected row is the tab stop. Arrows move *and* select, with wrapping; Home and End jump.
@@ -796,7 +837,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### ToggleGroup
 
-- **Anatomy:** a horizontal segmented row: a 1 px `border` hairline with `segmentPadding` (4, compact 2) between it and the segments. Selected segments merge into one block (`active`, or `brandWash` under `brandInk` labels with brand selection).
+- **Anatomy:** a horizontal segmented row: a 1 px `border` hairline with `segmentPadding` (4, compact 2) between it and the segments. Selected segments merge into one block (`selection.fill` under `selection.on` labels).
 - **Sizes:** segment height `controlHeight`, padding `controlPaddingX` (also next to an icon, unlike a button); the row is `segmentPadding` taller on each side.
 - **Segment content:** [icon] label. An option's `icon` leads the label, `buttonGap` before it, in the label's animated color and at `iconSize`; the width springs cover both. An icon-only segment passes its icon as the label, with a `semanticLabel`.
 - **Shape:** segments, blocks, and the highlight at the item radius; the row concentric with them, `segmentPadding` out (`CoilRadii.concentric`: 12 pointer, 10 compact, 14 touch).
@@ -810,8 +851,8 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Widgets:** `CoilSlider` for one value. `CoilRangeSlider` for two: `values: CoilRangeValues(start, end)`, like Flutter's `RangeSlider`.
 - **Value API:** `label` is a widget. The value shows through `valueBuilder` (a widget, default a plain number up to two decimals), screen readers get `semanticFormatter`, and the value field uses `editFormatter` / `editParser`.
 - **Anatomy:**
-  - **Row** (variants `scrubber`, the default, and `pips`): a full-width bordered row, `controlHeight` tall, with the label at the start and the value at the end (tabular, muted). The fill is `active` and a handle line sits at the value. `pips` adds a 5 px dot per step, left out where the label or value sits. The range spans the row edge to edge: the fill is empty at min and full at max, and the end pips sit under the handle line. The label takes the free space and ellipsizes; the value keeps its reserved width.
-  - **Pill** (variant `pill`): an 18 high pill track with a 1 px `border` and a 16 white knob in a 20 box, between the label and the value; fill `selected` 50 % (dark `accent` 40 %). `pillPips` adds a 4 px dot per step (`pip` color), growing 1.25× while hovered on `standard`. Dots under the fill fade out over 2 px past its edge; a range hides those between its thumbs.
+  - **Row** (variants `scrubber`, the default, and `pips`): a full-width bordered row, `controlHeight` tall, with the label at the start and the value at the end (tabular, muted). The fill is `pressed` and a handle line sits at the value. `pips` adds a 5 px dot per step, left out where the label or value sits. The range spans the row edge to edge: the fill is empty at min and full at max, and the end pips sit under the handle line. The label takes the free space and ellipsizes; the value keeps its reserved width.
+  - **Pill** (variant `pill`): an 18 high pill track with a 1 px `border` and a 16 white knob in a 20 box, between the label and the value; fill `pressed`. `pillPips` adds a 4 px dot per step (`pip` color), growing 1.25× while hovered on `standard`. Dots under the fill fade out over 2 px past its edge; a range hides those between its thumbs.
   - **Narrow pill rows:** when the label, the value, and a 96 px track (`pillMinTrack`) don't fit on one line, the label and value share a line above a full-width track, and the label ellipsizes. Coil decides during layout, from the row's width and the label's and value's natural widths.
   - **Range:** always the pill (`pill` or `pillPips`), with a knob per thumb and the fill between them. On the row, the two handle lines would land in the label and value text. The value text reads `start – end`.
 - **Steps:** `divisions` (equal steps) or `steps` (a list of allowed values at any spacing, between `min` and `max`). Never both. Values snap to the nearest step; a value exactly halfway goes to the lower one. Pips sit at each step.
@@ -820,9 +861,9 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - `editable`: a click or tap on a value, or Enter on a focused thumb, turns it into a field (the `field` type role, a 1 px `border` underline, as wide as the widest value). It opens with `editFormatter`'s text (the raw number by default) selected and reads it back with `editParser`. Enter or Done applies it, clamped to the range and snapped to a step; leaving the field applies it too. Esc leaves the value unchanged. Text that isn't a number changes nothing. Enter and Esc return focus to the thumb. While the pointer is on the value, the track shows no hover preview.
   - `tooltip`: no value text. A bubble rides each thumb while the slider is hovered, pressed, or focused with the keyboard. With steps, a pressed or dragged thumb's bubble follows the pointer instead (its text is still the snapped value), and on release it springs back onto its thumb on `standard`.
 - **Sizes:** `size` changes sizes only: the row is `controlHeight` (36 / 28 pointer, 44 / 42 touch) with `controlPaddingX`. On touch the pill's knob is 22 visual, 44 hit.
-- **States:** the label and value turn foreground and semibold (with ghost width) while hovered, pressed, or focused. Pips: dots at 30 % muted, the one at each thumb foreground. Disabled 50 %.
+- **States:** the label and value turn foreground and semibold (with ghost width) while hovered, pressed, or focused. Pips: `border` dots, the one at each thumb foreground. Disabled 50 %.
 - **Focus ring:** after keyboard use only. The row rings the whole row, and the focused thumb's handle line goes full foreground. The pill rings the focused knob.
-- **Pointer extras:** hover shows a preview bar (`accent` 40 %) that springs on `quick` from the nearest thumb toward the snapped hover value, plus the value bubble (the touch bubble) with the hover value.
+- **Pointer extras:** hover shows a preview bar (`pressed`) that springs on `quick` from the nearest thumb toward the snapped hover value, plus the value bubble (the touch bubble) with the hover value.
   - The bubble appears on the hover at once, with no sideways travel; only its fade plays.
   - Until the preview reaches it, the bubble follows the hover directly while the preview chases.
   - Once they meet (the preview arrives or crosses it), the bubble rides the preview's spring as the hover moves.
@@ -837,9 +878,9 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### Tabs
 
-- **Anatomy:** a row of tabs: [icon] label. The **selected pill** (`active`, or `brandWash` with brand selection) sits under the selected tab.
+- **Anatomy:** a row of tabs: [icon] label. The **selected pill** (`selection.fill`) sits under the selected tab.
 - **Sizes:** tab height `controlHeight`, padding `controlPaddingX`, icon gap `gap`.
-- **States:** selected is foreground (`brandInk` with brand selection) semibold (ghost width) with icon weight 533; others are muted; hover is a neutral pill (`active` @ 40 %, `hoverPill`) that grows out of the selected pill (pointer only).
+- **States:** selected is `selection.on` semibold (ghost width) with icon weight 533; others are muted; hover is a neutral pill (`pressed` @ 40 %, `hoverPill`) that grows out of the selected pill (pointer only).
 - **`labels: CoilTabLabels`:** `always` or `selected` (unselected tabs show the icon only, and the label width springs).
 - **Motion:** selected pill `standard`; hover pill `quick` (glides back into the selected pill on leave); ring `quick`; label width `quick`; scroll into view `standard`.
 - **Overflow:** the strip scrolls horizontally with 24 px edge fades, and the selected tab scrolls into view on `standard`.
@@ -932,8 +973,8 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### Select / MultiSelect
 
-- **Trigger:** like Input (hairline, `controlHeight`, `controlPaddingX`, min width 160) → [icon] value (placeholder muted) → chevron (muted → foreground on hover). Hover is the `hover` fill. While open it holds the `active` fill.
-- **List:** popup rows; a trailing check; selected `active` fill in popovers; check only in sheets; multi-select uses merged blocks plus checks.
+- **Trigger:** like Input (hairline, `controlHeight`, `controlPaddingX`, min width 160) → [icon] value (placeholder muted) → chevron (muted → foreground on hover). Hover is the `hover` fill. While open it holds the `pressed` fill.
+- **List:** popup rows; a trailing check; selected `pressed` fill in popovers; check only in sheets; multi-select uses merged blocks plus checks.
 - **Presentation:** pointer popover (max height 300); phone ≤ 8 options touch popover; > 8 options or multi → sheet with the field label as its title. Lists over 12 options add a search row.
 - **Motion:** the check draws on `fade`; a pick holds `acknowledgeDuration` (300 ms), ignoring input but handing the page back at once (§7.1), then closes; the selected fill glides `standard`.
 - **Keyboard:** the trigger opens on Enter, Space, Up, or Down (the list starts on the picked row with the ring). The list has arrows, Home/End, PageUp/PageDown, typeahead, Enter/Space to pick, and Esc/Tab to dismiss. Focus returns to the trigger.
@@ -990,7 +1031,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Variants:** `stacked` (media on top, full-bleed 16:9 image) and `inline` (media leading: a 32 tinted tile or an image 160 square).
 - **Padding:** 16 (compact 12). Content and footer 12 below the header.
 - **Groups:** one divided block with hairlines between cards, or `separated` (gap 8).
-- **States:** a card with an action hovers (pointer) with the gliding highlight across a card grid; pressed `active` (touch); keyboard focus draws an inset ring.
+- **States:** a card with an action hovers (pointer) with the gliding highlight across a card grid; pressed `pressed` (touch); keyboard focus draws an inset ring.
 - **Dismiss ✕:** pointer shows it on hover or focus-within; **touch always shows it**, 44 hit.
 - **Card buttons:** small ghost buttons (28 pointer, 36 / 44 hit touch), caption semibold.
 - **Motion:** highlight `quick`; dismiss exit is a blur-fade plus a height collapse on `standard`.
@@ -1057,7 +1098,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Anatomy:** attachments (FileThumbnails 80, gap 6, aligned to the sender's side) → bubble → meta row (time caption muted and actions as icon-only ghost buttons, gap 2).
 - **Sizes:** max width 80 %; text is subtitle role; bubble padding 14×8 (compact 12×6; touch 16×10).
 - **Variants:**
-  - user: a bubble in `accent` mixed 45 % into background (Oklab), container radius, aligned to the end;
+  - user: a bubble in `pressed`, container radius, aligned to the end;
   - assistant: no bubble, full width, aligned to the start.
 - **Meta row:** pointer shows it on hover or focus within the message; **touch always shows it**. Long-press on touch opens a context menu (Copy, Retry…). A Copy action uses the shared copy feedback: its icon is `CoilCopyGlyph.listening(controller: ...)` and it calls `CoilCopyController.copy`, so it shows a copy glyph that cross-fades to a check like InputCopy.
 - **Motion:** enter fade + rise 8 + scale 0.96 → 1 on `standard`, from the sender's bottom corner; earlier messages slide to make room on `standard`.
@@ -1129,7 +1170,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - **Folded:** up to 2 cards peek 12 behind the front card, each 5 % smaller, measured from their top edges so cards of any height peek evenly. Only the front card's controls are interactive; tapping a peeking card fans the pile out instead of triggering controls underneath.
   - **Fanned out:** cards stack by their measured heights separated by the tier's `gap`. Inline cards fan out on pointer hover or focus-within (Tab or typing in a field), and on touch when tapped until a tap outside. Banners never fan. Every fanned-out card accepts taps, hover, text input, and focus; Tab walks front to back.
   - **Dismissal and keys:** a dismissed card fades in place while the next card moves forward on `standard` without collapsing height inside the pile. Every card requires its own key (missing keys assert in debug builds) because the pile tracks cards by key. Under reduced motion, a custom `callouts` spring becomes instant.
-- **States:** rows are muted → foreground when lit; the active row has the `active` fill with semibold (ghost width), its own glide per level; hover glides across all levels; disabled 50 %. A group label raises its contrast on hover and reveals its chevron; a folded group keeps the chevron. On touch the chevron always shows.
+- **States:** rows are muted → foreground when lit; the active row has the `pressed` fill with semibold (ghost width), its own glide per level; hover glides across all levels; disabled 50 %. A group label raises its contrast on hover and reveals its chevron; a folded group keeps the chevron. On touch the chevron always shows.
 - **Row actions:** menu entries (an action, or a submenu such as the overflow ⋯). Pointer shows them as 24 icon buttons on hover, focus, or while their menu is open, and the label claims their width only then; a right-click opens all of them as a context menu. **Touch shows only the last one** (the ⋯, rightmost by convention; a lone action shows as is), 44 hit, and a long-press opens all of them as a context menu with the haptic lift, as DataTable does, so the label keeps its width at large text.
 - **Pointer behavior:**
   - `[` (`]` for a sidebar on the right) or ⌘B / Ctrl+B toggles it while focus is inside the scaffold; the innermost scaffold answers; never while typing in a field. With nothing focused (at launch), the outermost scaffold takes focus, so the key works at once. The scaffold is a focus scope, so focus a folding sidebar drops stays inside and the next press still works.
@@ -1154,7 +1195,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### SettingsDialog
 
-- **Anatomy:** an `xl` dialog frame, `min(640, window − 64)` tall: a static sidebar of sections (208 wide, a 3 % `overlay` tint, no hairline) beside a panel with the section's heading, description, and a scrolling body of setting rows.
+- **Anatomy:** an `xl` dialog frame, `min(640, window − 64)` tall: a static sidebar of sections (208 wide, the `hover` wash, no hairline) beside a panel with the section's heading, description, and a scrolling body of setting rows.
 - **Setting row:** label (body) and an optional description (caption, muted) at the start, the control at the end, 16 vertical padding, hairlines between rows. A toggle row is one tap target, and one semantics node named by the label and description (§ Field).
 - **Compact (< 600):** the sidebar hides and a select at the top of the panel picks the section, under the dialog's title.
 - **Touch, phone:** it opens as a sheet, like a form dialog: the title moves into the sheet's header beside its one close button, and the section select and rows sit under it at the rows' 16 inset.
@@ -1174,7 +1215,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - outside the month: muted 60 %;
   - today: semibold with a 4 `brand` dot;
   - selected: `foreground` fill with `background` text;
-  - range: an `active` band per week row (merged-selection block, rounded at the ends) with the endpoints filled;
+  - range: a `selection.fill` band per week row (merged-selection block, rounded at the ends) with the endpoints filled;
   - disabled: 40 % and struck through for "booked";
   - hover (pointer): the gliding highlight; in range picking, the highlight *is* the proposed end.
 - **Months:** pointer and tablets show 2 side by side when they fit; phones show 1. The days scroll **vertically** and continuously (Motion, below); the grid shows six rows of the weeks, never a month's page.
@@ -1224,7 +1265,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
     - A duration caption ("1 h 45 min") sits under the end column.
     - **Keyboard** (each column is a tab stop): Up / Down step (as in a list, Down goes to the larger value), Page Up / Page Down step 6 hours or 15 minutes, Home / End go to the first and last value, Left / Right move between the columns (mirrored in RTL). Digits type into the column with a two-digit buffer and a one-second pause ("1" then "4" is 14; a digit that can't start a two-digit number, like "7" for an hour, is whole at once); "a" / "p" set AM / PM.
   - Footer: a summary footer (§13.5) pinned as the panel's footer (`CoilSheetPanel.footer`, 16 from the sides): the draft on the leading side, **Done** (primary, `CoilCalendarLabels.confirm`) at its own width on the trailing side. Clear (ghost) joins Done in range mode, before it.
-- **Time field (`CoilTimeField`, pointer and tablets with a keyboard):** a hairline field in the Input's look (control height, padding, border darkening on focus, hover fill; no ring) reading like typed text, "14:30" or "2:30 PM": tabular segments that hug their digits, the colon's own spacing between them and a word space before AM / PM. It keeps the width of the widest time ("23:59", "12:59 PM") with its text on the Input's text inset, so nothing moves as the hour gains a digit. One tab stop; the focused segment gets the `active` fill, painted 2 around its text without moving it. In the popover it sits under the calendar on the days' trailing edge, with a muted "Time" label (`CoilCalendarLabels.time`, skipped by screen readers) on the leading edge.
+- **Time field (`CoilTimeField`, pointer and tablets with a keyboard):** a hairline field in the Input's look (control height, padding, border darkening on focus, hover fill; no ring) reading like typed text, "14:30" or "2:30 PM": tabular segments that hug their digits, the colon's own spacing between them and a word space before AM / PM. It keeps the width of the widest time ("23:59", "12:59 PM") with its text on the Input's text inset, so nothing moves as the hour gains a digit. One tab stop; the focused segment gets the `pressed` fill, painted 2 around its text without moving it. In the popover it sits under the calendar on the days' trailing edge, with a muted "Time" label (`CoilCalendarLabels.time`, skipped by screen readers) on the leading edge.
   - Click a segment to select it; Tab comes in at the hour. Left / Right or ":" move between segments (mirrored in RTL). Up / Down step with wrapping and no carry; Page Up / Page Down step 6 hours or 15 minutes; Home / End go to the first and last value; a scroll wheel over the focused segment steps it.
   - Digits type into the segment and move on by themselves: an hour waits for a second digit unless it can't take one ("3"–"9" on a 24-hour clock, "2"–"9" on a 12-hour one), minutes move on after two digits (to AM / PM on a 12-hour clock). Backspace forgets the digits typed so far; a pause of a second does the same. "a" / "p" set AM / PM. Paste takes "1430", "14:30", "2:30 pm", "2:30PM" and ignores anything else.
   - Arrows and Page keys step the minute by `minuteInterval` (from a minute between steps to the next step in that direction); a typed or pasted minute is kept exact.
@@ -1262,7 +1303,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **What it is:** messages sent while a reply streams, waiting in a pile above the composer. The front card is sent next.
 - **Anatomy:** a start gutter (an optional glyph, plus the queued count once cards hide behind the pile) → cards → an end gutter of the same width. Gutters are 40 / 32 / 48 and grow with the text.
 - **Card:**
-  - **Surface and size:** `accent` mixed 32 % into the background (Oklab), container radius, shadow step 3, min height `controlHeight + 8` (44 / 36 / 52, growing with text).
+  - **Surface and size:** `fill`, container radius, shadow step 3, min height `controlHeight + 8` (44 / 36 / 52, growing with text).
   - **Content:** the message widget (`child`) renders in the subtitle role in `mutedForeground`, truncated to one line with an ellipsis (screen readers read it through the card's semantics). Up to 3 attachment previews (inset 8, nested radius) and a "+N" count yield space to the text when narrow.
   - **Actions:** compact ghost icon buttons for edit (optional) and remove (×), padded to a 44 hit target on touch. Remove sits 8 in from the trailing, top, and bottom edges, with hover fills using the nested radius (12 − 8 = 4 pointer, 16 − 8 = 8 touch, full pill under `pill`) for concentric corners.
   - **Narrow-width wrapping:** when the message would receive less width than the actions beside it (such as a narrow screen at large text scale), the actions move to a trailing-aligned line below the message and wrap if needed, letting the message keep the full card width.
@@ -1282,7 +1323,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### FileThumbnail
 
-- **Anatomy:** a square preview (`dimension`, 56 by default), radius item (or nested), `muted` background.
+- **Anatomy:** a square preview (`dimension`, 56 by default), radius item (or nested), `fill` background.
 - **States:**
   - pending: spinner 24, muted;
   - image: cover-fit;
@@ -1323,7 +1364,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Geometry:** rows and the footer's buttons are inset `popupInset` from the card edge, like a popover, and the card's corners are concentric with the footer buttons in them: item radius + inset (12 pointer; 20 touch, where a compact button sits 4 farther in its 44 hit box, so the footer is padded 4 at the sides to match; 18 under `pill` on the pointer tier). Text starts at `popupInset + controlPaddingX`, and the step line, the question, and Back's label all align with it.
 - **Rows:** §13.1 heights (36 / 28 / 44 / 36), padding `controlPaddingX`. The label is foreground at rest (a question's options are content, not a menu) and semibold with a ghost width when picked. A description follows inline in muted body, or sits under the label in caption (`layout: stacked`).
 - **Number keys (pointer only):** each row ends with its number (11/14 micro), or starts with it (`keyPosition: start`). Single choice: a plain number, foreground when picked. Multiple choice: the number in a 20 box (18 compact) with a hairline, filled `foreground` when picked. A lit single-choice row swaps its key for a submit arrow: a `foreground` block 8 larger than the key with a chevron, in on `quick`, out on `quickExit`.
-- **States:** the gliding highlight lights rows; picked rows, and the "other" row once it has text, merge into one `active` block (§8.4); one focus ring travels between rows. The "other" field is quiet at rest; while focused and empty it shows a surface fill and a hairline. A rejected free-text answer shows its message under the field (caption `destructive`, live region) and the field turns invalid.
+- **States:** the gliding highlight lights rows; picked rows, and the "other" row once it has text, merge into one `selection.fill` block (§8.4); one focus ring travels between rows. The "other" field is quiet at rest; while focused and empty it shows a surface fill and a hairline. A rejected free-text answer shows its message under the field (caption `destructive`, live region) and the field turns invalid.
 - **Touch:** no number keys and no submit arrow. Rows are 44, rest at full foreground, and show the press fill under a finger. A picked multiple-choice row shows a trailing check instead of a filled key. A tap never pulls focus, so the keyboard stays down until the user taps a field.
 - **Motion** (tracks `CoilAskUserQuestionsTrack.height`, `.step`, `.selection`, `.ring`, `.label`, `.hint`, `.press`, `.buttons`): between questions the card's height springs on `standard` while the old question fades out on `fadeExit` (clipped as the card shrinks) and the new one fades in on `fade`. Footer buttons appear and leave with a fade and scale 0.85 on `quick`, and their neighbors slide. Merge/split on `standard`, highlight and ring on `quick`, label weight and key colors on `fade`.
 - **Keyboard:** works while focus is in the card. 1 to 9 pick the row with that number; the number after the options focuses the "other" field. Up and Down move between rows with wrapping and don't pick. Enter or Space picks or toggles the focused row. Ctrl+Enter (⌘+Enter on Apple platforms) continues. Escape or the arrow pointing back returns; the arrow pointing forward skips (both flip in RTL). In a text field, digits and arrows edit text, Enter answers, and Shift+Enter is a newline in a multi-line field (touch: Return is a newline and Continue answers). Up and Down in the one-line "other" field return to the rows. When a question changes and focus was in the card, focus moves to the new question's picked row, its first row, or its field.

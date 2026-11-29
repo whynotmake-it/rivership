@@ -31,16 +31,13 @@ class CoilTabsStyle extends CoilComponentStyle<CoilTabsStyle> {
   /// The defaults from the theme's tokens.
   factory CoilTabsStyle.fallback(CoilThemeData theme, CoilMetrics metrics) {
     final c = theme.colors;
-    // With brand selection on, the current tab is marked in the brand: a
-    // wash under brand text.
-    final brand = theme.selectsInBrand;
     return CoilTabsStyle(
-      pill: brand ? c.brandWash : c.active,
+      pill: c.selection.fill,
       // Hover is never colored: it previews a tab in the neutral wash.
-      hoverPill: c.active,
+      hoverPill: c.pressed,
       hoverPillOpacity: 0.4,
       label: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.selected: brand ? c.brandInk : c.foreground,
+        WidgetState.selected: c.selection.on,
         WidgetState.hovered: c.foreground,
         WidgetState.any: c.mutedForeground,
       }),

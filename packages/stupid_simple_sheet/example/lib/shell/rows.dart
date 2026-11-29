@@ -148,7 +148,7 @@ class DemoRow extends StatelessWidget {
             minHitTarget: math.min(metrics.minHitTarget, minHeight),
             builder: (context, states, _) => content(
               fill: states.contains(WidgetState.pressed)
-                  ? colors.active
+                  ? colors.pressed
                   : states.contains(WidgetState.hovered)
                   ? colors.hover
                   : const Color(0x00000000),
