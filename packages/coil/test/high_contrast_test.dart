@@ -20,7 +20,7 @@ void main() {
       ),
     );
     final c = resolved.colors;
-    expect(c.borderAlpha, 0.4);
+    expect(c.border.a, closeTo(0.4, 0.01));
     expect(resolved.focusRing.width, 2);
     expect(
       CoilColorMix.contrastRatio(resolved.focusRing.colorOf(c), c.background),
@@ -33,10 +33,10 @@ void main() {
     );
     // The off track gets stronger than the stock one.
     expect(
-      CoilColorMix.contrastRatio(c.accent, c.background),
+      CoilColorMix.contrastRatio(c.fillStrong, c.background),
       greaterThan(
         CoilColorMix.contrastRatio(
-          CoilColors.light.accent,
+          CoilColors.light.fillStrong,
           CoilColors.light.background,
         ),
       ),

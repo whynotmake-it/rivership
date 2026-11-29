@@ -229,7 +229,7 @@ class _Post extends StatelessWidget {
               dimension: 40,
               child: DecoratedBox(
                 decoration: ShapeDecoration(
-                  color: colors.accent,
+                  color: colors.fillStrong,
                   shape: RoundedSuperellipseBorder(
                     borderRadius: BorderRadius.circular(
                       CoilTheme.radiiOf(context).item,

@@ -74,7 +74,7 @@ class _CodeBlockState extends State<CodeBlock> {
     final top = math.max(0.0, _padY + line / 2 - button / 2);
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: colors.muted,
+        color: colors.fill,
         shape: RoundedSuperellipseBorder(
           borderRadius: radius,
           side: BorderSide(color: colors.border),
@@ -95,7 +95,7 @@ class _CodeBlockState extends State<CodeBlock> {
             // block's own fill.
             child: DecoratedBox(
               decoration: ShapeDecoration(
-                color: colors.muted,
+                color: colors.fill,
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(
                     CoilTheme.radiiOf(context).item,

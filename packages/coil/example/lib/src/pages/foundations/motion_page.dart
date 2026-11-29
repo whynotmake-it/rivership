@@ -249,7 +249,7 @@ class _LaneView extends StatelessWidget {
           height: dot + 8,
           child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: colors.muted,
+              color: colors.fill,
               shape: RoundedSuperellipseBorder(
                 borderRadius: BorderRadius.circular((dot + 8) / 2),
               ),
@@ -346,7 +346,7 @@ class _RateTrack extends StatelessWidget {
           height: dot + 8,
           child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: colors.muted,
+              color: colors.fill,
               shape: RoundedSuperellipseBorder(
                 borderRadius: BorderRadius.circular((dot + 8) / 2),
               ),

@@ -39,7 +39,7 @@ class CoilChatMessageStyle extends CoilComponentStyle<CoilChatMessageStyle> {
     final touch = metrics.tier == CoilTier.touch;
     final text = theme.typography.resolve(metrics.tier, metrics.size);
     return CoilChatMessageStyle(
-      bubble: CoilColorMix.oklab(c.accent, c.background, 0.45),
+      bubble: c.pressed,
       textStyle: text.subtitle.copyWith(color: c.foreground),
       metaStyle: text.caption.tabular.copyWith(color: c.mutedForeground),
       padding: compact

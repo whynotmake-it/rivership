@@ -191,10 +191,7 @@ class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
               controller: _sidebar,
               collapsible: CoilSidebarCollapsible.none,
               style: CoilSidebarStyle(
-                background: CoilColorMix.withTransparent(
-                  theme.colors.overlay,
-                  0.03,
-                ),
+                background: theme.colors.hover,
                 edgeColor: const Color(0x00000000),
               ),
               sidebar: CoilSidebar(

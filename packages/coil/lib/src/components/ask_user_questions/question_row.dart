@@ -214,9 +214,14 @@ class _Body<T> extends StatelessWidget {
       motion: motion,
       debugLabel: 'CoilAskUserQuestions label weight',
       builder: (context, t, _) {
+        // The picked row sits on the selection fill, so its text moves to
+        // the selection's colors as it is picked.
+        final on = CoilTheme.of(context).colors.selection;
         final weighted = base.copyWith(
           fontWeight: FontWeight.lerp(normal, text.emphasis, t),
+          color: Color.lerp(look.label, on.on, t),
         );
+        final quiet = Color.lerp(look.description, on.onMuted, t);
         final lines = stacked ? null : 1;
         // A hidden semibold copy holds the label's semibold width (and its
         // widest wrap), so picking a row never reflows it. At opacity 0 it
@@ -248,7 +253,7 @@ class _Body<T> extends StatelessWidget {
               label,
               if (description != null)
                 DefaultTextStyle(
-                  style: text.caption.copyWith(color: look.description),
+                  style: text.caption.copyWith(color: quiet),
                   child: description,
                 ),
             ],
@@ -274,7 +279,7 @@ class _Body<T> extends StatelessWidget {
               Expanded(
                 child: DefaultTextStyle(
                   style: look.descriptionStyle!.copyWith(
-                    color: look.description,
+                    color: quiet,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

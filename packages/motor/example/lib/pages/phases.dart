@@ -502,7 +502,7 @@ class _Artwork extends StatelessWidget {
     final colors = CoilTheme.of(context).colors;
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: colors.muted,
+        color: colors.fill,
         shape: RoundedSuperellipseBorder(borderRadius: .circular(radius)),
       ),
       // Tight constraints from the artwork's rect make the icon fill it and
@@ -527,10 +527,7 @@ class _Progress extends StatelessWidget {
       width: width,
       height: 4,
       alignment: .centerLeft,
-      decoration: BoxDecoration(
-        color: colors.muted,
-        borderRadius: .circular(2),
-      ),
+      decoration: BoxDecoration(color: colors.fill, borderRadius: .circular(2)),
       child: Container(
         width: width * .38,
         decoration: BoxDecoration(

@@ -32,13 +32,13 @@ enum CoilBadgeShape {
 /// The hue of a [CoilBadge]: gray, the theme's brand, or one of sixteen
 /// fixed hues.
 enum CoilBadgeColor {
-  /// The neutral default ([CoilColors.accent] fill and muted dot).
+  /// The neutral default ([CoilColors.fillStrong] fill and muted dot).
   gray(null),
 
   /// The theme's brand hue.
   ///
   /// A [CoilBadgeVariant.solid] badge is filled with [CoilColors.brandFill]
-  /// under [CoilColors.onBrandFill]; [CoilBadgeVariant.dot] and
+  /// under its label; [CoilBadgeVariant.dot] and
   /// [CoilBadgeVariant.ghost] show [CoilColors.brand] in the dot.
   brand(null),
 
@@ -141,16 +141,20 @@ class CoilBadgeStyle extends CoilComponentStyle<CoilBadgeStyle> {
         color == CoilBadgeColor.brand && variant == CoilBadgeVariant.solid;
     return CoilBadgeStyle(
       fill: switch (variant) {
-        _ when brandSolid => c.brandFill,
+        _ when brandSolid => c.brandFill.fill,
+        // A fixed hue is a user-chosen color, not a theme token: its
+        // wash is the one helper call, and `CoilBadgeStyle.fill` replaces it.
         CoilBadgeVariant.solid =>
-          hue == null ? c.accent : Color.lerp(c.background, hue, 0.15),
+          hue == null
+              ? c.fillStrong
+              : CoilColorRole.wash(hue, c.foreground, fillAlpha: 0.15).fill,
         _ => const Color(0x00000000),
       },
       border: variant == CoilBadgeVariant.dot ? c.border : null,
       dotColor: hue ?? c.mutedForeground,
       textStyle: variant == CoilBadgeVariant.ghost
           ? caption
-          : caption.copyWith(color: brandSolid ? c.onBrandFill : c.foreground),
+          : caption.copyWith(color: brandSolid ? c.brandFill.on : c.foreground),
       radius: theme.shape.radii(CoilTier.pointer).item,
       minHeight: compact ? 20 : 24,
       paddingX: variant == CoilBadgeVariant.ghost ? 0 : (compact ? 8 : 10),

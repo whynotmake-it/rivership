@@ -35,7 +35,6 @@ class CoilThemeData with Diagnosticable {
     this.haptics,
     this.controlCursor = SystemMouseCursors.basic,
     this.plasticity = CoilPlasticity.flat,
-    this.brandSelection = false,
     this.icons = const CoilIcons(),
     this.components = const {},
   });
@@ -102,35 +101,6 @@ class CoilThemeData with Diagnosticable {
   /// so one component type can differ with [withComponentStyle], and resolve it
   /// with [CoilTheme.reliefOf].
   final CoilPlasticity plasticity;
-
-  /// Whether selected states carry the brand color.
-  ///
-  /// When enabled (and [CoilColors.brandIsChromatic] is true), the selected
-  /// radio dot and text cursor use [CoilColors.brandMark], and the selected
-  /// tab pill and toggle-group segments sit on [CoilColors.brandWash] under
-  /// [CoilColors.brandInk] labels. Off by default, so Coil stays monochrome
-  /// unless asked: selections use the neutral [CoilColors.active] fill and
-  /// [CoilColors.foreground].
-  ///
-  /// Hover, the switch, the slider fill, and the checkbox tick never change.
-  /// Turn it on for the whole app in the root theme, or for one subtree
-  /// with a nested theme:
-  ///
-  /// ```dart
-  /// CoilTheme.override(
-  ///   transform: (t) => t.copyWith(brandSelection: true),
-  ///   child: const BillingSettings(),
-  /// )
-  /// ```
-  final bool brandSelection;
-
-  /// Whether selected states actually show the brand: [brandSelection] is
-  /// on and the brand has color to show ([CoilColors.brandIsChromatic]).
-  ///
-  /// A grey brand, such as graphite, keeps the neutral selection, since a grey
-  /// wash under grey text would only lower its contrast. Components read this,
-  /// not [brandSelection].
-  bool get selectsInBrand => brandSelection && colors.brandIsChromatic;
 
   /// The icons components show, by role: an app's own icon set in place of
   /// Coil's drawn glyphs.
@@ -225,7 +195,6 @@ class CoilThemeData with Diagnosticable {
     Object? haptics = _keep,
     MouseCursor? controlCursor,
     CoilPlasticity? plasticity,
-    bool? brandSelection,
     CoilIcons? icons,
     Map<Type, CoilComponentStyle<dynamic>>? components,
   }) => CoilThemeData(
@@ -239,7 +208,6 @@ class CoilThemeData with Diagnosticable {
     haptics: identical(haptics, _keep) ? this.haptics : haptics as CoilHaptics?,
     controlCursor: controlCursor ?? this.controlCursor,
     plasticity: plasticity ?? this.plasticity,
-    brandSelection: brandSelection ?? this.brandSelection,
     icons: icons ?? this.icons,
     components: components ?? this.components,
   );
@@ -262,7 +230,6 @@ class CoilThemeData with Diagnosticable {
         haptics: t < 0.5 ? a.haptics : b.haptics,
         controlCursor: t < 0.5 ? a.controlCursor : b.controlCursor,
         plasticity: CoilPlasticity.lerp(a.plasticity, b.plasticity, t),
-        brandSelection: t < 0.5 ? a.brandSelection : b.brandSelection,
         icons: t < 0.5 ? a.icons : b.icons,
         components: t < 0.5 ? a.components : b.components,
       );
@@ -280,7 +247,6 @@ class CoilThemeData with Diagnosticable {
       other.haptics == haptics &&
       other.controlCursor == controlCursor &&
       other.plasticity == plasticity &&
-      other.brandSelection == brandSelection &&
       other.icons == icons &&
       mapEquals(other.components, components);
 
@@ -296,7 +262,6 @@ class CoilThemeData with Diagnosticable {
     haptics,
     controlCursor,
     plasticity,
-    brandSelection,
     icons,
     Object.hashAllUnordered(
       components.entries.map((e) => Object.hash(e.key, e.value)),
@@ -324,13 +289,6 @@ class CoilThemeData with Diagnosticable {
           'plasticity',
           plasticity,
           defaultValue: CoilPlasticity.flat,
-        ),
-      )
-      ..add(
-        FlagProperty(
-          'brandSelection',
-          value: brandSelection,
-          ifTrue: 'brand selection',
         ),
       )
       ..add(
@@ -562,10 +520,8 @@ class CoilTheme extends StatelessWidget {
           return DefaultTextStyle(
             style: textOf(context).body,
             child: DefaultSelectionStyle(
-              cursorColor: theme.selectsInBrand
-                  ? theme.colors.brandMark
-                  : theme.colors.foreground,
-              selectionColor: theme.colors.brand.withValues(alpha: 0.3),
+              cursorColor: theme.colors.mark,
+              selectionColor: theme.colors.textSelection,
               // An override keeps the icon color it inherits, which the
               // component it sits in (a tooltip bubble, say) may have set.
               child: data == null

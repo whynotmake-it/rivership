@@ -57,7 +57,7 @@ void main() {
     }
 
     await tester.pumpWidget(_app(CoilSwitch(value: true, onChanged: (_) {})));
-    expect(trackOf(), CoilThemeData.light.colors.brandMark);
+    expect(trackOf(), CoilThemeData.light.colors.ring);
 
     final themed = CoilThemeData.light.withComponentStyle(
       const CoilSwitchStyle(track: WidgetStatePropertyAll(red)),

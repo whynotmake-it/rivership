@@ -313,6 +313,8 @@ class CoilHoverHighlight extends StatelessWidget {
     this.foreground = const [],
     this.motion,
     this.glideMotion,
+    this.selected = const {},
+    this.selectedColor,
   });
 
   /// The items.
@@ -338,6 +340,16 @@ class CoilHoverHighlight extends StatelessWidget {
   /// Defaults to `quick`.
   final Motion? glideMotion;
 
+  /// The items that are selected.
+  ///
+  /// Where the highlight is on one of them it takes [selectedColor], so a
+  /// hovered selected item is not the grey wash over the selection.
+  final Set<int> selected;
+
+  /// The highlight's fill on a selected item; the theme's
+  /// `selection.hover` when null.
+  final Color? selectedColor;
+
   @override
   Widget build(BuildContext context) {
     final state = CoilHoverRegion.maybeOf(context);
@@ -356,7 +368,11 @@ class CoilHoverHighlight extends StatelessWidget {
           exitTravelMotion: tokens.standard,
           fade: tokens.fade,
           decoration: ShapeDecoration(
-            color: color ?? theme.colors.hover,
+            color: switch (state?.activeIndex) {
+              final index? when selected.contains(index) =>
+                selectedColor ?? theme.colors.selection.hover,
+              _ => color ?? theme.colors.hover,
+            },
             shape: RoundedSuperellipseBorder(
               borderRadius: BorderRadius.circular(
                 radius ?? CoilTheme.radiiOf(context).item,

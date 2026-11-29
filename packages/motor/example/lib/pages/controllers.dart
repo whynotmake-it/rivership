@@ -230,7 +230,7 @@ class _ControllersPageState extends State<ControllersPage>
                                       Radius.circular(2),
                                     ),
                                   ),
-                                  color: colors.accent,
+                                  color: colors.fillStrong,
                                 ),
                               ),
                             ),

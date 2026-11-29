@@ -111,7 +111,7 @@ class PhotoTile extends StatelessWidget {
         ),
         child: NetworkPhoto(
           photo.square(400),
-          background: colors.muted,
+          background: colors.fill,
           motion: CoilTheme.motionOf(context).fade,
         ),
       ),
@@ -259,7 +259,7 @@ class PhotoCard extends StatelessWidget {
     final motion = CoilTheme.motionOf(context);
     final image = NetworkPhoto(
       photo.fit(1600),
-      background: colors.muted,
+      background: colors.fill,
       motion: motion.fade,
     );
     final caption = _Caption(photo: photo);

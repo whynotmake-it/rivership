@@ -510,7 +510,7 @@ class _Xray extends StatelessWidget {
     return DecoratedSliver(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
-        border: Border.all(color: colors.brandMark, width: 1.5),
+        border: Border.all(color: colors.ring, width: 1.5),
       ),
       sliver: SliverMainAxisGroup(
         slivers: [
@@ -538,13 +538,13 @@ class _XrayTag extends StatelessWidget {
     final colors = CoilTheme.of(context).colors;
     final text = CoilTheme.textOf(context);
     return DecoratedBox(
-      decoration: BoxDecoration(color: colors.brandMark),
+      decoration: BoxDecoration(color: colors.ring),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: Text(
           label,
           style: text.micro.copyWith(
-            color: colors.onBrandFill,
+            color: colors.brandFill.on,
             fontWeight: text.emphasis,
           ),
         ),
@@ -588,7 +588,7 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
     final big = (1 - t * 1.8).clamp(0.0, 1.0);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.lerp(colors.brandWash, colors.surfaces[1], t),
+        color: Color.lerp(colors.selection.fill, colors.surfaces[1], t),
         border: Border(
           bottom: BorderSide(
             color: colors.border.withValues(alpha: colors.border.a * t),
@@ -664,7 +664,7 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    border: Border.all(color: colors.brandMark, width: 1.5),
+                    border: Border.all(color: colors.ring, width: 1.5),
                   ),
                 ),
               ),
@@ -718,9 +718,9 @@ class _StepHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    final badgeFill = done || active ? colors.brandFill : colors.muted;
+    final badgeFill = done || active ? colors.brandFill.fill : colors.fill;
     final badgeInk = done || active
-        ? colors.onBrandFill
+        ? colors.brandFill.on
         : colors.mutedForeground;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -780,7 +780,7 @@ class _StepHeaderDelegate extends SliverPersistentHeaderDelegate {
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    border: Border.all(color: colors.brandMark, width: 1.5),
+                    border: Border.all(color: colors.ring, width: 1.5),
                   ),
                 ),
               ),
@@ -833,14 +833,14 @@ class _GoalCard extends StatelessWidget {
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: selected
-                  ? Color.lerp(colors.surfaces[1], colors.brandWash, 0.6)
+                  ? Color.lerp(colors.surfaces[1], colors.selection.fill, 0.6)
                   : states.contains(WidgetState.hovered)
                   ? colors.hover
                   : colors.surfaces[1],
               shape: RoundedSuperellipseBorder(
                 borderRadius: radius,
                 side: BorderSide(
-                  color: selected ? colors.brandMark : colors.border,
+                  color: selected ? colors.ring : colors.border,
                   width: selected ? 1.5 : 1,
                 ),
               ),

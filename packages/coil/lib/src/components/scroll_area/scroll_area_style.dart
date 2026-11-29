@@ -39,11 +39,11 @@ class CoilScrollAreaStyle extends CoilComponentStyle<CoilScrollAreaStyle> {
     // ignore: avoid_unused_constructor_parameters
     CoilMetrics metrics,
   ) {
-    final fg = theme.colors.foreground;
+    final c = theme.colors;
     return CoilScrollAreaStyle(
-      thumb: fg.withValues(alpha: 0.08),
-      thumbHovered: fg.withValues(alpha: 0.12),
-      thumbDragged: fg.withValues(alpha: 0.16),
+      thumb: c.borderFaint,
+      thumbHovered: c.border,
+      thumbDragged: c.borderStrong,
       thickness: 4,
       hoverThickness: 6,
       touchThickness: 3,

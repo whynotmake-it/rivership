@@ -345,7 +345,7 @@ class _Scrubber extends StatelessWidget {
                     Container(
                       height: 4,
                       decoration: ShapeDecoration(
-                        color: colors.muted,
+                        color: colors.fill,
                         shape: const StadiumBorder(),
                       ),
                     ),

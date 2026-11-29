@@ -353,8 +353,7 @@ class CoilCommandMenuFooter extends StatelessWidget {
     final metrics = CoilTheme.metricsOf(context);
     final colors = theme.colors;
     final text = theme.typography.resolve(metrics.tier, metrics.size);
-    // The list's separators: the hairline at 60 % of its own alpha.
-    final line = colors.border.withValues(alpha: colors.border.a * 0.6);
+    final line = colors.borderFaint;
     final style = text.caption.copyWith(color: colors.mutedForeground);
     return ExcludeSemantics(
       child: Column(

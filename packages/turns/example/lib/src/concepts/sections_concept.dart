@@ -199,9 +199,9 @@ class _Readout extends StatelessWidget {
     final where = slot.isInfinite ? 'far above' : '${slot.round()} px';
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: sticky ? colors.brandWash : colors.background,
+        color: sticky ? colors.selection.fill : colors.background,
         shape: StadiumBorder(
-          side: BorderSide(color: sticky ? colors.brandMark : colors.border),
+          side: BorderSide(color: sticky ? colors.ring : colors.border),
         ),
       ),
       child: Padding(

@@ -47,19 +47,17 @@ class CoilSliderStyle extends CoilComponentStyle<CoilSliderStyle> {
     final touch = metrics.tier == CoilTier.touch;
     return CoilSliderStyle(
       plasticity: theme.plasticity,
-      fill: c.active,
-      pillFill: theme.brightness == Brightness.dark
-          ? c.accent.withValues(alpha: 0.4)
-          : c.selected.withValues(alpha: 0.5),
+      fill: c.pressed,
+      pillFill: c.pressed,
       border: c.border,
       handle: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.focused)
             ? c.foreground
             : s.contains(WidgetState.hovered) || s.contains(WidgetState.pressed)
-            ? c.foreground.withValues(alpha: 0.5)
-            : c.foreground.withValues(alpha: 0.25),
+            ? c.mutedForeground
+            : c.borderStrong,
       ),
-      pip: c.mutedForeground.withValues(alpha: 0.3),
+      pip: c.border,
       activePip: c.foreground,
       label: WidgetStateProperty.resolveWith(
         (s) => s.isEmpty ? c.mutedForeground : c.foreground,
@@ -67,7 +65,7 @@ class CoilSliderStyle extends CoilComponentStyle<CoilSliderStyle> {
       value: WidgetStateProperty.resolveWith(
         (s) => s.isEmpty ? c.mutedForeground : c.foreground,
       ),
-      preview: c.accent.withValues(alpha: 0.4),
+      preview: c.pressed,
       knob: const Color(0xFFFFFFFF),
       knobShadows: const [
         BoxShadow(

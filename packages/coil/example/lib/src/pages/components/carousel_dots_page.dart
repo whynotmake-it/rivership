@@ -246,7 +246,7 @@ class _PagerState extends State<_Pager> with SingleTickerProviderStateMixin {
                 children: [
                   DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: colors.muted,
+                      color: colors.fill,
                       shape: RoundedSuperellipseBorder(borderRadius: radius),
                     ),
                     child: SizedBox.square(

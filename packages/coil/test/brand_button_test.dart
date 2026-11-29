@@ -60,7 +60,7 @@ void main() {
           final fill = CoilColors.fromSeed(
             brightness: brightness,
             brand: brand,
-          ).brandFill;
+          ).brandFill.fill;
           final fillHue = CoilColorMix.toOklch(fill).h;
           final fillLightness = CoilColorMix.toOklch(fill).l;
           for (final (press, hover) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0)]) {

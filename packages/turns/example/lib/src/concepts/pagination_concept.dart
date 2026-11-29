@@ -353,14 +353,14 @@ class _Message extends StatelessWidget {
         child: DecoratedBox(
           decoration: ShapeDecoration(
             color: deepLinked
-                ? colors.brandWash
+                ? colors.selection.fill
                 : mine
-                ? colors.muted
+                ? colors.fill
                 : colors.background,
             shape: RoundedSuperellipseBorder(
               borderRadius: BorderRadius.circular(14),
               side: BorderSide(
-                color: deepLinked ? colors.brandMark : colors.border,
+                color: deepLinked ? colors.ring : colors.border,
                 width: deepLinked ? 1.5 : 1,
               ),
             ),
@@ -474,10 +474,10 @@ class _HistoryRail extends StatelessWidget {
                 olderInFlight: olderInFlight,
                 newerInFlight: newerInFlight,
                 visible: visible,
-                track: colors.muted,
-                loaded: colors.brandWash,
-                loadedEdge: colors.brandMark,
-                window: colors.brandFill,
+                track: colors.fill,
+                loaded: colors.selection.fill,
+                loadedEdge: colors.ring,
+                window: colors.brandFill.fill,
                 inFlight: colors.mutedForeground,
                 labelStyle: text.micro.tabular.copyWith(
                   color: colors.brandInk,

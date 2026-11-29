@@ -1377,7 +1377,7 @@ class _MonthTitle extends StatelessWidget {
         builder: (context, states, _) {
           final hovered = states.contains(WidgetState.hovered);
           final pressed = states.contains(WidgetState.pressed);
-          final fill = pressed ? colors.active : colors.hover;
+          final fill = pressed ? colors.pressed : colors.hover;
           return CoilFocusRing(
             visible: states.contains(WidgetState.focused),
             borderRadius: BorderRadius.circular(radius),

@@ -103,8 +103,9 @@ class CoilTooltip extends StatelessWidget {
           builder: (context) {
             final bubble = DefaultTextStyle.of(context);
             return CoilTheme.override(
-              transform: (theme) =>
-                  theme.withComponentStyle(const CoilKbdStyle(size: 16)),
+              transform: (theme) => theme.withComponentStyle(
+                CoilKbdStyle(size: 16, fill: theme.colors.primary.pressed),
+              ),
               child: DefaultTextStyle(
                 style: bubble.style,
                 textAlign: bubble.textAlign,
@@ -221,7 +222,7 @@ class CoilTooltipBubble extends StatelessWidget {
     final motion = CoilTheme.motionOf(context, override: this.motion);
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: theme.colors.foreground,
+        color: theme.colors.primary.fill,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(CoilTheme.radiiOf(context).item),
         ),
@@ -232,9 +233,9 @@ class CoilTooltipBubble extends StatelessWidget {
           style: theme.typography
               .resolve(metrics.tier, metrics.size)
               .caption
-              .copyWith(color: theme.colors.background),
+              .copyWith(color: theme.colors.primary.on),
           child: IconTheme.merge(
-            data: IconThemeData(color: theme.colors.background),
+            data: IconThemeData(color: theme.colors.primary.on),
             child: MotionSizeSwitcher(
               motion: motion.fade,
               exitMotion: motion.fadeExit,

@@ -696,7 +696,7 @@ void main() {
       );
       expect(
         dotColor(tester, 'Could not open the PDF'),
-        CoilThemeData.light.colors.destructive,
+        CoilThemeData.light.colors.error.on,
       );
       handle.dispose();
     });
@@ -936,8 +936,9 @@ void main() {
           ),
         );
         await tester.pump();
-        final baseWidth =
-            tester.getSize(find.byType(CoilDisclosureTrigger)).width;
+        final baseWidth = tester
+            .getSize(find.byType(CoilDisclosureTrigger))
+            .width;
 
         // Label change mounts both old and new words inside ThinkingRoll.
         content.value = const CoilThinkingSteps(
@@ -955,8 +956,9 @@ void main() {
         expect(find.text('Thinking…'), findsNothing);
 
         // Leading widget opens and closes its slot smoothly like CoilButton.
-        final withoutLeadingWidth =
-            tester.getSize(find.byType(CoilDisclosureTrigger)).width;
+        final withoutLeadingWidth = tester
+            .getSize(find.byType(CoilDisclosureTrigger))
+            .width;
         content.value = const CoilThinkingSteps(
           label: Text('Reading docs…'),
           leading: TestIcon(TestGlyph.search),
@@ -967,11 +969,13 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
-        final growingWidth =
-            tester.getSize(find.byType(CoilDisclosureTrigger)).width;
+        final growingWidth = tester
+            .getSize(find.byType(CoilDisclosureTrigger))
+            .width;
         await tester.pump(const Duration(milliseconds: 600));
-        final withLeadingWidth =
-            tester.getSize(find.byType(CoilDisclosureTrigger)).width;
+        final withLeadingWidth = tester
+            .getSize(find.byType(CoilDisclosureTrigger))
+            .width;
         expect(growingWidth, greaterThan(withoutLeadingWidth));
         expect(growingWidth, lessThanOrEqualTo(withLeadingWidth));
         expect(withLeadingWidth, greaterThan(baseWidth));

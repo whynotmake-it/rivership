@@ -40,12 +40,12 @@ class CoilChoiceCardStyle extends CoilComponentStyle<CoilChoiceCardStyle> {
     final text = theme.typography.resolve(metrics.tier, metrics.size);
     return CoilChoiceCardStyle(
       fill: WidgetStateProperty.fromMap({
-        WidgetState.pressed: c.active,
+        WidgetState.pressed: c.pressed,
         WidgetState.hovered: c.hover,
         WidgetState.any: c.hover.withValues(alpha: 0),
       }),
       border: WidgetStateProperty.fromMap({
-        WidgetState.selected: c.foreground.withValues(alpha: 0.4),
+        WidgetState.selected: c.borderStrong,
         WidgetState.any: c.border,
       }),
       radius: theme.shape.radii(metrics.tier).container,

@@ -688,7 +688,7 @@ class CoilSheetCloseSlot extends StatelessWidget {
 /// [CoilSheetPanel] shows one in its header by default. It is the touch
 /// tier's compact control height (36) across, grows with the text as its
 /// glyph does ([sizeOf]), and takes taps on a square of at least the touch
-/// hit target (44). The fill is the secondary button's `tint`, `tintHover`
+/// hit target (44). The fill is the secondary button's `fill`, `hover`
 /// while hovered, and pressing collapses it by 1 px, as Coil's buttons do.
 /// Tab reaches it; Enter and Space press it. It plays no haptic, like
 /// Coil's other buttons and the platforms' own close buttons.
@@ -761,7 +761,11 @@ class CoilSheetCloseButton extends StatelessWidget {
                   final lit = hover.clamp(0.0, 1.0);
                   return CustomPaint(
                     painter: _CloseFillPainter(
-                      color: Color.lerp(colors.tint, colors.tintHover, lit)!,
+                      color: Color.lerp(
+                        colors.secondary.fill,
+                        colors.secondary.hover,
+                        lit,
+                      )!,
                       spread: spread.clamp(0.0, 1.0),
                     ),
                     child: SizedBox.square(

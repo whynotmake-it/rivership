@@ -44,7 +44,7 @@ class CoilSidebarStyle extends CoilComponentStyle<CoilSidebarStyle> {
     final c = theme.colors;
     return CoilSidebarStyle(
       edgeColor: c.border,
-      railColor: CoilColorMix.withTransparent(c.foreground, 0.25),
+      railColor: c.borderStrong,
       inset: 8,
       padding: 8,
       gap: 8,

@@ -221,6 +221,18 @@ class _Behavior extends StatelessWidget {
 }
 
 List<Widget> _colorRows(CatalogSettings settings) => [
+  _SelectRow<CatalogPreset>(
+    label: const Text('Preset'),
+    description: const Text(
+      'A whole look: brand, neutrals, selection, corners, spacing, and '
+      'motion. Every knob stays adjustable.',
+    ),
+    value: settings.preset,
+    values: CatalogPreset.values,
+    text: (preset) => preset.label,
+    icon: (preset) => _Swatch(preset.brand.color),
+    onChanged: (value) => settings.preset = value,
+  ),
   _SelectRow<CatalogThemeMode>(
     label: const Text('Theme'),
     value: settings.themeMode,
@@ -259,14 +271,20 @@ List<Widget> _colorRows(CatalogSettings settings) => [
     },
     onChanged: (value) => settings.brandFill = value,
   ),
-  _SwitchRow(
-    label: 'Brand selection',
+  _SelectRow<CoilSelection>(
+    label: const Text('Selection'),
     description: const Text(
-      'Highlight selected tabs, segments, radios, and the text cursor in '
-      'the brand color.',
+      'How the current tab, segment, and row is marked.',
     ),
-    value: settings.brandSelection,
-    onChanged: (value) => settings.brandSelection = value,
+    value: settings.selection,
+    values: CoilSelection.values,
+    text: (style) => switch (style) {
+      CoilSelection.neutral => 'Neutral',
+      CoilSelection.brand => 'Brand',
+      CoilSelection.inverse => 'Inverse',
+      CoilSelection.brandSolid => 'Brand solid',
+    },
+    onChanged: (value) => settings.selection = value,
   ),
   _SliderRow(
     label: 'Neutral hue',

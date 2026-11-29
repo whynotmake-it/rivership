@@ -23,7 +23,7 @@ enum CoilThinkingStepStatus {
   /// ("Searching the library…"), since reduced motion stills both.
   running,
 
-  /// Failed: the dot turns [CoilColors.destructive]. Say what failed in the
+  /// Failed: the dot turns [CoilColors.error]. Say what failed in the
   /// title or [CoilThinkingStep.detail]; color alone doesn't.
   error,
 }

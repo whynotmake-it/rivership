@@ -52,7 +52,7 @@ class CoilBreadcrumbStyle extends CoilComponentStyle<CoilBreadcrumbStyle> {
       separatorColor: c.mutedForeground,
       separatorSize: 14,
       highlight: c.hover,
-      pressFill: c.active,
+      pressFill: c.pressed,
       radius: theme.shape.radii(metrics.tier).item,
       textStyle: theme.typography.resolve(metrics.tier, metrics.size).body,
       minHeight: metrics.controlHeight,
