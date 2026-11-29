@@ -221,6 +221,18 @@ class _Behavior extends StatelessWidget {
 }
 
 List<Widget> _colorRows(CatalogSettings settings) => [
+  _SelectRow<CatalogPreset>(
+    label: const Text('Preset'),
+    description: const Text(
+      'A whole look: brand, neutrals, selection, corners, spacing, and '
+      'motion. Every knob stays adjustable.',
+    ),
+    value: settings.preset,
+    values: CatalogPreset.values,
+    text: (preset) => preset.label,
+    icon: (preset) => _Swatch(preset.brand.color),
+    onChanged: (value) => settings.preset = value,
+  ),
   _SelectRow<CatalogThemeMode>(
     label: const Text('Theme'),
     value: settings.themeMode,
