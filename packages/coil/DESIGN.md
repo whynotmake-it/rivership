@@ -858,7 +858,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - `segmented`: one `accent`-filled box with no outline, `ghost` buttons, and `foreground` 12 % hairlines (half the height) between the segments.
   - `split`: no box; `secondary` buttons with the number between them in `title` type.
   - `buttonBuilder` replaces Coil's buttons with the app's, given a `CoilStepperButton` (direction, `onPressed` null at an end, the icon, the semantic label).
-- **Number:** tabular figures in the emphasis weight (`field` type, `title` for `split`), centered, `valueBuilder` for the shown value and `semanticFormatter` for screen readers, scaled down to fit.
+- **Number:** tabular figures (kept even when a custom `textStyle` sets other font features) in the emphasis weight (`field` type, `title` for `split`), centered, `valueBuilder` for the shown value and `semanticFormatter` for screen readers, scaled down to fit.
 - **Icons:** the `increment` and `decrement` roles (§11): Coil draws a plus and an equally wide minus.
 - **Keyboard:** the number is a tab stop; Up and Down step it, Enter opens the field. The buttons are their own tab stops.
 - **Semantics:** the number is a text field node with the `semanticLabel`, the shown value, and increase/decrease actions that step. The buttons are named "Increase …" / "Decrease …" (`increaseLabel`, `decreaseLabel`).

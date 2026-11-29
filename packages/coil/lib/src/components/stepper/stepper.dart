@@ -457,7 +457,9 @@ class _CoilStepperState extends State<CoilStepper> {
       };
     }
 
-    final text = style.textStyle!;
+    // Tabular whatever the style says, so the number keeps its width as it
+    // steps, as the slider's value does.
+    final text = style.textStyle!.tabular;
     final center = _editing
         ? _field(style, text)
         : _number(
