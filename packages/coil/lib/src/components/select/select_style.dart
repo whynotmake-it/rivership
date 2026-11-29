@@ -54,8 +54,8 @@ class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
       selectedFill: c.selection.fill,
       highlight: c.hover,
       rowLabel: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.selected | WidgetState.hovered | WidgetState.focused:
-            c.foreground,
+        WidgetState.selected: c.selection.on,
+        WidgetState.hovered | WidgetState.focused: c.foreground,
         WidgetState.any: c.mutedForeground,
       }),
     );

@@ -67,7 +67,8 @@ class CoilTableStyle extends CoilComponentStyle<CoilTableStyle> {
       }),
       cellStyle: text.body.tabular,
       cellLabel: WidgetStateProperty.fromMap({
-        WidgetState.hovered | WidgetState.selected: c.foreground,
+        WidgetState.selected: c.selection.on,
+        WidgetState.hovered: c.foreground,
         WidgetState.any: rest,
       }),
       rule: c.border,

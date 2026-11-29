@@ -616,7 +616,13 @@ class _Row extends StatelessWidget {
       metrics,
     ).merge(CoilTheme.styleOf<CoilSidebarStyle>(context)).merge(style);
     final touch = metrics.tier == CoilTier.touch;
-    final color = lit || touch ? colors.foreground : colors.mutedForeground;
+    final selected = item._selected;
+    final color = selected
+        ? colors.selection.on
+        : lit || touch
+        ? colors.foreground
+        : colors.mutedForeground;
+    final quiet = selected ? colors.selection.onMuted : colors.mutedForeground;
     final height = nested
         ? math.max(coilSidebarRowHeight(metrics) - 4, metrics.minHitTarget)
         : coilSidebarRowHeight(metrics);
@@ -624,10 +630,14 @@ class _Row extends StatelessWidget {
         item.leading ??
         switch (item.status) {
           null => null,
-          CoilSidebarStatus.idle => const CoilSidebarDot(
-            CoilSidebarDotStyle.ring,
+          CoilSidebarStatus.idle => IconTheme.merge(
+            data: IconThemeData(color: quiet),
+            child: const CoilSidebarDot(CoilSidebarDotStyle.ring),
           ),
-          _ => const CoilSidebarDot(CoilSidebarDotStyle.filled),
+          _ => IconTheme.merge(
+            data: IconThemeData(color: quiet),
+            child: const CoilSidebarDot(CoilSidebarDotStyle.filled),
+          ),
         };
     // Open, the chevron only shows while the row is active (always on
     // touch); folded, it stays as the cue to open.
@@ -690,7 +700,7 @@ class _Row extends StatelessWidget {
                         child: IconTheme.merge(
                           data: IconThemeData(
                             size: 16,
-                            color: colors.mutedForeground,
+                            color: quiet,
                           ),
                           child: const CoilIcon(CoilIconRole.chevronEnd),
                         ),
@@ -716,9 +726,9 @@ class _Row extends StatelessWidget {
                       child: Center(
                         widthFactor: 1,
                         child: DefaultTextStyle(
-                          style: text.muted.caption,
+                          style: text.muted.caption.copyWith(color: quiet),
                           child: IconTheme.merge(
-                            data: IconThemeData(color: colors.mutedForeground),
+                            data: IconThemeData(color: quiet),
                             child: trailing,
                           ),
                         ),

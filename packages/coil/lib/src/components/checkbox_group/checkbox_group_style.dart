@@ -41,10 +41,13 @@ class CoilCheckboxGroupStyle
       // Touch rows rest at full strength: "the pointer is here" means nothing
       // to a finger.
       label: metrics.tier == CoilTier.touch
-          ? WidgetStatePropertyAll<Color?>(c.foreground)
+          ? WidgetStateProperty<Color?>.fromMap({
+              WidgetState.selected: c.selection.on,
+              WidgetState.any: c.foreground,
+            })
           : WidgetStateProperty<Color?>.fromMap({
-              WidgetState.selected | WidgetState.hovered | WidgetState.focused:
-                  c.foreground,
+              WidgetState.selected: c.selection.on,
+              WidgetState.hovered | WidgetState.focused: c.foreground,
               WidgetState.any: c.mutedForeground,
             }),
       textStyle: theme.typography.resolve(metrics.tier, metrics.size).body,
