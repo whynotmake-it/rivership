@@ -354,7 +354,7 @@ class _Source extends StatelessWidget {
       color: colors.foreground,
     );
     final changed = base.copyWith(
-      color: showCompleted ? colors.brandInk : colors.destructive.on,
+      color: showCompleted ? colors.brandInk : colors.error.on,
       fontWeight: text.emphasis,
       backgroundColor: (showCompleted ? colors.selection.fill : colors.fill),
       decoration: showCompleted ? null : TextDecoration.lineThrough,

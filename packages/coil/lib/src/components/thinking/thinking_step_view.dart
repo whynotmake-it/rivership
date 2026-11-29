@@ -391,7 +391,7 @@ class _StatusDot extends StatelessWidget {
     return switch (status) {
       CoilThinkingStepStatus.done => _Dot(color: color, size: size),
       CoilThinkingStepStatus.error => _Dot(
-        color: colors.destructive.on,
+        color: colors.error.on,
         size: size,
       ),
       CoilThinkingStepStatus.running => CoilPulse(

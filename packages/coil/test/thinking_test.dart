@@ -696,7 +696,7 @@ void main() {
       );
       expect(
         dotColor(tester, 'Could not open the PDF'),
-        CoilThemeData.light.colors.destructive.on,
+        CoilThemeData.light.colors.error.on,
       );
       handle.dispose();
     });

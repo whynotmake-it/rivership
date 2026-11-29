@@ -65,7 +65,7 @@ class CoilRadioGroupStyle extends CoilComponentStyle<CoilRadioGroupStyle> {
       }),
       borderWidth: 1.5,
       size: metrics.checkboxSize,
-      dot: c.accent.fill,
+      dot: c.mark,
       dotRatio: 0.5,
       dotScale: 0.3,
     );

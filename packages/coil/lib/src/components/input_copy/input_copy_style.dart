@@ -62,7 +62,7 @@ class CoilInputCopyStyle extends CoilComponentStyle<CoilInputCopyStyle> {
         WidgetState.any: c.mutedForeground,
       }),
       copiedColor: c.foreground,
-      failedColor: c.destructive.on,
+      failedColor: c.error.on,
       mark: WidgetStateProperty<Color?>.fromMap({
         WidgetState.hovered: mark,
         WidgetState.any: mark.withValues(alpha: 0),

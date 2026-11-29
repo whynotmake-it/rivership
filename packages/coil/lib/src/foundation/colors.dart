@@ -74,10 +74,10 @@ enum CoilSelection {
 /// ([foreground], [mutedForeground]), the hairlines ([border],
 /// [borderFaint], [borderStrong]), the neutral washes ([hover], [pressed]),
 /// the quiet fills ([fill], [fillStrong], [fillStrongHover]), the brand
-/// ([brand], [brandInk], [ring], [cursor], [textSelection]), and the depth
+/// ([brand], [brandInk], [ring], [mark], [textSelection]), and the depth
 /// ([shadowColor], [scrim]). A [CoilColorRole] bundles the five colors of one
 /// kind of painted surface: [primary], [secondary], [brandFill], [selection],
-/// [accent], and the status roles ([destructive], [info], [success],
+/// [accent], and the status roles ([destructive], [error], [info], [success],
 /// [warning]).
 @immutable
 class CoilColors with Diagnosticable {
@@ -102,7 +102,7 @@ class CoilColors with Diagnosticable {
     required this.brand,
     required this.brandInk,
     required this.textSelection,
-    required this.cursor,
+    required this.mark,
     required this.shadowColor,
     required this.scrim,
     required this.primary,
@@ -111,6 +111,7 @@ class CoilColors with Diagnosticable {
     required this.selection,
     required this.accent,
     required this.destructive,
+    required this.error,
     required this.info,
     required this.success,
     required this.warning,
@@ -135,7 +136,7 @@ class CoilColors with Diagnosticable {
   ///
   /// [brand] is used as given (the default is Coil's blue), in light, dark,
   /// and high contrast alike: it stays [CoilColors.brand], and the focus
-  /// ring, the checked controls ([accent]), the cursor, and text selection
+  /// ring, the checked controls ([accent]), and text selection
   /// follow it (the theme's high contrast darkens only the focus ring, to
   /// 3 : 1). Surfaces that carry text on the brand use [brandFill], derived
   /// from it by [brandFill] ([CoilBrandFill.accessible] by default). In
@@ -203,17 +204,19 @@ class CoilColors with Diagnosticable {
       );
     }
 
-    // Destructive is a wash of its own label red (4.5 : 1), which the
-    // field error text and the error borders share.
-    final destructiveOn = status(base.destructive.on);
+    // The destructive button: washes of red-500 under the label red
+    // (4.5 : 1); `onMuted` is the label at 50 %.
     final washes = dark_ ? _destructiveDarkAlphas : _destructiveLightAlphas;
     final destructive = CoilColorRole.wash(
-      destructiveOn,
-      destructiveOn,
+      status(base.destructive.fill.withValues(alpha: 1)),
+      status(base.destructive.on),
       fillAlpha: washes.fill,
       hoverAlpha: washes.hover,
       pressedAlpha: washes.pressed,
     );
+    // The error status (field error text and border, the destructive
+    // banner): a status role like [info].
+    final error = statusRole(base.error);
     final secondary = CoilColorRole(
       fill: neutral(base.secondary.fill),
       hover: neutral(base.secondary.hover),
@@ -238,6 +241,7 @@ class CoilColors with Diagnosticable {
       scrim: base.scrim,
       secondary: secondary,
       destructive: destructive,
+      error: error,
       info: statusRole(base.info),
       success: statusRole(base.success),
       warning: statusRole(base.warning),
@@ -269,6 +273,7 @@ class CoilColors with Diagnosticable {
     required Color scrim,
     required CoilColorRole secondary,
     required CoilColorRole destructive,
+    required CoilColorRole error,
     required CoilColorRole info,
     required CoilColorRole success,
     required CoilColorRole warning,
@@ -301,7 +306,7 @@ class CoilColors with Diagnosticable {
       brand: brand,
       brandInk: tokens.ink,
       textSelection: tokens.textSelection,
-      cursor: tokens.ring,
+      mark: _markFor(selectionStyle, foreground, tokens.ring, brand),
       shadowColor: shadowColor,
       scrim: scrim,
       primary: primary,
@@ -321,6 +326,7 @@ class CoilColors with Diagnosticable {
       ),
       accent: tokens.accent,
       destructive: destructive,
+      error: error,
       info: info,
       success: success,
       warning: warning,
@@ -341,6 +347,21 @@ class CoilColors with Diagnosticable {
     final b = CoilColorMix.toOklch(background).l;
     if ((f - b).abs() < 1e-6) return 0.6;
     return ((m - b) / (f - b)).clamp(0.0, 1.0);
+  }
+
+  /// The mark color for a selection preset: the brand mark under the brand
+  /// presets (a chromatic brand), [foreground] otherwise.
+  static Color _markFor(
+    CoilSelection style,
+    Color foreground,
+    Color ring,
+    Color brand,
+  ) {
+    final chromatic = CoilColorMix.toOklch(brand).c >= brandChromaFloor;
+    return switch (style) {
+      CoilSelection.brand || CoilSelection.brandSolid when chromatic => ring,
+      _ => foreground,
+    };
   }
 
   static CoilColorRole _selectionFor(
@@ -424,17 +445,17 @@ class CoilColors with Diagnosticable {
   /// Status washes: 8 % at rest, 12 % under the pointer, 16 % pressed.
   static const _statusAlphas = (fill: 0.08, hover: 0.12, pressed: 0.16);
 
-  /// The destructive wash: 15 % at rest, 25 % under the pointer and pressed
-  /// in light, 20 % and 30 % in dark.
+  /// The destructive button's wash: 15 % at rest and pressed, 25 % under the
+  /// pointer (and held selected) in light; 20 % and 30 % in dark.
   static const _destructiveLightAlphas = (
     fill: 0.15,
     hover: 0.25,
-    pressed: 0.25,
+    pressed: 0.15,
   );
   static const _destructiveDarkAlphas = (
     fill: 0.20,
     hover: 0.30,
-    pressed: 0.30,
+    pressed: 0.20,
   );
 
   /// The light theme (`light-dark()` first arguments).
@@ -464,7 +485,7 @@ class CoilColors with Diagnosticable {
     brand: Color(0xFF6B97FF),
     brandInk: Color(0xFF3E65C8), // brand, darkened to 4.5 : 1 on its wash
     textSelection: Color(0x4D6B97FF), // brand at 30 %
-    cursor: Color(0xFF618DF4),
+    mark: Color(0xFF171717),
     shadowColor: Color(0x0F000000), // rgb(0 0 0 / 0.06)
     scrim: Color.from(alpha: 0.2, red: 0, green: 0, blue: 0),
     primary: CoilColorRole(
@@ -503,11 +524,18 @@ class CoilColors with Diagnosticable {
       onMuted: Color(0xFFB8CCFA),
     ),
     destructive: CoilColorRole(
-      fill: Color(0x26C10007),
-      hover: Color(0x40C10007),
-      pressed: Color(0x40C10007),
+      fill: Color(0x26FB2C36), // tailwind v4 red-500 at 15 %
+      hover: Color(0x40FB2C36),
+      pressed: Color(0x26FB2C36),
       on: Color(0xFFC10007), // tailwind v4 red-700
       onMuted: Color(0x80C10007),
+    ),
+    error: CoilColorRole(
+      fill: Color(0x14EF4444),
+      hover: Color(0x1FEF4444),
+      pressed: Color(0x29EF4444),
+      on: Color(0xFFEF4444),
+      onMuted: Color(0x80EF4444),
     ),
     info: CoilColorRole(
       fill: Color(0x143B82F6),
@@ -559,7 +587,7 @@ class CoilColors with Diagnosticable {
     brand: Color(0xFF6B97FF),
     brandInk: Color(0xFF98B8FF), // brand, lightened to 4.5 : 1 on its wash
     textSelection: Color(0x4D6B97FF), // brand at 30 %
-    cursor: Color(0xFF6B97FF),
+    mark: Color(0xFFF5F5F5),
     shadowColor: Color(0x0F000000),
     scrim: Color.from(alpha: 0.3, red: 0, green: 0, blue: 0),
     primary: CoilColorRole(
@@ -598,11 +626,18 @@ class CoilColors with Diagnosticable {
       onMuted: Color(0xFFCEDCFF),
     ),
     destructive: CoilColorRole(
-      fill: Color(0x33FF6467),
-      hover: Color(0x4DFF6467),
-      pressed: Color(0x4DFF6467),
+      fill: Color(0x33FB2C36), // tailwind v4 red-500 at 20 %
+      hover: Color(0x4DFB2C36),
+      pressed: Color(0x33FB2C36),
       on: Color(0xFFFF6467), // tailwind v4 red-400
       onMuted: Color(0x80FF6467),
+    ),
+    error: CoilColorRole(
+      fill: Color(0x14FCA5A5),
+      hover: Color(0x1FFCA5A5),
+      pressed: Color(0x29FCA5A5),
+      on: Color(0xFFFCA5A5),
+      onMuted: Color(0x80FCA5A5),
     ),
     info: CoilColorRole(
       fill: Color(0x1493C5FD),
@@ -704,8 +739,14 @@ class CoilColors with Diagnosticable {
   /// The highlight behind selected text: [brand] at 30 %.
   final Color textSelection;
 
-  /// The text cursor. The [ring] by default.
-  final Color cursor;
+  /// The color of checked marks and the caret: the selected radio's dot, the
+  /// checkbox's tick, and the text cursor.
+  ///
+  /// [foreground] under the neutral and inverse [selection] presets; the 3 : 1
+  /// brand mark ([ring]) under [CoilSelection.brand] and
+  /// [CoilSelection.brandSolid] (a grey brand falls back to [foreground]).
+  /// The switch's on track is [accent], whatever the preset.
+  final Color mark;
 
   /// `--shadow-color`.
   final Color shadowColor;
@@ -749,10 +790,16 @@ class CoilColors with Diagnosticable {
   /// near-black by APCA.
   final CoilColorRole accent;
 
-  /// Destructive actions and errors: [CoilColorRole.on] is the red label
-  /// (4.5 : 1, also field error text), [CoilColorRole.fill], `hover`, and
-  /// `pressed` its washes, and [CoilColorRole.onMuted] the error border.
+  /// The destructive button: [CoilColorRole.on] is the red label (4.5 : 1),
+  /// and [CoilColorRole.fill], `hover`, and `pressed` its red washes. Error
+  /// text and borders are [error].
   final CoilColorRole destructive;
+
+  /// An error status, like [info]: [CoilColorRole.on] is the red of field
+  /// error text and the destructive banner's icon, [CoilColorRole.fill] the
+  /// banner's wash, and [CoilColorRole.onMuted] the error border of a field,
+  /// checkbox, or input.
+  final CoilColorRole error;
 
   /// An informational status: a wash, with [CoilColorRole.on] the hue held
   /// to 3 : 1 against the page.
@@ -799,7 +846,7 @@ class CoilColors with Diagnosticable {
       brand: c(a.brand, b.brand),
       brandInk: c(a.brandInk, b.brandInk),
       textSelection: c(a.textSelection, b.textSelection),
-      cursor: c(a.cursor, b.cursor),
+      mark: c(a.mark, b.mark),
       shadowColor: c(a.shadowColor, b.shadowColor),
       scrim: c(a.scrim, b.scrim),
       primary: r(a.primary, b.primary),
@@ -808,6 +855,7 @@ class CoilColors with Diagnosticable {
       selection: r(a.selection, b.selection),
       accent: r(a.accent, b.accent),
       destructive: r(a.destructive, b.destructive),
+      error: r(a.error, b.error),
       info: r(a.info, b.info),
       success: r(a.success, b.success),
       warning: r(a.warning, b.warning),
@@ -819,7 +867,7 @@ class CoilColors with Diagnosticable {
   /// Returns a copy with the given tokens replaced.
   ///
   /// Tokens derived from others are derived again, unless you pass them too:
-  /// change the brand with `copyWith(brand: …)` and [ring], [cursor],
+  /// change the brand with `copyWith(brand: …)` and [ring], [mark],
   /// [textSelection], [brandInk], [brandFill], [accent], and [selection]
   /// follow it (by [brandFillPolicy], the one given here or this palette's);
   /// change [foreground] and [border], [borderStrong] and [primary] follow;
@@ -842,7 +890,7 @@ class CoilColors with Diagnosticable {
     Color? brand,
     Color? brandInk,
     Color? textSelection,
-    Color? cursor,
+    Color? mark,
     Color? shadowColor,
     Color? scrim,
     CoilColorRole? primary,
@@ -851,6 +899,7 @@ class CoilColors with Diagnosticable {
     CoilColorRole? selection,
     CoilColorRole? accent,
     CoilColorRole? destructive,
+    CoilColorRole? error,
     CoilColorRole? info,
     CoilColorRole? success,
     CoilColorRole? warning,
@@ -935,7 +984,11 @@ class CoilColors with Diagnosticable {
       textSelection:
           textSelection ??
           (rebrand ? tokens!.textSelection : this.textSelection),
-      cursor: cursor ?? (ring != null || rebrand ? newRing : this.cursor),
+      mark:
+          mark ??
+          (restyle || ring != null
+              ? _markFor(newStyle, newForeground, newRing, newBrand)
+              : this.mark),
       shadowColor: shadowColor ?? this.shadowColor,
       scrim: scrim ?? this.scrim,
       primary: newPrimary,
@@ -963,6 +1016,7 @@ class CoilColors with Diagnosticable {
               ? tokens?.accent ?? _accentOf(newRing, strength)
               : this.accent),
       destructive: destructive ?? this.destructive,
+      error: error ?? this.error,
       info: info ?? this.info,
       success: success ?? this.success,
       warning: warning ?? this.warning,
@@ -1205,7 +1259,7 @@ class CoilColors with Diagnosticable {
   ///
   /// The theme's high contrast also strengthens the focus ring.
   ///
-  /// [brandFill], [brandInk], [ring], [cursor], [accent], [textSelection],
+  /// [brandFill], [brandInk], [ring], [mark], [accent], [textSelection],
   /// and [selection] take the [CoilBrandFill.accessible] values, whatever
   /// the theme chose, and [brandFillPolicy] says so; [brand] itself is kept.
   CoilColors highContrast() {
@@ -1226,7 +1280,7 @@ class CoilColors with Diagnosticable {
       brandFill: tokens.fill,
       brandInk: tokens.ink,
       ring: tokens.ring,
-      cursor: tokens.ring,
+      mark: _markFor(selectionStyle, foreground, tokens.ring, brand),
       accent: tokens.accent,
       textSelection: tokens.textSelection,
       brandFillPolicy: CoilBrandFill.accessible,
@@ -1264,7 +1318,7 @@ class CoilColors with Diagnosticable {
       other.brand == brand &&
       other.brandInk == brandInk &&
       other.textSelection == textSelection &&
-      other.cursor == cursor &&
+      other.mark == mark &&
       other.shadowColor == shadowColor &&
       other.scrim == scrim &&
       other.primary == primary &&
@@ -1273,6 +1327,7 @@ class CoilColors with Diagnosticable {
       other.selection == selection &&
       other.accent == accent &&
       other.destructive == destructive &&
+      other.error == error &&
       other.info == info &&
       other.success == success &&
       other.warning == warning &&
@@ -1297,7 +1352,7 @@ class CoilColors with Diagnosticable {
     brand,
     brandInk,
     textSelection,
-    cursor,
+    mark,
     shadowColor,
     scrim,
     primary,
@@ -1306,6 +1361,7 @@ class CoilColors with Diagnosticable {
     selection,
     accent,
     destructive,
+    error,
     info,
     success,
     warning,

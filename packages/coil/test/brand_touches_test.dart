@@ -76,8 +76,8 @@ void main() {
 
               // Off: today's neutral tokens, exactly.
               final off = _selection(theme);
-              expect(off.dot, colors.ring, reason: reason);
-              expect(off.cursor, colors.ring, reason: reason);
+              expect(off.dot, colors.foreground, reason: reason);
+              expect(off.cursor, colors.foreground, reason: reason);
               expect(off.rawTabPill, colors.pressed, reason: reason);
               expect(off.tabLabel, colors.foreground, reason: reason);
               expect(off.rawSegment, colors.pressed, reason: reason);
@@ -207,7 +207,7 @@ void main() {
     final colors = CoilThemeData.light.colors;
     final out = _selection(outside);
     final ins = _selection(inside);
-    expect(out.dot, colors.ring);
+    expect(out.dot, colors.foreground);
     expect(out.rawTabPill, colors.pressed);
     expect(out.rawSegment, colors.pressed);
     final brand = colors.withSelection(CoilSelection.brand);

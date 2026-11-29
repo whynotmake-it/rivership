@@ -43,7 +43,7 @@ class CoilBannerStyle extends CoilComponentStyle<CoilBannerStyle> {
       CoilBannerStatus.info => (c.info.fill, c.info.on),
       CoilBannerStatus.success => (c.success.fill, c.success.on),
       CoilBannerStatus.warning => (c.warning.fill, c.warning.on),
-      CoilBannerStatus.destructive => (c.destructive.fill, c.destructive.on),
+      CoilBannerStatus.destructive => (c.error.fill, c.error.on),
     };
     final compact = metrics.size == CoilSize.compact;
     final text = theme.typography.resolve(metrics.tier, metrics.size);

@@ -86,8 +86,9 @@ A surface opened from another surface sits **level + 2** for popovers and sheets
 | `secondary` | black 8 % (dark white 25 %) wash, 6.5 % (20 %) hovered, `foreground` | the secondary button, the sheet's close button |
 | `brandFill` | the accessible brand fill under white or near-black | the brand button, the solid brand badge |
 | `selection` | the `pressed` wash under `foreground` (a `CoilSelection` preset) | the selected row of a sidebar, menu, list, table, or calendar; the tab pill; toggle segments |
-| `accent` | `ring` as `fill`; `on` is white or near-black by APCA | the switch's on track, the radio's dot, the checkbox tick |
-| `destructive` | red-700 (dark red-400) washes at 15 / 25 % (dark 20 / 30 %); `on` is the label red (4.5 : 1, also field error text); `onMuted` is `on` at 50 % (the error border) | the destructive button, errors |
+| `accent` | `ring` as `fill`; `on` is white or near-black by APCA | the switch's on track |
+| `destructive` | red-500 washes at 15 / 25 / 15 % (dark 20 / 30 / 20 %); `on` is the label red (red-700, dark red-400, 4.5 : 1) | the destructive button |
+| `error` | `#EF4444` (dark `#FCA5A5`) as an 8 / 12 / 16 % wash; `on` is the red itself, `onMuted` is it at 50 % | field error text, the error border of a field, checkbox, or input, the destructive banner (wash and icon) |
 | `info` / `success` / `warning` | the status color at 8 / 12 / 16 %; `on` is the status color held to 3 : 1 against the page | the banner |
 
 ### 2.4 Brand
@@ -96,7 +97,7 @@ A surface opened from another surface sits **level + 2** for popovers and sheets
 |---|---|---|---|
 | `brand` | `#6B97FF` | `#6B97FF` | the seed, as given, always present: drop targets, the InputCopy flash, the today-dot in Calendar, the brand badge's dot |
 | `ring` | `#618DF4` | `brand` | brand as a mark: the focus ring and the source of `accent`, at least 3 : 1 on surfaces 1 to 5 |
-| `cursor` | `ring` | `ring` | the text cursor |
+| `mark` | `foreground` (the brand presets: `ring`) | same | the selected radio's dot, the checkbox tick, and the text cursor |
 | `textSelection` | `brand` 30 % | same | selected text, and the InputCopy flash |
 | `brandInk` | `#3E65C8` | `#98B8FF` | brand as text: the label of the brand selection presets |
 | `brandFill.fill` / `.on` | `#4168CB` / white | `#4168CB` / white | a surface that carries text on the brand |
@@ -115,7 +116,7 @@ A surface opened from another surface sits **level + 2** for popovers and sheets
 | `inverse` | the `primary` role: `foreground` as a fill under the page color (white on black in dark) |
 | `brandSolid` | the `brandFill` role |
 
-Components read `selection` and never ask which preset made it. The preset is stored (`selectionStyle`), so `copyWith(brand: ...)` derives it again, as it does `brandFill`. To change one part of an app, use `colors.withSelection(...)` in a nested theme, or override the token itself:
+The `mark` token follows the preset: `foreground` under `neutral` and `inverse`, the brand `ring` under `brand` and `brandSolid`. Components read `selection` and `mark` and never ask which preset made it; a selected item's label is `selection.on` and its secondary content `selection.onMuted`. The preset is stored (`selectionStyle`), so `copyWith(brand: ...)` derives it again, as it does `brandFill`. To change one part of an app, use `colors.withSelection(...)` in a nested theme, or override the token itself:
 
 ```dart
 CoilTheme.override(
@@ -135,7 +136,7 @@ CoilTheme.override(
 
 `brandInk`, `ring`, and the brand wash follow the brand-fill policy. In dark mode, the wash lifts a deep brand to Oklch lightness 0.5 and leans a yellow toward amber, since a thin brand over a dark page reads as a dark shade of it. Under `exact`, the ink and the ring are `brand`, and the wash is `brand` at 14 % (22 % in dark). High contrast forces the accessible values.
 
-High contrast always uses the accessible fill. `copyWith(brand: ...)` derives `brandFill`, `ring`, `cursor`, `accent`, `textSelection`, `brandInk`, and `selection` again unless you pass them too. Components read these tokens and never derive brand colors themselves.
+High contrast always uses the accessible fill. `copyWith(brand: ...)` derives `brandFill`, `ring`, `mark`, `accent`, `textSelection`, `brandInk`, and `selection` again unless you pass them too. Components read these tokens and never derive brand colors themselves.
 
 Color mixes in the helpers use **Oklab** (`CoilColorMix.oklab`). For example, primary hover is `foreground` 90 % into `background` and pressed is 80 % (`CoilColorRole.solid`). sRGB lerps look visibly different, so don't use them.
 
@@ -670,7 +671,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   | secondary | `secondary.fill` | `secondary.hover` | `secondary.pressed` | `secondary.on` |
   | tertiary | clear, hairline | `hover` | `pressed` | foreground |
   | ghost | clear | `hover` | `pressed` | muted → foreground |
-  | destructive | `destructive.fill` (15 %, dark 20 %) | `destructive.hover` (25 %, 30 %) | `destructive.pressed` (25 %, 30 %) | `destructive.on` |
+  | destructive | `destructive.fill` (15 %, dark 20 %) | `destructive.hover` (25 %, 30 %) | `destructive.pressed` (15 %, 20 %; held selected: the hover wash) | `destructive.on` |
 
 - **States:**
   - `loading`: at full strength, `Semantics(value: 'Loading')`. A spinner replaces the leading widget (or an icon-only button's icon) in place, at the same size. Without a leading widget, the spinner enters as a leading slot: the button grows by the spinner plus `buttonGap` and the label stays visible ("spinner Save").
@@ -707,10 +708,10 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### Checkbox
 
-- **Anatomy:** a box (1.5 px border); when checked, a bare tick in `accent.fill` with no box; a dash when null.
+- **Anatomy:** a box (1.5 px border); when checked, a bare tick in `mark` with no box; a dash when null.
 - **Sizes:** box 16 / 14 / 20 / 18, radius 5 / 4 / 6 / 5, glyph 18 / 16 / 22 / 20. Hit box 44 on touch. Inside a row, use `CoilCheckboxIndicator`, which has no hit box of its own.
 - **States:**
-  - unchecked: `border`; hover and press: `borderStrong` (so a finger, which never hovers, sees its press); invalid: `destructive.onMuted`;
+  - unchecked: `border`; hover and press: `borderStrong` (so a finger, which never hovers, sees its press); invalid: `error.onMuted`;
   - checked / indeterminate: border transparent; hover and press bring the `borderStrong` border back;
   - disabled: 50 %.
   - High contrast draws the box around the tick.
@@ -826,7 +827,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **States:**
   - **one selected fill (`selection.fill`) glides between rows** on `standard`;
   - the selected label is semibold foreground (with a ghost width);
-  - the selected radio's border is transparent and its dot is `accent.fill`;
+  - the selected radio's border is transparent and its dot is `mark`;
   - hover is the gliding highlight.
 - **Motion:** dot in from scale 0.3 + fade on `quick`, out on `fadeExit` (bespoke and short); selected fill `standard`.
 - **Keyboard:** roving focus, so the selected row is the tab stop. Arrows move *and* select, with wrapping; Home and End jump.

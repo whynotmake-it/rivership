@@ -520,7 +520,7 @@ class CoilTheme extends StatelessWidget {
           return DefaultTextStyle(
             style: textOf(context).body,
             child: DefaultSelectionStyle(
-              cursorColor: theme.colors.cursor,
+              cursorColor: theme.colors.mark,
               selectionColor: theme.colors.textSelection,
               // An override keeps the icon color it inherits, which the
               // component it sits in (a tooltip bubble, say) may have set.

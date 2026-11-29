@@ -255,7 +255,7 @@ class _JumpRail extends StatelessWidget {
                 track: colors.fill,
                 window: colors.brandFill.fill,
                 built: colors.brandInk,
-                walked: colors.destructive.on,
+                walked: colors.error.on,
                 trail: colors.ring,
               ),
             ),

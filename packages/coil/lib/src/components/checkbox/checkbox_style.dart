@@ -38,11 +38,11 @@ class CoilCheckboxStyle extends CoilComponentStyle<CoilCheckboxStyle> {
         // A press shows what hover does, so a finger sees it too.
         WidgetState.pressed: c.borderStrong,
         WidgetState.selected: c.border.withValues(alpha: 0),
-        WidgetState.error: c.destructive.onMuted,
+        WidgetState.error: c.error.onMuted,
         WidgetState.any: c.border,
       }),
       borderWidth: 1.5,
-      glyphColor: c.accent.fill,
+      glyphColor: c.mark,
       size: metrics.checkboxSize,
       radius: theme.shape == CoilShape.sharp ? 0 : metrics.checkboxRadius,
     );

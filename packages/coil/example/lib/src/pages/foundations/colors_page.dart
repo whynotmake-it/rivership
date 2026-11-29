@@ -43,7 +43,7 @@ final _brand = <_Token>[
   ('brand', (c) => c.brand),
   ('brandInk', (c) => c.brandInk),
   ('ring', (c) => c.ring),
-  ('cursor', (c) => c.cursor),
+  ('mark', (c) => c.mark),
   ('textSelection', (c) => c.textSelection),
 ];
 
@@ -57,6 +57,7 @@ final _roles = <_RoleToken>[
   ('selection', (c) => c.selection),
   ('accent', (c) => c.accent),
   ('destructive', (c) => c.destructive),
+  ('error', (c) => c.error),
   ('info', (c) => c.info),
   ('success', (c) => c.success),
   ('warning', (c) => c.warning),
@@ -97,7 +98,7 @@ class ColorsPage extends StatelessWidget {
         title: 'Brand',
         description:
             'The brand itself, untouched, plus the colors derived from it for '
-            'text (ink), marks (ring and cursor) and highlighted text.',
+            'text (ink), marks (ring and mark) and highlighted text.',
         tokens: _TokenGroup.brand,
       ),
       _RoleSection(),

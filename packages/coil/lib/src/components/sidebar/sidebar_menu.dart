@@ -715,7 +715,12 @@ class _Row extends StatelessWidget {
                             in touch
                                 ? item.actions.sublist(item.actions.length - 1)
                                 : item.actions)
-                          _ActionButton(action),
+                          if (selected)
+                            CoilSidebarSelectedRow(
+                              child: _ActionButton(action),
+                            )
+                          else
+                            _ActionButton(action),
                       ],
                     ),
                   if (item.trailing case final trailing?)

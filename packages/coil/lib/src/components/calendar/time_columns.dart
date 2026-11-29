@@ -348,6 +348,7 @@ class _CoilTimeColumnsState extends State<CoilTimeColumns> {
                         ':',
                         style: text.body.tabular.copyWith(
                           fontWeight: text.emphasis,
+                          color: CoilTheme.of(context).colors.selection.on,
                         ),
                       ),
                     ),
@@ -716,7 +717,10 @@ class _ColumnState extends State<_Column> {
                             _reported = index;
                             widget.onChanged?.call(index);
                           },
-                          childDelegate: _delegate(text),
+                          childDelegate: _delegate(
+                            text,
+                            CoilTheme.of(context).colors.selection.on,
+                          ),
                         ),
                       ),
                     ),
@@ -730,7 +734,7 @@ class _ColumnState extends State<_Column> {
     );
   }
 
-  ListWheelChildDelegate _delegate(CoilTextTheme text) {
+  ListWheelChildDelegate _delegate(CoilTextTheme text, Color on) {
     final rows = [
       for (var i = 0; i < widget.count; i++)
         Center(
@@ -739,7 +743,10 @@ class _ColumnState extends State<_Column> {
             maxLines: 1,
             softWrap: false,
             style: i == widget.index
-                ? text.body.tabular.copyWith(fontWeight: text.emphasis)
+                ? text.body.tabular.copyWith(
+                    fontWeight: text.emphasis,
+                    color: on,
+                  )
                 : text.muted.body.tabular,
           ),
         ),

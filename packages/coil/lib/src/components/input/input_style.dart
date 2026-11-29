@@ -47,7 +47,7 @@ class CoilInputStyle extends CoilComponentStyle<CoilInputStyle> {
       }),
       border: WidgetStateProperty<Color?>.fromMap({
         WidgetState.focused: c.borderStrong,
-        WidgetState.error: c.destructive.onMuted,
+        WidgetState.error: c.error.onMuted,
         WidgetState.any: c.border,
       }),
       textStyle: theme.typography
@@ -55,7 +55,7 @@ class CoilInputStyle extends CoilComponentStyle<CoilInputStyle> {
           .field
           .copyWith(color: c.foreground),
       placeholder: c.mutedForeground,
-      cursorColor: c.cursor,
+      cursorColor: c.mark,
       cursorWidth: 1,
       selectionColor: c.textSelection,
       radius: radii.item,

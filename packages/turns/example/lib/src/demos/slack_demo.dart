@@ -1093,7 +1093,7 @@ class _UnreadDivider extends StatelessWidget {
         children: [
           Expanded(
             child: ColoredBox(
-              color: colors.destructive.on.withValues(alpha: 0.75),
+              color: colors.destructive.fill.withValues(alpha: 0.75),
               child: const SizedBox(height: 1.5),
             ),
           ),

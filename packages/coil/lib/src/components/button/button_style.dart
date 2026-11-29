@@ -79,7 +79,13 @@ class CoilButtonStyle extends CoilComponentStyle<CoilButtonStyle> {
         }),
       ),
       CoilButtonVariant.destructive => (
-        fills(c.destructive),
+        WidgetStateProperty<Color?>.fromMap({
+          // Held selected looks as hovered; a press shows the rest wash.
+          WidgetState.selected: c.destructive.hover,
+          WidgetState.pressed: c.destructive.pressed,
+          WidgetState.hovered: c.destructive.hover,
+          WidgetState.any: c.destructive.fill,
+        }),
         WidgetStatePropertyAll<Color?>(c.destructive.on),
       ),
     };

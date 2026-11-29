@@ -20,7 +20,7 @@ Map<String, Color> _tokens(CoilColors c) => {
   'brand': c.brand,
   'brandInk': c.brandInk,
   'textSelection': c.textSelection,
-  'cursor': c.cursor,
+  'mark': c.mark,
   'shadowColor': c.shadowColor,
   for (final (name, role) in [
     ('primary', c.primary),
@@ -29,6 +29,7 @@ Map<String, Color> _tokens(CoilColors c) => {
     ('selection', c.selection),
     ('accent', c.accent),
     ('destructive', c.destructive),
+    ('error', c.error),
     ('info', c.info),
     ('success', c.success),
     ('warning', c.warning),
@@ -44,6 +45,7 @@ Map<String, Color> _tokens(CoilColors c) => {
 /// The colors of status roles that are held against the page.
 const _statusTokens = [
   'destructive.on',
+  'error.on',
   'info.on',
   'success.on',
   'warning.on',

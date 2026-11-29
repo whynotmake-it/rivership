@@ -1304,7 +1304,7 @@ class _SearchField extends StatelessWidget {
                               .resolve(metrics.tier, metrics.size)
                               .body)
                       .copyWith(color: colors.foreground),
-              cursorColor: colors.cursor,
+              cursorColor: colors.mark,
               textInputAction: TextInputAction.search,
               autocorrect: false,
               onSubmitted: (_) => onSubmitted(),

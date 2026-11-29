@@ -414,7 +414,12 @@ class _CoilTimeFieldState extends State<CoilTimeField> {
                     ),
                   ),
                 ),
-                Text(text, style: textStyle),
+                Text(
+                  text,
+                  style: active
+                      ? textStyle.copyWith(color: theme.colors.selection.on)
+                      : textStyle,
+                ),
               ],
             ),
           ),

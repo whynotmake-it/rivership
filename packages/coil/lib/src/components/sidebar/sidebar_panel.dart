@@ -151,6 +151,21 @@ class CoilSidebarBar extends StatelessWidget {
   }
 }
 
+/// Marks the subtree as a selected sidebar row, so its actions read the
+/// selection role's colors.
+class CoilSidebarSelectedRow extends InheritedWidget {
+  /// Creates the marker.
+  const CoilSidebarSelectedRow({required super.child, super.key});
+
+  /// Whether [context] is inside a selected row.
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CoilSidebarSelectedRow>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(CoilSidebarSelectedRow oldWidget) => false;
+}
+
 /// The sidebar's icon button: a 24 square with a 16 icon, used in bars,
 /// group labels and rows so every action lines up on one rhythm.
 ///
@@ -205,6 +220,13 @@ class CoilSidebarAction extends StatelessWidget {
       theme.shape.radii(metrics.tier).item,
     );
     final size = look.actionSize!;
+    // On a selected row the button sits on the selection fill.
+    final onSelection = CoilSidebarSelectedRow.of(context);
+    final rest = onSelection
+        ? colors.selection.onMuted
+        : colors.mutedForeground;
+    final onColor = onSelection ? colors.selection.on : colors.foreground;
+    final wash = onSelection ? colors.selection.hover : colors.hover;
     Widget button = Semantics(
       container: true,
       button: true,
@@ -230,8 +252,8 @@ class CoilSidebarAction extends StatelessWidget {
                   dimension: size,
                   child: DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: colors.hover.withValues(
-                        alpha: colors.hover.a * t.clamp(0, 1),
+                      color: wash.withValues(
+                        alpha: wash.a * t.clamp(0, 1),
                       ),
                       shape: RoundedSuperellipseBorder(borderRadius: radius),
                     ),
@@ -240,11 +262,7 @@ class CoilSidebarAction extends StatelessWidget {
                         data: IconThemeData(
                           size: 16,
                           applyTextScaling: true,
-                          color: Color.lerp(
-                            colors.mutedForeground,
-                            colors.foreground,
-                            t.clamp(0, 1),
-                          ),
+                          color: Color.lerp(rest, onColor, t.clamp(0, 1)),
                           weight:
                               CoilIconWeight.rest +
                               (CoilIconWeight.emphasis - CoilIconWeight.rest) *
