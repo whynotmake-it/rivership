@@ -48,9 +48,9 @@ class _StepperPageState extends State<StepperPage> {
     title: 'Stepper',
     summary:
         'Minus and plus move to the previous or next step, and a tap on the '
-        'number lets you type any value. Wrapped in a scrub source, holding '
-        'it turns it into a slider that follows your finger from where it '
-        'is.',
+        'number lets you type any value. Wrapped in a scrub source, dragging '
+        'it sideways (or holding it) turns it into a slider that follows '
+        'your finger from where it is.',
     hero: const SetLoggerDemo(),
     usage: '''
 CoilScrubScope(
@@ -97,9 +97,11 @@ CoilScrubScope(
       ),
       CatalogNote(
         'Scrubbing',
-        'Hold the stepper still for a moment and drag. The slider starts '
-            'where the value is and moves only once your finger does, by how '
-            'far it travels, however the layout changes meanwhile.',
+        'Drag the stepper sideways, or hold it still for a moment and '
+            'drag. The slider starts where the value is and moves by how far '
+            'your finger travels, measured against the width it grows into, '
+            'so it keeps pace however the layout changes meanwhile. A tap '
+            'still steps, and a number being typed keeps its own drags.',
       ),
     ],
     children: [

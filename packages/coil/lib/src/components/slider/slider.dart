@@ -312,9 +312,11 @@ class CoilSlider extends StatelessWidget {
   /// by the scrubbing finger (see [CoilSliderDrag.relative]).
   ///
   /// Get one from [CoilScrubScope.of]. The slider can appear after the scrub
-  /// started: it picks it up where it is, and the value moves only once the
-  /// finger does. Each move counts at the track's width at that moment, so a
-  /// slider that grows while it is scrubbed keeps up with the finger.
+  /// started: it picks it up from the scrub's origin, so the travel of the
+  /// drag that started it counts too (a hold starts still). The finger's
+  /// travel counts against the track the slider has at the scope's full
+  /// width ([CoilScrub.extent]), so a slider that grows into the scope while
+  /// it is scrubbed keeps pace with the finger from the start.
   ///
   /// The scrub calls [onChangeStart] when it starts driving the slider and
   /// [onChangeEnd] when the finger lifts.

@@ -26,7 +26,11 @@ final _weights = [for (var w = 20.0; w <= 120; w += 2.5) w];
 /// A weight and a reps stepper; holding the weight replaces both with a
 /// full-width weight slider driven by the scrub.
 class _SetLogger extends StatefulWidget {
-  const _SetLogger();
+  const _SetLogger({this.grow = false});
+
+  /// Whether the slider grows from half the row to all of it, as the
+  /// stepper makes room, instead of taking it at once.
+  final bool grow;
 
   @override
   State<_SetLogger> createState() => _SetLoggerState();
@@ -42,15 +46,24 @@ class _SetLoggerState extends State<_SetLogger> {
   Widget build(BuildContext context) => CoilScrubScope(
     child: Builder(
       builder: (context) => scrubbing
-          ? CoilSlider(
-              semanticLabel: 'Weight',
-              min: 20,
-              max: 120,
-              steps: _weights,
-              value: weight,
-              onChanged: (v) => setState(() => weight = v),
-              onChangeEnd: (v) => log.add('end $v'),
-              scrub: CoilScrubScope.of(context),
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: widget.grow ? 0.5 : 1, end: 1),
+                duration: const Duration(milliseconds: 300),
+                builder: (context, f, child) =>
+                    FractionallySizedBox(widthFactor: f, child: child),
+                child: CoilSlider(
+                  semanticLabel: 'Weight',
+                  min: 20,
+                  max: 120,
+                  steps: _weights,
+                  value: weight,
+                  onChanged: (v) => setState(() => weight = v),
+                  onChangeEnd: (v) => log.add('end $v'),
+                  scrub: CoilScrubScope.of(context),
+                ),
+              ),
             )
           : Row(
               children: [
@@ -248,6 +261,70 @@ void main() {
     await tester.pump();
     expect(state.weight, 62.5, reason: 'the held button does not fire');
     expect(state.log, ['start', 'end 62.5']);
+  });
+
+  testWidgets('a sideways drag scrubs at once, counting the travel that '
+      'started it', (tester) async {
+    await tester.pumpWidget(_app(const _SetLogger()));
+    final state = tester.state<_SetLoggerState>(find.byType(_SetLogger));
+
+    final finger = await tester.startGesture(tester.getCenter(find.text('60')));
+    await finger.moveBy(const Offset(10, 0));
+    await tester.pump();
+    expect(state.log, isEmpty, reason: 'within the slop, nothing yet');
+    // Past the slop: a scrub, with no wait. The scope (360) spans 20..120 kg,
+    // so the 20 px travelled so far is 5.6 kg, the nearest step 65.
+    await finger.moveBy(const Offset(10, 0));
+    await tester.pump();
+    expect(state.log, ['start']);
+    await tester.pump();
+    expect(state.weight, 65);
+    await finger.moveBy(const Offset(16, 0));
+    await tester.pump();
+    expect(state.weight, 70, reason: '36 px is 10 kg');
+    await finger.up();
+    await tester.pump();
+    expect(state.log.last, 'end 70.0');
+  });
+
+  testWidgets('a slider growing into the scope keeps pace with the finger', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(const _SetLogger(grow: true)));
+    final state = tester.state<_SetLoggerState>(find.byType(_SetLogger));
+
+    final finger = await tester.startGesture(tester.getCenter(find.text('60')));
+    await finger.moveBy(const Offset(20, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    // Half grown: the travel still counts against the full width, 36 px for
+    // 10 kg, not against the half-width track it has now.
+    expect(tester.getSize(find.byType(CoilSlider)).width, lessThan(300));
+    await finger.moveBy(const Offset(16, 0));
+    await tester.pump();
+    expect(state.weight, 70);
+    await finger.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a drag in a number being typed selects, and does not scrub', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(const _SetLogger()));
+    final state = tester.state<_SetLoggerState>(find.byType(_SetLogger));
+
+    await tester.tap(find.text('60'));
+    await tester.pump();
+    expect(find.byType(EditableText), findsOneWidget);
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byType(EditableText)),
+    );
+    await finger.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await finger.up();
+    await tester.pump();
+    expect(state.log, isEmpty);
+    expect(find.byType(CoilSlider), findsNothing);
   });
 
   testWidgets('a relative slider leaves the value on a press and drags it', (
