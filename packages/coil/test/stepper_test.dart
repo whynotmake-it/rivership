@@ -146,6 +146,33 @@ void main() {
     expect(state.reps, 1);
   });
 
+  testWidgets('in a field, the label opens the number for typing', (
+    tester,
+  ) async {
+    var weight = 60.0;
+    await tester.pumpWidget(
+      _app(
+        StatefulBuilder(
+          builder: (context, setState) => CoilField(
+            label: const Text('Weight'),
+            child: CoilStepper(
+              value: weight,
+              step: 2.5,
+              onChanged: (v) => setState(() => weight = v),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Weight'));
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '64');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(weight, 64);
+  });
+
   testWidgets('holding the stepper scrubs it from where it is, in a list', (
     tester,
   ) async {

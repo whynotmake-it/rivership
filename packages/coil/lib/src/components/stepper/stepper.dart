@@ -10,6 +10,29 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
+/// The animated parts of a [CoilStepper], as Motor tracks.
+///
+/// Use these as keys of [CoilStepper.motions] or [CoilStepperStyle.motions].
+final class CoilStepperTrack<T extends Object> extends Track<T> {
+  CoilStepperTrack._(super.converter, {required String super.debugLabel});
+
+  /// The outline color.
+  ///
+  /// Defaults to [CoilMotion.fade].
+  static final border = CoilStepperTrack<Color>._(
+    .colorRgb,
+    debugLabel: 'CoilStepper.border',
+  );
+
+  /// The background color.
+  ///
+  /// Defaults to [CoilMotion.fade].
+  static final fill = CoilStepperTrack<Color>._(
+    .colorRgb,
+    debugLabel: 'CoilStepper.fill',
+  );
+}
+
 /// How a [CoilStepper] puts the number and its buttons together.
 enum CoilStepperVariant {
   /// An outlined field like an input, with the buttons inside its edge.
@@ -49,6 +72,7 @@ class CoilStepperButton {
     required this.onPressed,
     required this.icon,
     required this.semanticLabel,
+    required this.focusNode,
   });
 
   /// Whether this is the plus (true) or the minus (false).
@@ -62,6 +86,10 @@ class CoilStepperButton {
 
   /// The button's name for assistive technology, such as "Increase Weight".
   final String semanticLabel;
+
+  /// A focus node that Tab skips: the stepper is one tab stop, and the
+  /// arrow keys step it. Give it to the button.
+  final FocusNode focusNode;
 }
 
 /// A number with a minus and a plus button, which can also be typed.
@@ -79,6 +107,11 @@ class CoilStepperButton {
 /// [min] and [max]. Enter, Done or leaving the field applies it, and Escape
 /// leaves the value as it was. Up and down arrows on the focused number step
 /// it.
+///
+/// The stepper is one tab stop, the number: Tab skips the buttons, as it
+/// does a slider's track. Keyboard focus rings the whole stepper. Inside a
+/// [CoilField], it takes the field's invalid state, and a tap on the label
+/// opens the number for typing.
 ///
 /// To scrub the value by holding the stepper and dragging, wrap it in a
 /// [CoilScrubSource] and drive a [CoilSlider] with the same steps from the
@@ -101,10 +134,13 @@ class CoilStepper extends StatefulWidget {
     this.variant = CoilStepperVariant.field,
     this.buttonVariant,
     this.buttonBuilder,
+    this.invalid = false,
     this.size,
     this.focusNode,
+    this.autofocus = false,
     this.style,
     this.motion,
+    this.motions,
     this.semanticLabel,
     this.increaseLabel = 'Increase',
     this.decreaseLabel = 'Decrease',
@@ -176,19 +212,33 @@ class CoilStepper extends StatefulWidget {
   final Widget Function(BuildContext context, CoilStepperButton button)?
   buttonBuilder;
 
+  /// Shows the invalid outline (typing wins).
+  ///
+  /// A [CoilField] with an error sets this for you.
+  final bool invalid;
+
   /// Pins the stepper to one size step.
   ///
   /// Null follows [CoilAdaptiveScope].
   final CoilSize? size;
 
-  /// The focus node of the number.
+  /// The focus node of the number, the stepper's one tab stop.
   final FocusNode? focusNode;
+
+  /// Whether the number takes focus when first built.
+  final bool autofocus;
 
   /// Overrides for this stepper's look.
   final CoilStepperStyle? style;
 
-  /// Overrides the theme's motion tokens for this instance.
+  /// Overrides the theme's motion tokens ([CoilThemeData.motion]) for this
+  /// instance.
   final CoilMotion? motion;
+
+  /// Per-part motions for this instance, keyed by [CoilStepperTrack]s.
+  ///
+  /// They win over the style's [CoilStepperStyle.motions] and the tokens.
+  final Map<CoilStepperTrack<Object>, Motion>? motions;
 
   /// What the value is, for assistive technology, such as "Weight".
   ///
@@ -266,12 +316,26 @@ class _CoilStepperState extends State<CoilStepper> {
   FocusNode get _focus =>
       widget.focusNode ?? (_ownFocus ??= FocusNode(debugLabel: 'CoilStepper'));
 
+  /// The number's hover and focus, which the whole box shows.
+  final _numberStates = WidgetStatesController();
+
+  /// The buttons' nodes: Tab skips them, so the stepper is one stop.
+  final _decreaseFocus = FocusNode(
+    debugLabel: 'CoilStepper.decrease',
+    skipTraversal: true,
+  );
+  final _increaseFocus = FocusNode(
+    debugLabel: 'CoilStepper.increase',
+    skipTraversal: true,
+  );
+
   bool get _enabled => widget.onChanged != null;
 
   @override
   void initState() {
     super.initState();
     _fieldFocus.addListener(_onFieldFocus);
+    _numberStates.addListener(_onNumberStates);
   }
 
   @override
@@ -279,10 +343,17 @@ class _CoilStepperState extends State<CoilStepper> {
     _fieldFocus
       ..removeListener(_onFieldFocus)
       ..dispose();
+    _numberStates
+      ..removeListener(_onNumberStates)
+      ..dispose();
+    _decreaseFocus.dispose();
+    _increaseFocus.dispose();
     _text.dispose();
     _ownFocus?.dispose();
     super.dispose();
   }
+
+  void _onNumberStates() => setState(() {});
 
   @override
   void didUpdateWidget(CoilStepper oldWidget) {
@@ -387,10 +458,20 @@ class _CoilStepperState extends State<CoilStepper> {
       metrics,
       variant,
     ).merge(CoilTheme.styleOf<CoilStepperStyle>(context)).merge(widget.style);
+    final invalid =
+        widget.invalid || (CoilFieldScope.maybeOf(context)?.invalid ?? false);
+    final number = _numberStates.value;
+    final hovered =
+        _enabled && !_editing && number.contains(WidgetState.hovered);
     final states = <WidgetState>{
       if (_editing) WidgetState.focused,
+      if (hovered) WidgetState.hovered,
+      if (invalid) WidgetState.error,
       if (!_enabled) WidgetState.disabled,
     };
+    // Keyboard focus on the number rings the whole stepper, as a slider's
+    // row does; typing shows in the outline instead, as an input's does.
+    final ringed = !_editing && number.contains(WidgetState.focused);
     final value = widget.value;
     final down = _enabled ? _next(value, -1) : null;
     final up = _enabled ? _next(value, 1) : null;
@@ -410,6 +491,7 @@ class _CoilStepperState extends State<CoilStepper> {
           increase ? CoilIconRole.increment : CoilIconRole.decrement,
         ),
         semanticLabel: label == null ? name : '$name $label',
+        focusNode: increase ? _increaseFocus : _decreaseFocus,
       );
       final custom = widget.buttonBuilder;
       if (custom != null) return custom(context, spec);
@@ -426,6 +508,7 @@ class _CoilStepperState extends State<CoilStepper> {
               variant: buttonVariant,
               size: CoilSize.compact,
               semanticLabel: spec.semanticLabel,
+              focusNode: spec.focusNode,
               onPressed: spec.onPressed,
               icon: spec.icon,
               style: CoilButtonStyle(
@@ -442,6 +525,7 @@ class _CoilStepperState extends State<CoilStepper> {
           variant: buttonVariant,
           size: widget.size,
           semanticLabel: spec.semanticLabel,
+          focusNode: spec.focusNode,
           onPressed: spec.onPressed,
           icon: spec.icon,
           style: CoilButtonStyle(radius: radius, minHeight: height),
@@ -450,6 +534,7 @@ class _CoilStepperState extends State<CoilStepper> {
           variant: buttonVariant,
           size: widget.size,
           semanticLabel: spec.semanticLabel,
+          focusNode: spec.focusNode,
           onPressed: spec.onPressed,
           icon: spec.icon,
           style: CoilButtonStyle(minHeight: height),
@@ -462,15 +547,7 @@ class _CoilStepperState extends State<CoilStepper> {
     final text = style.textStyle!.tabular;
     final center = _editing
         ? _field(style, text)
-        : _number(
-            text,
-            radius: variant == CoilStepperVariant.field
-                ? radius - inset
-                : radius,
-            value: value,
-            up: up,
-            down: down,
-          );
+        : _number(text, value: value, up: up, down: down);
 
     final divider = style.divider;
     final row = SizedBox(
@@ -488,26 +565,78 @@ class _CoilStepperState extends State<CoilStepper> {
       ),
     );
 
-    final box = MotionBuilder<Color>(
-      value: style.border?.resolve(states) ?? const Color(0x00000000),
-      motion: CoilTheme.motionOf(context, override: widget.motion).fade,
-      converter: MotionConverter.colorRgb,
-      builder: (context, border, child) => DecoratedBox(
-        // The outline goes under the buttons, so a filled one covers it.
-        decoration: ShapeDecoration(
-          color: style.fill?.resolve(states),
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(radius),
-            side: border.a == 0 ? BorderSide.none : BorderSide(color: border),
+    final fade = CoilTheme.motionOf(context, override: widget.motion).fade;
+    Motion colorMotion(CoilStepperTrack<Object> track) =>
+        CoilTheme.trackMotionOf(
+          context,
+          track,
+          instance: widget.motions,
+          styled: style.motions,
+          token: fade,
+          spatial: false,
+        );
+    const none = Color(0x00000000);
+    final border = style.border?.resolve(states) ?? none;
+    final fill = style.fill?.resolve(states) ?? none;
+    final outlined =
+        variant == CoilStepperVariant.field ||
+        variant == CoilStepperVariant.attached;
+    final box = TrackBuilder(
+      initialValues: [
+        CoilStepperTrack.border.value(border),
+        CoilStepperTrack.fill.value(fill),
+      ],
+      animations: [
+        CoilStepperTrack.border([
+          .to(border, motion: colorMotion(CoilStepperTrack.border)),
+        ]),
+        CoilStepperTrack.fill([
+          .to(fill, motion: colorMotion(CoilStepperTrack.fill)),
+        ]),
+      ],
+      // The outline goes under the buttons, so a filled one covers it.
+      builder: (context, value, child) {
+        final edge = value(CoilStepperTrack.border);
+        return DecoratedBox(
+          decoration: CoilRelief.decorate(
+            ShapeDecoration(
+              color: value(CoilStepperTrack.fill),
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(radius),
+                side: edge.a == 0 ? BorderSide.none : BorderSide(color: edge),
+              ),
+            ),
+            // An outlined stepper is a field, a well under a plastic theme.
+            outlined
+                ? CoilTheme.reliefOf(
+                    context,
+                    CoilReliefRole.field,
+                    override: style.plasticity,
+                    hover: hovered ? 1 : 0,
+                    enabled: _enabled,
+                  )
+                : null,
           ),
-        ),
-        child: child,
-      ),
+          child: child,
+        );
+      },
       child: row,
     );
-    return Opacity(
-      opacity: _enabled ? 1 : metrics.disabledOpacity,
-      child: box,
+    final onLabelTap = !_enabled
+        ? null
+        : widget.editable
+        ? _startEdit
+        : _focus.requestFocus;
+    return CoilFieldControl(
+      onLabelTap: onLabelTap,
+      child: CoilFocusRing(
+        visible: ringed,
+        borderRadius: BorderRadius.circular(radius),
+        child: Opacity(
+          opacity: _enabled ? 1 : metrics.disabledOpacity,
+          child: box,
+        ),
+      ),
     );
   }
 
@@ -515,7 +644,6 @@ class _CoilStepperState extends State<CoilStepper> {
   /// and down.
   Widget _number(
     TextStyle text, {
-    required double radius,
     required double value,
     required double? up,
     required double? down,
@@ -556,6 +684,8 @@ class _CoilStepperState extends State<CoilStepper> {
             },
             child: CoilInteraction(
               focusNode: _focus,
+              autofocus: widget.autofocus,
+              statesController: _numberStates,
               excludeFromSemantics: true,
               mouseCursor: widget.editable && _enabled
                   ? SystemMouseCursors.text
@@ -563,11 +693,8 @@ class _CoilStepperState extends State<CoilStepper> {
               onPressed: _enabled
                   ? (widget.editable ? _startEdit : () {})
                   : null,
-              builder: (context, states, child) => CoilFocusRing(
-                visible: states.contains(WidgetState.focused),
-                borderRadius: BorderRadius.circular(radius),
-                child: child!,
-              ),
+              // The box shows the states, and the ring goes around it.
+              builder: (context, states, child) => child!,
               child: SizedBox.expand(child: number),
             ),
           ),

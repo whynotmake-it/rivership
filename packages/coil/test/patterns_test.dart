@@ -117,6 +117,22 @@ void main() {
         );
       });
 
+      testWidgets('CoilStepper is one adjustable tab stop', (tester) async {
+        await check(
+          tester,
+          (s) => SizedBox(
+            width: 200,
+            child: CoilStepper(
+              value: s.level,
+              step: .1,
+              semanticLabel: 'Volume',
+              onChanged: (v) => s.update(() => s.level = v),
+            ),
+          ),
+          CoilPattern.adjustable,
+        );
+      });
+
       testWidgets('CoilRangeSlider is a range slider', (tester) async {
         await check(
           tester,

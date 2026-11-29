@@ -87,7 +87,13 @@ CoilScrubScope(
         'Typing',
         'Tap the number, or press Enter on it, to type. Any number is kept, '
             'within min and max. Enter or leaving the field applies it; Esc '
-            'cancels. Up and down arrows step the focused number.',
+            'cancels.',
+      ),
+      CatalogNote(
+        'Keyboard',
+        'The stepper is one tab stop: Tab skips the buttons, and the up and '
+            'down arrows step the value. Keyboard focus rings the whole '
+            'stepper.',
       ),
       CatalogNote(
         'Scrubbing',
