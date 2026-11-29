@@ -34,12 +34,9 @@ class CoilToggleGroupStyle extends CoilComponentStyle<CoilToggleGroupStyle> {
     CoilMetrics metrics,
   ) {
     final c = theme.colors;
-    // With brand selection on, the selected segments are marked in the
-    // brand: a wash under brand text.
-    final brand = theme.selectsInBrand;
-    final selectedLabel = brand ? c.brandInk : c.foreground;
+    final selectedLabel = c.selection.on;
     return CoilToggleGroupStyle(
-      selection: brand ? c.brandWash : c.active,
+      selection: c.selection.fill,
       highlight: c.hover,
       // Touch rows rest at full strength: "the pointer is here" means nothing
       // to a finger.

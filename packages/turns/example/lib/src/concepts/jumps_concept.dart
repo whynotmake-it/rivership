@@ -252,11 +252,11 @@ class _JumpRail extends StatelessWidget {
               painter: _JumpRailPainter(
                 visible: visible,
                 jump: jump,
-                track: colors.muted,
-                window: colors.brandFill,
+                track: colors.fill,
+                window: colors.brandFill.fill,
                 built: colors.brandInk,
-                walked: colors.destructive,
-                trail: colors.brandMark,
+                walked: colors.error.on,
+                trail: colors.ring,
               ),
             ),
           ),
@@ -395,11 +395,11 @@ class _Row extends StatelessWidget {
     final lines = 1 + (index * 7919) % 3;
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: target ? colors.brandWash : colors.background,
+        color: target ? colors.selection.fill : colors.background,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(10),
           side: BorderSide(
-            color: target ? colors.brandMark : colors.border,
+            color: target ? colors.ring : colors.border,
             width: target ? 1.5 : 1,
           ),
         ),
@@ -425,7 +425,7 @@ class _Row extends StatelessWidget {
                           : 1,
                       child: DecoratedBox(
                         decoration: ShapeDecoration(
-                          color: target ? colors.brandMark : colors.muted,
+                          color: target ? colors.ring : colors.fill,
                           shape: const StadiumBorder(),
                         ),
                         child: const SizedBox(height: 8),

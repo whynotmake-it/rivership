@@ -44,7 +44,7 @@ class CoilMarkdownStyle {
       ruleGap: 1,
       markerColor: colors.mutedForeground,
       ruleColor: colors.border,
-      codeFill: colors.muted,
+      codeFill: colors.fill,
       codeStyle: const TextStyle(
         fontFamily: 'monospace',
         fontFamilyFallback: ['Menlo', 'SF Mono', 'Consolas', 'Roboto Mono'],

@@ -359,7 +359,7 @@ void main() {
     expect(painter().thickness, 6);
     expect(
       painter().color,
-      CoilThemeData.light.colors.foreground.withValues(alpha: 0.16),
+      CoilThemeData.light.colors.borderStrong,
     );
     await mouse.up();
     await mouse.moveTo(area.center);

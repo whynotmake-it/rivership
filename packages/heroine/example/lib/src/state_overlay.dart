@@ -21,10 +21,10 @@ class StateOverlay extends StatelessWidget {
     return IgnorePointer(
       child: MotionBuilder<Color>(
         value: pressed
-            ? colors.active
+            ? colors.pressed
             : hovered
             ? colors.hover
-            : colors.active.withValues(alpha: 0),
+            : colors.pressed.withValues(alpha: 0),
         converter: MotionConverter.colorRgb,
         motion: pressed || hovered ? motion.fade : motion.fadeExit,
         builder: (context, color, _) => ColoredBox(color: color),

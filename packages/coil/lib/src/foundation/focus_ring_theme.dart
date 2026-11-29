@@ -67,8 +67,8 @@ class CoilFocusRingTheme with Diagnosticable {
   final Color? color;
 
   /// The ring's color in [colors]: [color], or the brand as a mark
-  /// ([CoilColors.brandMark], moved only as far as 3 : 1 needs).
-  Color colorOf(CoilColors colors) => color ?? colors.brandMark;
+  /// ([CoilColors.ring], moved only as far as 3 : 1 needs).
+  Color colorOf(CoilColors colors) => color ?? colors.ring;
 
   /// Returns a copy with the given fields replaced.
   ///

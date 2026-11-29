@@ -76,7 +76,7 @@ class CoilFileThumbnail extends StatelessWidget {
         dimension: dimension,
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: colors.muted,
+            color: colors.fill,
             shape: RoundedSuperellipseBorder(
               borderRadius: radius,
               side: BorderSide(color: colors.border),

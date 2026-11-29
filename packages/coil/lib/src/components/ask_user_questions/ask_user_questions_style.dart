@@ -75,15 +75,19 @@ class CoilAskUserQuestionsStyle
       labelStyle: t.body,
       descriptionStyle: t.body,
       keyStyle: t.micro,
-      errorStyle: t.caption.copyWith(color: c.destructive),
+      errorStyle: t.caption.copyWith(color: c.error.on),
       label: c.foreground,
       description: c.mutedForeground,
       keyColor: c.mutedForeground,
       keyBorder: c.border,
-      keySelected: c.foreground,
-      keySelectedLabel: c.background,
+      // A solid selection (inverse, brand solid) gets a chip in its label
+      // color; a translucent one keeps the foreground chip.
+      keySelected: c.selection.fill.a == 1 ? c.selection.on : c.foreground,
+      keySelectedLabel: c.selection.fill.a == 1
+          ? c.selection.fill
+          : c.background,
       highlight: c.hover,
-      selection: c.active,
+      selection: c.selection.fill,
       itemRadius: radii.item,
       keyRadius: compact ? 4 : 5,
       fieldFocusFill: c.surface(light ? 3 : 2),

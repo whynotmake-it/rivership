@@ -162,6 +162,8 @@ enum CatalogBrand {
   teal('Teal', Color(0xFF14B8A6)),
   orange('Orange', Color(0xFFF97316)),
   pink('Pink', Color(0xFFEC4899)),
+  amber('Amber', Color(0xFFF59E0B)),
+  green('Green', Color(0xFF16A34A)),
   yellow('Yellow', Color(0xFFFACC15)),
   navy('Navy', Color(0xFF1E3A8A)),
   graphite('Graphite', Color(0xFF71717A));
@@ -186,6 +188,7 @@ enum CatalogShape {
 
 /// The spacing of every control.
 enum CatalogSpacing {
+  compact('Compact'),
   standard('Standard'),
   roomy('Roomy');
 
@@ -197,13 +200,25 @@ enum CatalogSpacing {
   CoilMetricsTable get metrics {
     const table = CoilMetricsTable();
     if (this == standard) return table;
+    final shift = this == roomy ? _roomy : _tight;
     return table.copyWith(
-      pointer: _roomy(table.pointer),
-      pointerCompact: _roomy(table.pointerCompact),
-      touch: _roomy(table.touch),
-      touchCompact: _roomy(table.touchCompact),
+      pointer: shift(table.pointer),
+      pointerCompact: shift(table.pointerCompact),
+      touch: shift(table.touch),
+      touchCompact: shift(table.touchCompact),
     );
   }
+
+  /// 4 px shorter controls with 2 px less padding, the mirror of [_roomy].
+  static CoilMetrics _tight(CoilMetrics m) => m.copyWith(
+    controlHeight: m.controlHeight - 4,
+    controlPaddingX: m.controlPaddingX - 2,
+    itemPaddingX: m.itemPaddingX - 2,
+    buttonPaddingX: m.buttonPaddingX - 2,
+    buttonIconPaddingX: m.buttonIconPaddingX - 2,
+    gap: m.gap - 1,
+    buttonGap: m.buttonGap - 1,
+  );
 
   /// 4 px taller controls with 4 px more padding. The item padding grows
   /// with the control padding, so popup rows still line up with their
@@ -258,6 +273,105 @@ enum CatalogMotion {
       ),
     ),
   };
+}
+
+/// A whole look in one pick: colors (through `CoilColors.fromSeed`), corner
+/// radius, spacing, and the feel of the springs, each set through the same
+/// knobs the rest of the catalog exposes.
+enum CatalogPreset {
+  /// Coil's default.
+  coil(
+    'Coil',
+    brand: CatalogBrand.blue,
+    selection: CoilSelection.neutral,
+    neutralHue: 0,
+    neutralChroma: 0,
+    radius: null,
+    spacing: CatalogSpacing.standard,
+    motion: CatalogMotion.snappy,
+  ),
+
+  /// Graphite, inverted selection, tight corners.
+  ink(
+    'Ink',
+    brand: CatalogBrand.graphite,
+    selection: CoilSelection.inverse,
+    neutralHue: 0,
+    neutralChroma: 0,
+    radius: 4,
+    spacing: CatalogSpacing.standard,
+    motion: CatalogMotion.snappy,
+  ),
+
+  /// Warm paper, amber, soft corners, unhurried springs.
+  paper(
+    'Paper',
+    brand: CatalogBrand.amber,
+    selection: CoilSelection.neutral,
+    neutralHue: 60,
+    neutralChroma: 0.012,
+    radius: 12,
+    spacing: CatalogSpacing.standard,
+    motion: CatalogMotion.relaxed,
+  ),
+
+  /// Cool greys, teal, selection in the brand.
+  ocean(
+    'Ocean',
+    brand: CatalogBrand.teal,
+    selection: CoilSelection.brand,
+    neutralHue: 230,
+    neutralChroma: 0.014,
+    radius: null,
+    spacing: CatalogSpacing.standard,
+    motion: CatalogMotion.snappy,
+  ),
+
+  /// Green on near-black with a hint of green, compact and square-ish.
+  terminal(
+    'Terminal',
+    brand: CatalogBrand.green,
+    selection: CoilSelection.neutral,
+    neutralHue: 150,
+    neutralChroma: 0.012,
+    radius: 2,
+    spacing: CatalogSpacing.compact,
+    motion: CatalogMotion.snappy,
+  ),
+
+  /// Purple, a solid brand selection, large corners, bouncy springs.
+  grape(
+    'Grape',
+    brand: CatalogBrand.violet,
+    selection: CoilSelection.brandSolid,
+    neutralHue: 0,
+    neutralChroma: 0,
+    radius: 16,
+    spacing: CatalogSpacing.standard,
+    motion: CatalogMotion.bouncy,
+  );
+
+  const CatalogPreset(
+    this.label, {
+    required this.brand,
+    required this.selection,
+    required this.neutralHue,
+    required this.neutralChroma,
+    required this.radius,
+    required this.spacing,
+    required this.motion,
+  });
+
+  final String label;
+  final CatalogBrand brand;
+  final CoilSelection selection;
+  final double neutralHue;
+  final double neutralChroma;
+
+  /// The pointer-tier item radius, or null for the rounded family.
+  final double? radius;
+  final CatalogSpacing spacing;
+  final CatalogMotion motion;
 }
 
 /// The rate every animation ticks at, through Motor's `TickerRateScope`:
@@ -415,6 +529,24 @@ class CatalogSettings extends ChangeNotifier {
     };
   }
 
+  /// The theme preset last picked. Picking one sets the knobs below to its
+  /// values, which stay adjustable afterwards.
+  CatalogPreset get preset => _preset;
+  CatalogPreset _preset = CatalogPreset.coil;
+  set preset(CatalogPreset value) => _set(() {
+    _preset = value;
+    _brand = value.brand;
+    _brandFill = CoilBrandFill.accessible;
+    _selection = value.selection;
+    _neutralHue = value.neutralHue;
+    _neutralChroma = value.neutralChroma;
+    final radius = value.radius;
+    _shape = radius == null ? CatalogShape.rounded : CatalogShape.custom;
+    if (radius != null) _customRadius = radius;
+    _spacing = value.spacing;
+    _motion = value.motion;
+  });
+
   /// The brand color.
   CatalogBrand get brand => _brand;
   CatalogBrand _brand = CatalogBrand.blue;
@@ -425,10 +557,10 @@ class CatalogSettings extends ChangeNotifier {
   CoilBrandFill _brandFill = CoilBrandFill.accessible;
   set brandFill(CoilBrandFill value) => _set(() => _brandFill = value);
 
-  /// Whether selected states carry the brand.
-  bool get brandSelection => _brandSelection;
-  bool _brandSelection = false;
-  set brandSelection(bool value) => _set(() => _brandSelection = value);
+  /// How the current item is marked.
+  CoilSelection get selection => _selection;
+  CoilSelection _selection = CoilSelection.neutral;
+  set selection(CoilSelection value) => _set(() => _selection = value);
 
   /// The neutral tone's Oklch hue, in degrees.
   double get neutralHue => _neutralHue;
@@ -491,13 +623,13 @@ class CatalogSettings extends ChangeNotifier {
         brightness: brightness,
         brand: brand.color,
         brandFill: brandFill,
+        selection: selection,
         neutralHue: neutralHue,
         neutralChroma: neutralChroma,
       ),
       typography: typography(platform ?? defaultTargetPlatform),
       shape: _coilShape,
       plasticity: CoilPlasticity(amount: plasticity),
-      brandSelection: brandSelection,
       metrics: spacing.metrics,
       motion: motion.motion,
       focusRing: CoilFocusRingTheme(width: boldFocusRing ? 2 : 1),

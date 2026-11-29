@@ -72,7 +72,6 @@ class CoilSidebarDot extends StatelessWidget {
     final icon = IconTheme.of(context);
     final color = icon.color ?? CoilTheme.of(context).colors.mutedForeground;
     final box = CoilIconSize.of(context);
-    final tint = color.withValues(alpha: color.a * 0.6);
     return SizedBox.square(
       dimension: box,
       child: Center(
@@ -80,10 +79,10 @@ class CoilSidebarDot extends StatelessWidget {
           dimension: 8,
           child: DecoratedBox(
             decoration: ShapeDecoration(
-              color: style == CoilSidebarDotStyle.filled ? tint : null,
+              color: style == CoilSidebarDotStyle.filled ? color : null,
               shape: CircleBorder(
                 side: style == CoilSidebarDotStyle.ring
-                    ? BorderSide(color: tint)
+                    ? BorderSide(color: color)
                     : BorderSide.none,
               ),
             ),
@@ -361,7 +360,7 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
         exitMotion: motion.fadeExit,
         exitTravelMotion: selectionMotion,
         fade: motion.fade,
-        decoration: fill(colors.active),
+        decoration: fill(colors.selection.fill),
       );
       return CoilRovingFocus(
         nodes: _nodes,
@@ -371,6 +370,10 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
           followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
           child: CoilHoverHighlight(
             radius: radii.item,
+            selected: {
+              ?selectedAt(nested: false),
+              ?selectedAt(nested: true),
+            },
             motion: widget.motion,
             glideMotion: _motionFor(CoilSidebarTrack.highlight, motion.quick),
             background: [
@@ -613,7 +616,13 @@ class _Row extends StatelessWidget {
       metrics,
     ).merge(CoilTheme.styleOf<CoilSidebarStyle>(context)).merge(style);
     final touch = metrics.tier == CoilTier.touch;
-    final color = lit || touch ? colors.foreground : colors.mutedForeground;
+    final selected = item._selected;
+    final color = selected
+        ? colors.selection.on
+        : lit || touch
+        ? colors.foreground
+        : colors.mutedForeground;
+    final quiet = selected ? colors.selection.onMuted : colors.mutedForeground;
     final height = nested
         ? math.max(coilSidebarRowHeight(metrics) - 4, metrics.minHitTarget)
         : coilSidebarRowHeight(metrics);
@@ -621,10 +630,14 @@ class _Row extends StatelessWidget {
         item.leading ??
         switch (item.status) {
           null => null,
-          CoilSidebarStatus.idle => const CoilSidebarDot(
-            CoilSidebarDotStyle.ring,
+          CoilSidebarStatus.idle => IconTheme.merge(
+            data: IconThemeData(color: quiet),
+            child: const CoilSidebarDot(CoilSidebarDotStyle.ring),
           ),
-          _ => const CoilSidebarDot(CoilSidebarDotStyle.filled),
+          _ => IconTheme.merge(
+            data: IconThemeData(color: quiet),
+            child: const CoilSidebarDot(CoilSidebarDotStyle.filled),
+          ),
         };
     // Open, the chevron only shows while the row is active (always on
     // touch); folded, it stays as the cue to open.
@@ -687,7 +700,7 @@ class _Row extends StatelessWidget {
                         child: IconTheme.merge(
                           data: IconThemeData(
                             size: 16,
-                            color: colors.mutedForeground,
+                            color: quiet,
                           ),
                           child: const CoilIcon(CoilIconRole.chevronEnd),
                         ),
@@ -702,7 +715,12 @@ class _Row extends StatelessWidget {
                             in touch
                                 ? item.actions.sublist(item.actions.length - 1)
                                 : item.actions)
-                          _ActionButton(action),
+                          if (selected)
+                            CoilSidebarSelectedRow(
+                              child: _ActionButton(action),
+                            )
+                          else
+                            _ActionButton(action),
                       ],
                     ),
                   if (item.trailing case final trailing?)
@@ -713,9 +731,9 @@ class _Row extends StatelessWidget {
                       child: Center(
                         widthFactor: 1,
                         child: DefaultTextStyle(
-                          style: text.muted.caption,
+                          style: text.muted.caption.copyWith(color: quiet),
                           child: IconTheme.merge(
-                            data: IconThemeData(color: colors.mutedForeground),
+                            data: IconThemeData(color: quiet),
                             child: trailing,
                           ),
                         ),
@@ -754,8 +772,8 @@ class _PressedFill extends StatelessWidget {
       motion: pressed ? tokens.quick : tokens.fadeExit,
       builder: (context, amount, child) => DecoratedBox(
         decoration: ShapeDecoration(
-          color: theme.colors.active.withValues(
-            alpha: theme.colors.active.a * amount.clamp(0.0, 1.0),
+          color: theme.colors.pressed.withValues(
+            alpha: theme.colors.pressed.a * amount.clamp(0.0, 1.0),
           ),
           shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.circular(radii.item),

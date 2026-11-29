@@ -70,7 +70,7 @@ class CoilThinkingStepsStyle
       // A mouse press keeps the hover look; a touch press fills.
       triggerFill: WidgetStateProperty.fromMap({
         WidgetState.hovered: c.hover,
-        WidgetState.pressed: c.active,
+        WidgetState.pressed: c.pressed,
         WidgetState.any: c.hover.withValues(alpha: 0),
       }),
       triggerPadding: EdgeInsets.symmetric(
@@ -89,14 +89,14 @@ class CoilThinkingStepsStyle
       ),
       detailStyle: text.body.copyWith(color: c.mutedForeground),
       glyphColor: c.mutedForeground,
-      // A hairline at 60 % of `border`, so the rail reads as structure,
-      // not as a rule between steps.
-      connectorColor: c.border.withValues(alpha: c.border.a * 0.6),
+      // A hairline, so the rail reads as structure, not as a rule between
+      // steps.
+      connectorColor: c.borderFaint,
       connectorWidth: 1,
       connectorGap: 4,
       // High contrast pushes `accent` toward the text color, so badges
       // switch to a quiet fill with a visible outline there.
-      sourceFill: highContrast ? c.muted : c.accent,
+      sourceFill: highContrast ? c.fill : c.fillStrong,
       sourceBorder: highContrast ? c.border : null,
       sourceTextStyle: badge.caption.copyWith(color: c.foreground),
       radius: theme.shape.radii(metrics.tier).item,

@@ -452,10 +452,7 @@ class _More extends StatelessWidget {
     dimension: size,
     child: DecoratedBox(
       decoration: ShapeDecoration(
-        color: CoilColorMix.withTransparent(
-          CoilTheme.of(context).colors.background,
-          0.4,
-        ),
+        color: CoilTheme.of(context).colors.hover,
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.circular(radius),
         ),

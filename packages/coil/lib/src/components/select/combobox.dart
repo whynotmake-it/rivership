@@ -820,7 +820,7 @@ class _Chip extends StatelessWidget {
       height: extent,
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: colors.muted,
+          color: colors.fill,
           shape: RoundedSuperellipseBorder(
             // Concentric with the field's corner (ComboboxChipsField).
             borderRadius: BorderRadius.circular(

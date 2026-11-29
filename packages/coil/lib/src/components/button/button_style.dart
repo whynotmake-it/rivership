@@ -37,44 +37,31 @@ class CoilButtonStyle extends CoilComponentStyle<CoilButtonStyle> {
     CoilButtonVariant variant,
   ) {
     final c = theme.colors;
-    final dark = c.brightness == Brightness.dark;
     final clear = c.hover.withValues(alpha: 0);
     final held = WidgetState.selected | WidgetState.pressed;
+    // A role's fill at rest, under the pointer, and held.
+    WidgetStateProperty<Color?> fills(CoilColorRole role) =>
+        WidgetStateProperty<Color?>.fromMap({
+          held: role.pressed,
+          WidgetState.hovered: role.hover,
+          WidgetState.any: role.fill,
+        });
     final (fill, foreground) = switch (variant) {
       CoilButtonVariant.primary => (
-        WidgetStateProperty<Color?>.fromMap({
-          held: CoilColorMix.oklab(c.foreground, c.background, 0.8),
-          WidgetState.hovered: CoilColorMix.oklab(
-            c.foreground,
-            c.background,
-            0.9,
-          ),
-          WidgetState.any: c.foreground,
-        }),
-        WidgetStatePropertyAll<Color?>(c.background),
+        fills(c.primary),
+        WidgetStatePropertyAll<Color?>(c.primary.on),
       ),
       CoilButtonVariant.brand => (
-        WidgetStateProperty<Color?>.fromMap({
-          held: _shifted(c.brandFill, -CoilColors.brandStateShift),
-          WidgetState.hovered: _shifted(
-            c.brandFill,
-            CoilColors.brandStateShift,
-          ),
-          WidgetState.any: c.brandFill,
-        }),
-        WidgetStatePropertyAll<Color?>(c.onBrandFill),
+        fills(c.brandFill),
+        WidgetStatePropertyAll<Color?>(c.brandFill.on),
       ),
       CoilButtonVariant.secondary => (
-        WidgetStateProperty<Color?>.fromMap({
-          held: c.tint,
-          WidgetState.hovered: c.tintHover,
-          WidgetState.any: c.tint,
-        }),
-        WidgetStatePropertyAll<Color?>(c.foreground),
+        fills(c.secondary),
+        WidgetStatePropertyAll<Color?>(c.secondary.on),
       ),
       CoilButtonVariant.tertiary => (
         WidgetStateProperty<Color?>.fromMap({
-          held: c.active,
+          held: c.pressed,
           WidgetState.hovered: c.hover,
           WidgetState.any: clear,
         }),
@@ -82,7 +69,7 @@ class CoilButtonStyle extends CoilComponentStyle<CoilButtonStyle> {
       ),
       CoilButtonVariant.ghost => (
         WidgetStateProperty<Color?>.fromMap({
-          held: c.active,
+          held: c.pressed,
           WidgetState.hovered: c.hover,
           WidgetState.any: clear,
         }),
@@ -93,12 +80,13 @@ class CoilButtonStyle extends CoilComponentStyle<CoilButtonStyle> {
       ),
       CoilButtonVariant.destructive => (
         WidgetStateProperty<Color?>.fromMap({
-          WidgetState.selected: c.red.withValues(alpha: dark ? 0.30 : 0.25),
-          WidgetState.pressed: c.red.withValues(alpha: dark ? 0.20 : 0.15),
-          WidgetState.hovered: c.red.withValues(alpha: dark ? 0.30 : 0.25),
-          WidgetState.any: c.red.withValues(alpha: dark ? 0.20 : 0.15),
+          // Held selected looks as hovered; a press shows the rest wash.
+          WidgetState.selected: c.destructive.hover,
+          WidgetState.pressed: c.destructive.pressed,
+          WidgetState.hovered: c.destructive.hover,
+          WidgetState.any: c.destructive.fill,
         }),
-        WidgetStatePropertyAll<Color?>(c.redLabel),
+        WidgetStatePropertyAll<Color?>(c.destructive.on),
       ),
     };
     return CoilButtonStyle(
@@ -113,14 +101,6 @@ class CoilButtonStyle extends CoilComponentStyle<CoilButtonStyle> {
       iconSize: metrics.iconSize,
       minHeight: metrics.controlHeight,
     );
-  }
-
-  /// [color] with its Oklch lightness moved by [by], chroma and hue kept:
-  /// the brand button brightens under the pointer and deepens when pressed,
-  /// so it never greys or washes out.
-  static Color _shifted(Color color, double by) {
-    final (:l, :c, :h) = CoilColorMix.toOklch(color);
-    return CoilColorMix.oklch(l + by, c, h, alpha: color.a);
   }
 
   /// The surface color.

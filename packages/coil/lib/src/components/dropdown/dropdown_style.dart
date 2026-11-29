@@ -29,7 +29,7 @@ class CoilDropdownStyle extends CoilComponentStyle<CoilDropdownStyle> {
     final pointer = metrics.tier == CoilTier.pointer;
     return CoilDropdownStyle(
       highlight: theme.colors.hover,
-      pressFill: theme.colors.active,
+      pressFill: theme.colors.pressed,
       radius: theme.shape.radii(metrics.tier).item,
       width: pointer ? 288 : 220,
       maxHeight: pointer ? 480 : double.infinity,

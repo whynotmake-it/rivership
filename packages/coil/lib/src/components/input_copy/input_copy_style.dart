@@ -45,7 +45,7 @@ class CoilInputCopyStyle extends CoilComponentStyle<CoilInputCopyStyle> {
     final c = theme.colors;
     final body = theme.typography.resolve(metrics.tier, metrics.size).body;
     final transparent = c.foreground.withValues(alpha: 0);
-    final mark = c.brand.withValues(alpha: 0.2);
+    final mark = c.textSelection;
     return CoilInputCopyStyle(
       valueStyle: body.copyWith(
         color: c.foreground,
@@ -62,14 +62,14 @@ class CoilInputCopyStyle extends CoilComponentStyle<CoilInputCopyStyle> {
         WidgetState.any: c.mutedForeground,
       }),
       copiedColor: c.foreground,
-      failedColor: c.destructive,
+      failedColor: c.error.on,
       mark: WidgetStateProperty<Color?>.fromMap({
         WidgetState.hovered: mark,
         WidgetState.any: mark.withValues(alpha: 0),
       }),
       markRadius: 2,
       fill: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.pressed: c.active,
+        WidgetState.pressed: c.pressed,
         WidgetState.any: transparent,
       }),
       radius: theme.shape.radii(metrics.tier).item,

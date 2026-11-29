@@ -46,8 +46,8 @@ class CoilInputStyle extends CoilComponentStyle<CoilInputStyle> {
         WidgetState.any: c.hover.withValues(alpha: 0),
       }),
       border: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.focused: c.foreground.withValues(alpha: 0.4),
-        WidgetState.error: c.destructive.withValues(alpha: 0.5),
+        WidgetState.focused: c.borderStrong,
+        WidgetState.error: c.error.onMuted,
         WidgetState.any: c.border,
       }),
       textStyle: theme.typography
@@ -55,9 +55,9 @@ class CoilInputStyle extends CoilComponentStyle<CoilInputStyle> {
           .field
           .copyWith(color: c.foreground),
       placeholder: c.mutedForeground,
-      cursorColor: theme.selectsInBrand ? c.brandMark : c.foreground,
+      cursorColor: c.mark,
       cursorWidth: 1,
-      selectionColor: c.brand.withValues(alpha: 0.3),
+      selectionColor: c.textSelection,
       radius: radii.item,
       // A tall box at a pill radius would be a capsule.
       multilineRadius: math.min(

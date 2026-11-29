@@ -33,8 +33,8 @@ class CoilCarouselDotsStyle extends CoilComponentStyle<CoilCarouselDotsStyle> {
     final c = theme.colors;
     const target = 18.0;
     return CoilCarouselDotsStyle(
-      track: CoilColorMix.withTransparent(c.foreground, 0.15),
-      fill: CoilColorMix.withTransparent(c.foreground, 0.4),
+      track: c.border,
+      fill: c.borderStrong,
       highlight: c.hover,
       dotSize: 6,
       pillWidth: 24,

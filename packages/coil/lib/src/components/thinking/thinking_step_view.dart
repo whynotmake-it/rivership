@@ -110,8 +110,9 @@ class _ThinkingStepViewState extends State<ThinkingStepView> {
               // connector knows where the glyph ends. Glyphs grow with
               // text, so the square does too.
               final glyphExtent = CoilIconSize.of(context);
-              final glyphHeight =
-                  step.leading == null ? style.dotSize! : glyphExtent;
+              final glyphHeight = step.leading == null
+                  ? style.dotSize!
+                  : glyphExtent;
               return Stack(
                 children: [
                   PositionedDirectional(
@@ -339,18 +340,19 @@ class _ConnectorLayout extends MultiChildLayoutDelegate {
     positionChild(_ConnectorPart.lineBox, Offset(0, topPadding));
     final centerX = (size.width - thickness) / 2;
 
-    final topEnd = math.max(
-      0,
-      topPadding + (lineBox.height - glyphHeight) / 2 - gap,
-    ).toDouble();
+    final topEnd = math
+        .max(
+          0,
+          topPadding + (lineBox.height - glyphHeight) / 2 - gap,
+        )
+        .toDouble();
     layoutChild(
       _ConnectorPart.topLine,
       BoxConstraints.tight(Size(thickness, topEnd)),
     );
     positionChild(_ConnectorPart.topLine, Offset(centerX, 0));
 
-    final bottomStart =
-        topPadding + (lineBox.height + glyphHeight) / 2 + gap;
+    final bottomStart = topPadding + (lineBox.height + glyphHeight) / 2 + gap;
     final bottomLength = math.max(0, size.height - bottomStart).toDouble();
     layoutChild(
       _ConnectorPart.bottomLine,
@@ -389,7 +391,7 @@ class _StatusDot extends StatelessWidget {
     return switch (status) {
       CoilThinkingStepStatus.done => _Dot(color: color, size: size),
       CoilThinkingStepStatus.error => _Dot(
-        color: colors.destructive,
+        color: colors.error.on,
         size: size,
       ),
       CoilThinkingStepStatus.running => CoilPulse(

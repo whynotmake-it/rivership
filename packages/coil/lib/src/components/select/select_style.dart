@@ -34,7 +34,7 @@ class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
     return CoilSelectStyle(
       plasticity: theme.plasticity,
       triggerFill: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.pressed: c.active,
+        WidgetState.pressed: c.pressed,
         WidgetState.selected: c.hover.withValues(alpha: 0),
         WidgetState.hovered: c.hover,
         WidgetState.any: c.hover.withValues(alpha: 0),
@@ -51,11 +51,11 @@ class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
           .copyWith(color: c.foreground),
       placeholder: c.mutedForeground,
       radius: theme.shape.radii(metrics.tier).item,
-      selectedFill: c.active,
+      selectedFill: c.selection.fill,
       highlight: c.hover,
       rowLabel: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.selected | WidgetState.hovered | WidgetState.focused:
-            c.foreground,
+        WidgetState.selected: c.selection.on,
+        WidgetState.hovered | WidgetState.focused: c.foreground,
         WidgetState.any: c.mutedForeground,
       }),
     );

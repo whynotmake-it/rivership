@@ -131,7 +131,7 @@ class _ShapeRow extends StatelessWidget {
             width: 96,
             height: metrics.controlHeight,
             radius: item,
-            color: colors.active,
+            color: colors.pressed,
           ),
           const SizedBox(width: 16),
           // An item ringed 2 px outside: radius + 2, so it stays concentric.

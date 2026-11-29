@@ -223,9 +223,9 @@ class _SlackDemoState extends State<SlackDemo> {
   Widget build(BuildContext context) {
     return CoilTheme.override(
       transform: (theme) => theme.copyWith(
-        brandSelection: true,
         colors: CoilColors.fromSeed(
           brightness: theme.colors.brightness,
+          selection: CoilSelection.brand,
           brand: const Color(0xFF7C3AED),
           neutralHue: 305,
           neutralChroma: 0.008,
@@ -242,7 +242,7 @@ class _SlackDemoState extends State<SlackDemo> {
               headingGapAbove: 0.85,
               headingGapBelow: 0.3,
               listItemGap: 0.25,
-              codeFill: colors.muted,
+              codeFill: colors.fill,
               linkStyle: TextStyle(
                 color: colors.brandInk,
                 decoration: TextDecoration.underline,
@@ -539,7 +539,7 @@ class _ChannelHeader extends StatelessWidget {
           children: [
             DecoratedBox(
               decoration: ShapeDecoration(
-                color: colors.brandWash,
+                color: colors.selection.fill,
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -681,12 +681,12 @@ class _BookmarkChip extends StatelessWidget {
           final hovered = states.contains(WidgetState.hovered);
           final pressed = states.contains(WidgetState.pressed);
           final focused = states.contains(WidgetState.focused);
-          final baseFill = accent ? colors.brandWash : colors.muted;
+          final baseFill = accent ? colors.selection.fill : colors.fill;
           final fill = pressed
-              ? colors.active
+              ? colors.pressed
               : hovered
               ? (accent
-                    ? colors.brandWash.withValues(alpha: 0.28)
+                    ? colors.selection.fill.withValues(alpha: 0.28)
                     : colors.hover)
               : baseFill;
           return CoilFocusRing(
@@ -699,7 +699,7 @@ class _BookmarkChip extends StatelessWidget {
                   borderRadius: radius,
                   side: BorderSide(
                     color: accent
-                        ? colors.brandMark.withValues(alpha: 0.35)
+                        ? colors.ring.withValues(alpha: 0.35)
                         : colors.border,
                   ),
                 ),
@@ -770,7 +770,7 @@ class _ChannelWelcomeBanner extends StatelessWidget {
                 children: [
                   DecoratedBox(
                     decoration: ShapeDecoration(
-                      color: colors.brandFill,
+                      color: colors.brandFill.fill,
                       shape: RoundedSuperellipseBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -781,7 +781,7 @@ class _ChannelWelcomeBanner extends StatelessWidget {
                         child: Icon(
                           LucideIcons.hash,
                           size: 20,
-                          color: colors.onBrandFill,
+                          color: colors.brandFill.on,
                         ),
                       ),
                     ),
@@ -961,7 +961,7 @@ class _UnreadBannerPill extends StatelessWidget {
 
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: colors.brandFill,
+        color: colors.brandFill.fill,
         shape: RoundedSuperellipseBorder(borderRadius: pillRadius),
         shadows: [
           BoxShadow(
@@ -1014,13 +1014,13 @@ class _UnreadBannerPill extends StatelessWidget {
                     Icon(
                       LucideIcons.arrowUp,
                       size: 13,
-                      color: colors.onBrandFill,
+                      color: colors.brandFill.on,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       '$count new messages',
                       style: text.micro.copyWith(
-                        color: colors.onBrandFill,
+                        color: colors.brandFill.on,
                         fontWeight: text.emphasis,
                       ),
                     ),
@@ -1030,7 +1030,7 @@ class _UnreadBannerPill extends StatelessWidget {
             ),
           ),
           ColoredBox(
-            color: colors.onBrandFill.withValues(alpha: 0.25),
+            color: colors.brandFill.on.withValues(alpha: 0.25),
             child: const SizedBox(width: 1, height: 14),
           ),
           Semantics(
@@ -1070,7 +1070,7 @@ class _UnreadBannerPill extends StatelessWidget {
                 child: Icon(
                   LucideIcons.x,
                   size: 13,
-                  color: colors.onBrandFill.withValues(alpha: 0.9),
+                  color: colors.brandFill.on.withValues(alpha: 0.9),
                 ),
               ),
             ),
@@ -1093,7 +1093,7 @@ class _UnreadDivider extends StatelessWidget {
         children: [
           Expanded(
             child: ColoredBox(
-              color: colors.red.withValues(alpha: 0.75),
+              color: colors.destructive.fill.withValues(alpha: 0.75),
               child: const SizedBox(height: 1.5),
             ),
           ),
@@ -1143,15 +1143,15 @@ class _SlackMessageRow extends StatelessWidget {
         return DecoratedBox(
           decoration: BoxDecoration(
             color: strength > 0.005
-                ? colors.brandWash.withValues(
-                    alpha: colors.brandWash.a * strength,
+                ? colors.selection.fill.withValues(
+                    alpha: colors.selection.fill.a * strength,
                   )
                 : null,
             border: Border(
               left: BorderSide(
                 width: 3,
                 color: strength > 0.005
-                    ? colors.brandMark.withValues(alpha: strength)
+                    ? colors.ring.withValues(alpha: strength)
                     : const Color(0x00000000),
               ),
             ),
@@ -1301,12 +1301,12 @@ class _ReactionChip extends StatelessWidget {
           final hovered = states.contains(WidgetState.hovered);
           final focused = states.contains(WidgetState.focused);
           final fill = reaction.reactedByMe
-              ? colors.brandWash
+              ? colors.selection.fill
               : hovered
               ? colors.hover
-              : colors.muted;
+              : colors.fill;
           final borderColor = reaction.reactedByMe
-              ? colors.brandMark.withValues(alpha: 0.48)
+              ? colors.ring.withValues(alpha: 0.48)
               : colors.border;
           return CoilFocusRing(
             visible: focused,
@@ -1467,7 +1467,7 @@ class _InlineThreadList extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           left: BorderSide(
-            color: colors.brandMark.withValues(alpha: 0.45),
+            color: colors.ring.withValues(alpha: 0.45),
             width: 2,
           ),
         ),

@@ -72,7 +72,7 @@ List<CoilChatMessageAction> _actions(_Calls calls) => [
 Widget _thumb() => Builder(
   builder: (context) => SizedBox.square(
     dimension: 80,
-    child: ColoredBox(color: CoilTheme.of(context).colors.muted),
+    child: ColoredBox(color: CoilTheme.of(context).colors.fill),
   ),
 );
 

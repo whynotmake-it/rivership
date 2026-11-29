@@ -31,14 +31,10 @@ class CoilSwitchStyle extends CoilComponentStyle<CoilSwitchStyle> {
     return CoilSwitchStyle(
       plasticity: theme.plasticity,
       track: WidgetStateProperty<Color?>.fromMap({
-        WidgetState.selected & WidgetState.hovered: CoilColorMix.oklab(
-          c.brandMark,
-          const Color(0xFF000000),
-          0.92,
-        ),
-        WidgetState.selected: c.brandMark,
-        WidgetState.hovered: CoilColorMix.oklab(c.accent, c.overlay, 0.9),
-        WidgetState.any: c.accent,
+        WidgetState.selected & WidgetState.hovered: c.accent.hover,
+        WidgetState.selected: c.accent.fill,
+        WidgetState.hovered: c.fillStrongHover,
+        WidgetState.any: c.fillStrong,
       }),
       thumb: const Color(0xFFFFFFFF),
       label: WidgetStateProperty<Color?>.fromMap({

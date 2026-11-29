@@ -33,7 +33,7 @@ class CoilQueuedStackStyle extends CoilComponentStyle<CoilQueuedStackStyle> {
     final c = theme.colors;
     final text = theme.typography.resolve(metrics.tier, metrics.size);
     return CoilQueuedStackStyle(
-      cardColor: CoilColorMix.oklab(c.accent, c.background, 0.32),
+      cardColor: c.fill,
       textStyle: text.subtitle.copyWith(color: c.mutedForeground),
       countStyle: text.caption.copyWith(color: c.mutedForeground).tabular,
       iconColor: c.mutedForeground,
@@ -44,7 +44,7 @@ class CoilQueuedStackStyle extends CoilComponentStyle<CoilQueuedStackStyle> {
     );
   }
 
-  /// A card's fill: [CoilColors.accent] mixed into the background.
+  /// A card's fill: [CoilColors.fill].
   final Color? cardColor;
 
   /// A card's text.

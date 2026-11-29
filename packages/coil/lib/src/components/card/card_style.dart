@@ -53,7 +53,7 @@ class CoilCardStyle extends CoilComponentStyle<CoilCardStyle> {
       radius: theme.shape.radii(metrics.tier).container,
       padding: metrics.size == CoilSize.compact ? 12 : 16,
       overlay: WidgetStateProperty.fromMap({
-        WidgetState.pressed: c.active,
+        WidgetState.pressed: c.pressed,
         WidgetState.hovered: c.hover,
         WidgetState.any: c.hover.withValues(alpha: 0),
       }),
@@ -64,7 +64,7 @@ class CoilCardStyle extends CoilComponentStyle<CoilCardStyle> {
       headerGap: 4,
       actionSpacing: 4,
       mediaExtent: 160,
-      tile: c.active,
+      tile: c.pressed,
       tileExtent: 32,
       tilePadding: 8,
       dismissInset: 8,

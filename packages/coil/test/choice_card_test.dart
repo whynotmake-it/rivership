@@ -225,7 +225,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(_look(tester).color, CoilThemeData.light.colors.active);
+    expect(_look(tester).color, CoilThemeData.light.colors.pressed);
     await touch.up();
     await tester.pumpAndSettle();
     expect(_look(tester).color!.a, 0, reason: 'no sticky state');

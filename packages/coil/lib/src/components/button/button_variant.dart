@@ -7,7 +7,7 @@ enum CoilButtonVariant {
   /// Solid foreground fill for the primary action.
   primary,
 
-  /// Solid brand fill ([CoilColors.brandFill] under [CoilColors.onBrandFill])
+  /// Solid brand fill ([CoilColors.brandFill] under its label)
   /// for a colored primary action.
   ///
   /// Lit like [primary], in the brand's own hue.

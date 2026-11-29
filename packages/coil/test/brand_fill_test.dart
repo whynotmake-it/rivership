@@ -54,15 +54,15 @@ void main() {
             ('copyWith', base.copyWith(brand: brand)),
             ('high contrast', exact.highContrast()),
           ]) {
-            final (:l, :c, :h) = CoilColorMix.toOklch(colors.brandFill);
-            const shift = CoilColors.brandStateShift;
+            final (:l, :c, :h) = CoilColorMix.toOklch(colors.brandFill.fill);
+            const shift = 0.03;
             for (final fill in [
-              colors.brandFill,
+              colors.brandFill.fill,
               CoilColorMix.oklch(l + shift, c, h),
               CoilColorMix.oklch(l - shift, c, h),
             ]) {
               expect(
-                _ratio(colors.onBrandFill, fill),
+                _ratio(colors.brandFill.on, fill),
                 greaterThanOrEqualTo(4.5),
                 reason: '$name via $how',
               );
@@ -88,22 +88,22 @@ void main() {
             brand: brand,
             brandFill: CoilBrandFill.exact,
           );
-          expect(colors.brandFill, brand, reason: name);
+          expect(colors.brandFill.fill, brand, reason: name);
           expect(
-            seeded.copyWith(brand: brand).brandFill,
+            seeded.copyWith(brand: brand).brandFill.fill,
             brand,
             reason: '$name via copyWith',
           );
           expect(
-            seeded.copyWith(brand: brand).onBrandFill,
-            colors.onBrandFill,
+            seeded.copyWith(brand: brand).brandFill.on,
+            colors.brandFill.on,
             reason: '$name via copyWith',
           );
-          final other = colors.onBrandFill == const Color(0xFFFFFFFF)
+          final other = colors.brandFill.on == const Color(0xFFFFFFFF)
               ? CoilColors.light.foreground
               : const Color(0xFFFFFFFF);
           expect(
-            CoilColorMix.apcaContrast(colors.onBrandFill, brand).abs(),
+            CoilColorMix.apcaContrast(colors.brandFill.on, brand).abs(),
             greaterThan(CoilColorMix.apcaContrast(other, brand).abs()),
             reason: name,
           );
@@ -116,9 +116,9 @@ void main() {
             brightness: brightness,
             brand: _brands[name],
           );
-          expect(colors.brandFill, _brands[name], reason: name);
+          expect(colors.brandFill.fill, _brands[name], reason: name);
           expect(
-            CoilColorMix.toOklch(colors.onBrandFill).l,
+            CoilColorMix.toOklch(colors.brandFill.on).l,
             lessThan(0.3),
             reason: name,
           );
@@ -134,9 +134,9 @@ void main() {
       brand: navy,
     );
     final dark = CoilColors.fromSeed(brightness: Brightness.dark, brand: navy);
-    expect(light.brandFill, navy);
+    expect(light.brandFill.fill, navy);
     expect(
-      _ratio(dark.brandFill, dark.background),
+      _ratio(dark.brandFill.fill, dark.background),
       greaterThan(_ratio(navy, dark.background)),
     );
   });

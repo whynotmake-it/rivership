@@ -397,7 +397,7 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
                   exitTravelMotion: motion.quick,
                   fade: motion.fade,
                   decoration: ShapeDecoration(
-                    color: colors.active,
+                    color: colors.selection.fill,
                     shape: RoundedSuperellipseBorder(
                       borderRadius: BorderRadius.circular(radius),
                     ),

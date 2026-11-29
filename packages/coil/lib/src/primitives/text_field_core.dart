@@ -577,8 +577,7 @@ class _CoilTextFieldCoreState extends State<CoilTextFieldCore>
     final colors = theme.colors;
     final style = DefaultTextStyle.of(context).style.merge(widget.style);
     final cursorColor = widget.cursorColor ?? colors.foreground;
-    final selectionColor =
-        widget.selectionColor ?? colors.brand.withValues(alpha: 0.3);
+    final selectionColor = widget.selectionColor ?? colors.textSelection;
     final platform = _PlatformText.of(CoilTheme.platformOf(context), context);
     final maxLength = widget.maxLength;
     final enforcement =

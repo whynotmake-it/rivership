@@ -416,7 +416,9 @@ class _ImplicitWidgetsPageState extends State<ImplicitWidgetsPage> {
                         width: _expanded ? 160 : 64,
                         height: _expanded ? 96 : 64,
                         decoration: BoxDecoration(
-                          color: _expanded ? colors.foreground : colors.accent,
+                          color: _expanded
+                              ? colors.foreground
+                              : colors.fillStrong,
                           borderRadius: .circular(
                             _expanded ? radii.container : radii.item,
                           ),

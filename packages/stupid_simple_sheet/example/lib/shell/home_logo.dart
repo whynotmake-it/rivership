@@ -67,7 +67,7 @@ class HomeLogo extends StatelessWidget {
                 decoration: ShapeDecoration(
                   shape: shape,
                   color: states.contains(WidgetState.pressed)
-                      ? colors.active
+                      ? colors.pressed
                       : states.contains(WidgetState.hovered)
                       ? colors.hover
                       : const Color(0x00000000),

@@ -337,7 +337,7 @@ class _PaneState extends State<_Pane> {
                       painter: _MovePainter(
                         before: move.before,
                         after: move.after,
-                        color: moved ? colors.destructive : colors.brandInk,
+                        color: moved ? colors.error.on : colors.brandInk,
                       ),
                     ),
                   ),

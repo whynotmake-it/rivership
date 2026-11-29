@@ -248,9 +248,9 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
       transform: (parent) {
         final isDark = parent.colors.brightness == Brightness.dark;
         return parent.copyWith(
-          brandSelection: true,
           colors: CoilColors.fromSeed(
             brightness: parent.colors.brightness,
+            selection: CoilSelection.brand,
             brand: _brandSeed,
             neutralHue: isDark ? 210 : 88,
             neutralChroma: isDark ? 0.014 : 0.008,
@@ -416,7 +416,7 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
               children: [
                 DecoratedBox(
                   decoration: ShapeDecoration(
-                    color: colors.brandFill,
+                    color: colors.brandFill.fill,
                     shape: const CircleBorder(),
                   ),
                   child: SizedBox.square(
@@ -425,7 +425,7 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
                       child: Icon(
                         LucideIcons.mountain,
                         size: 18,
-                        color: colors.onBrandFill,
+                        color: colors.brandFill.on,
                       ),
                     ),
                   ),
@@ -520,7 +520,7 @@ class _WhatsAppDemoState extends State<WhatsAppDemo> {
   ) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.brandWash,
+        color: colors.selection.fill,
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Padding(
@@ -1129,8 +1129,8 @@ class _QuotedReplyCard extends StatelessWidget {
     final isDark = colors.brightness == Brightness.dark;
 
     final baseFill = isDark
-        ? colors.overlay.withValues(alpha: isOutgoingBubble ? 0.10 : 0.06)
-        : colors.overlay.withValues(alpha: isOutgoingBubble ? 0.055 : 0.045);
+        ? colors.foreground.withValues(alpha: isOutgoingBubble ? 0.10 : 0.06)
+        : colors.foreground.withValues(alpha: isOutgoingBubble ? 0.055 : 0.045);
 
     return Semantics(
       button: true,
@@ -1142,7 +1142,7 @@ class _QuotedReplyCard extends StatelessWidget {
           final pressed = states.contains(WidgetState.pressed);
           final focused = states.contains(WidgetState.focused);
           final fill = pressed
-              ? colors.brandWash
+              ? colors.selection.fill
               : hovered
               ? CoilColorMix.oklab(baseFill, colors.brand, 0.85)
               : baseFill;
@@ -1290,7 +1290,9 @@ class _VoiceNotePlayer extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                     child: DecoratedBox(
                       decoration: ShapeDecoration(
-                        color: pressed ? colors.brandInk : colors.brandFill,
+                        color: pressed
+                            ? colors.brandInk
+                            : colors.brandFill.fill,
                         shape: const CircleBorder(),
                       ),
                       child: SizedBox.square(
@@ -1299,7 +1301,7 @@ class _VoiceNotePlayer extends StatelessWidget {
                           child: Icon(
                             isPlaying ? LucideIcons.pause : LucideIcons.play,
                             size: 15,
-                            color: colors.onBrandFill,
+                            color: colors.brandFill.on,
                           ),
                         ),
                       ),
@@ -1324,7 +1326,7 @@ class _VoiceNotePlayer extends StatelessWidget {
                           _WaveformBar(
                             heightFactor: _bars[i],
                             active: (i / _bars.length) <= progress,
-                            activeColor: colors.brandFill,
+                            activeColor: colors.brandFill.fill,
                             inactiveColor: metaColor.withValues(alpha: 0.35),
                           ),
                       ],
@@ -1420,7 +1422,7 @@ class _VoiceNotePlayer extends StatelessWidget {
             padding: const EdgeInsets.only(top: 8),
             child: DecoratedBox(
               decoration: ShapeDecoration(
-                color: colors.overlay.withValues(alpha: 0.045),
+                color: colors.foreground.withValues(alpha: 0.045),
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -1504,10 +1506,10 @@ class _ReactionChip extends StatelessWidget {
                 final hovered = states.contains(WidgetState.hovered);
                 final focused = states.contains(WidgetState.focused);
                 final fill = active
-                    ? colors.brandWash
+                    ? colors.selection.fill
                     : hovered
                     ? colors.hover
-                    : colors.overlay.withValues(alpha: 0.04);
+                    : colors.foreground.withValues(alpha: 0.04);
                 final iconColor = active
                     ? colors.brandInk
                     : colors.mutedForeground;
@@ -1520,7 +1522,7 @@ class _ReactionChip extends StatelessWidget {
                       shape: RoundedSuperellipseBorder(
                         borderRadius: BorderRadius.circular(999),
                         side: BorderSide(
-                          color: active ? colors.brandMark : colors.border,
+                          color: active ? colors.ring : colors.border,
                         ),
                       ),
                     ),
