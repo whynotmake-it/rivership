@@ -142,6 +142,51 @@ abstract interface class TurnScrollDelegate {
   /// Called whenever scroll metrics or pixels change so `isAwayFromBottom` and
   /// `distanceFromBottom` stay current.
   void onMetricsChanged(double pixels, double maxScrollExtent);
+
+  /// Works out [TurnScrollController.visibleItems] after the next frame.
+  void updateVisibleItems();
+}
+
+/// The first and last items at least partly visible in the usable viewport:
+/// below the top clearance and above the bottom one (a composer, the
+/// keyboard), top to bottom.
+@immutable
+class TurnVisibleItems {
+  /// Creates the visible range from [first] to [last].
+  const TurnVisibleItems({required this.first, required this.last});
+
+  /// The id of the top item on screen.
+  final Object first;
+
+  /// The id of the bottom item on screen: the newest one read, in a chat.
+  final Object last;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TurnVisibleItems && other.first == first && other.last == last;
+
+  @override
+  int get hashCode => Object.hash(first, last);
+
+  @override
+  String toString() => 'TurnVisibleItems($first..$last)';
+}
+
+/// A [ValueNotifier] that says whether anyone listens, and asks for a value
+/// when the first listener arrives.
+class _ListenedNotifier<T> extends ValueNotifier<T> {
+  _ListenedNotifier(super.value, {required this.onListened});
+
+  final VoidCallback onListened;
+
+  bool get listened => hasListeners;
+
+  @override
+  void addListener(VoidCallback listener) {
+    final first = !hasListeners;
+    super.addListener(listener);
+    if (first) onListened();
+  }
 }
 
 /// Controls a `TurnScrollView` or `CustomTurnScrollView`, extending
@@ -159,6 +204,10 @@ class TurnScrollController extends ScrollController {
   final _distanceFromBottom = ValueNotifier<double>(0);
   final _isPinActive = ValueNotifier<bool>(false);
   final _isAutoScrolling = ValueNotifier<bool>(false);
+  late final _visibleItems = _ListenedNotifier<TurnVisibleItems?>(
+    null,
+    onListened: () => _delegate?.updateVisibleItems(),
+  );
   TurnScrollDelegate? _delegate;
   var _disposed = false;
   var _notifyScheduled = false;
@@ -189,6 +238,25 @@ class TurnScrollController extends ScrollController {
   ///
   /// Clears immediately upon arrival or any user scroll gesture.
   ValueListenable<bool> get isAutoScrolling => _isAutoScrolling;
+
+  /// The first and last items at least partly visible in the usable
+  /// viewport, or `null` before the view has laid any out: what a read
+  /// receipt marks as seen.
+  ///
+  /// Worked out after each frame that scrolled or changed the content, and
+  /// only while something listens.
+  ValueListenable<TurnVisibleItems?> get visibleItems => _visibleItems;
+
+  /// Whether anything listens to [visibleItems]. Internal to turn scroll
+  /// views.
+  @internal
+  bool get wantsVisibleItems => _visibleItems.listened;
+
+  /// Updates [visibleItems]. Internal to turn scroll views.
+  @internal
+  void updateVisibleItems(TurnVisibleItems? items) {
+    if (!_disposed) _visibleItems.value = items;
+  }
 
   /// Attaches the owning view's delegate. Internal to turn scroll views.
   @internal
@@ -428,6 +496,7 @@ class TurnScrollController extends ScrollController {
     _distanceFromBottom.dispose();
     _isPinActive.dispose();
     _isAutoScrolling.dispose();
+    _visibleItems.dispose();
     super.dispose();
   }
 }

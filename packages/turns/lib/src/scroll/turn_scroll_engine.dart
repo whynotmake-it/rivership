@@ -464,16 +464,29 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     var readingTop = double.infinity;
     for (final MapEntry(key: id, value: box) in mountedBoxes.entries) {
       if (mountedBoxFor(id) == null) continue;
-      final viewport = RenderAbstractViewport.maybeOf(box);
-      if (viewport is! RenderBox) continue;
-      // Where it is painted in the viewport, in either list.
-      final boxTop = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
-      if (boxTop + box.size.height <= top || boxTop >= readingTop) continue;
+      final boxTop = _placementOf(box)?.top;
+      if (boxTop == null ||
+          boxTop + box.size.height <= top ||
+          boxTop >= readingTop) {
+        continue;
+      }
       reading = id;
       readingTop = boxTop;
     }
     if (reading != null) holdItem(reading);
   }
+
+  /// Where [box] is painted in its viewport (in either list around the
+  /// center), and the viewport's height; `null` when it has no viewport.
+  /// Only after layout: it reads paint transforms and sizes.
+  static ({double top, double viewportHeight})? _placementOf(RenderBox box) =>
+      switch (RenderAbstractViewport.maybeOf(box)) {
+        final RenderBox viewport when viewport.hasSize => (
+          top: box.localToGlobal(Offset.zero, ancestor: viewport).dy,
+          viewportHeight: viewport.size.height,
+        ),
+        _ => null,
+      };
 
   /// Holds item [id] where it is on screen now.
   void holdItem(Object id) {
@@ -1263,8 +1276,48 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     _scheduleReadingHold();
   }
 
+  var _visibleItemsScheduled = false;
+
+  @override
+  void updateVisibleItems() {
+    if (_visibleItemsScheduled) return;
+    _visibleItemsScheduled = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _visibleItemsScheduled = false;
+        if (mounted) turnController.updateVisibleItems(_visibleItems());
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// The items at least partly inside the usable viewport, by where they
+  /// are painted, top to bottom.
+  TurnVisibleItems? _visibleItems() {
+    Object? first;
+    Object? last;
+    var firstTop = double.infinity;
+    var lastTop = double.negativeInfinity;
+    for (final id in mountedBoxes.keys) {
+      final box = mountedBoxFor(id);
+      if (box == null) continue;
+      final placement = _placementOf(box);
+      if (placement == null) continue;
+      final top = placement.top;
+      if (top + box.size.height <= effectiveTop ||
+          top >= placement.viewportHeight - effectiveBottom) {
+        continue;
+      }
+      if (top < firstTop) (first, firstTop) = (id, top);
+      if (top > lastTop) (last, lastTop) = (id, top);
+    }
+    return first == null || last == null
+        ? null
+        : TurnVisibleItems(first: first, last: last);
+  }
+
   @override
   void onMetricsChanged(double pixels, double maxScrollExtent) {
+    if (turnController.wantsVisibleItems) updateVisibleItems();
     turnController
       ..updateBottomDistance(
         maxScrollExtent - pixels,
