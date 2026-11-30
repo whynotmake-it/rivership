@@ -734,6 +734,17 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return false;
   }
 
+  /// How far below the top of the usable viewport an item of [extent] sits
+  /// at [alignment] (`0.0` top .. `1.0` bottom).
+  ///
+  /// An item taller than the usable viewport always shows its top: there is
+  /// no room to align it anywhere else without hiding its beginning.
+  static double alignmentInset(
+    double alignment, {
+    required double usable,
+    required double extent,
+  }) => alignment * math.max(0, usable - extent);
+
   /// Returns the exact scroll offset to align the mounted item [id] at
   /// [alignment] (`0.0` top .. `1.0` bottom) within the usable viewport, or
   /// `null` if [id] is not currently mounted on screen/cache.
@@ -763,8 +774,42 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     final raw =
         itemTop -
         (topInset - obstruction) -
-        alignment * (usable - box.size.height);
+        alignmentInset(alignment, usable: usable, extent: box.size.height);
     return raw.clamp(minScrollExtent, maxScrollExtent);
+  }
+
+  /// The viewport this view scrolls, once laid out.
+  RenderViewport? get turnViewport => null;
+
+  @override
+  double resolveMaxScrollExtent({
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+  }) {
+    // Above zero, the viewport's maximum is exact. At zero it may be clamped:
+    // a viewport keeps its center reachable at the top, even when there is
+    // less than a viewport of content from the center down.
+    if (maxScrollExtent > 0) return maxScrollExtent;
+    final viewport = turnViewport;
+    final center = viewport?.center;
+    if (viewport == null || center == null) return maxScrollExtent;
+    var below = 0.0;
+    for (
+      RenderSliver? sliver = center;
+      sliver != null;
+      sliver = viewport.childAfter(sliver)
+    ) {
+      final geometry = sliver.geometry;
+      if (geometry == null) return maxScrollExtent;
+      below += geometry.scrollExtent;
+    }
+    // The bottom: the content's end at the bottom of the viewport. With less
+    // content than a viewport in all, the top stays where it is.
+    return math.max(
+      minScrollExtent,
+      math.min(maxScrollExtent, below - viewportDimension),
+    );
   }
 
   @override

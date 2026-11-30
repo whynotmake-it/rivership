@@ -109,6 +109,18 @@ abstract interface class TurnScrollDelegate {
   /// (touch drag, mouse wheel, trackpad, scrollbar, or keyboard).
   void onUserScroll();
 
+  /// The maximum scroll extent with the content's end at the bottom of the
+  /// viewport, given the one the viewport computed, [maxScrollExtent].
+  ///
+  /// A viewport with a center never reports a maximum below `0` (the center
+  /// at the top), so with less than a viewport of content from the center
+  /// down, the end of the content could not reach the bottom.
+  double resolveMaxScrollExtent({
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+  });
+
   /// Called synchronously during [ScrollPosition.applyContentDimensions] so
   /// initial positioning, center shifts, and keyboard-inset anchoring can
   /// adjust pixels without a 1-frame flash.
@@ -295,6 +307,8 @@ class TurnScrollController extends ScrollController {
   /// [alignment] `0.0` aligns the item's top to the usable top edge (below
   /// `padding.top` + safe area and any pinned/sticky header); `1.0` aligns its
   /// bottom to the usable bottom edge; `0.5` centers it.
+  /// An item taller than the usable viewport shows its top whatever the
+  /// alignment.
   ///
   /// Pass [motion] to override the scroll view's `autoScrollMotion` for this
   /// flight. Under `MediaQuery.disableAnimationsOf(context)`, the transition
@@ -570,8 +584,18 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // The viewport's maximum, corrected so the content's end can always reach
+    // the bottom (see TurnScrollDelegate.resolveMaxScrollExtent).
+    final maxExtent = hasViewportDimension
+        ? delegate?.resolveMaxScrollExtent(
+                minScrollExtent: minScrollExtent,
+                maxScrollExtent: maxScrollExtent,
+                viewportDimension: viewportDimension,
+              ) ??
+              maxScrollExtent
+        : maxScrollExtent;
     if (_applyingDimensions) {
-      return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+      return super.applyContentDimensions(minScrollExtent, maxExtent);
     }
     _applyingDimensions = true;
     try {
@@ -579,21 +603,19 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
       // deltas (e.g. keyboard closing) don't double-subtract an already-clamped
       // offset.
       final preClampPixels = hasPixels ? pixels : null;
-      final previousMax = hasContentDimensions ? maxScrollExtent : null;
-      final result = super.applyContentDimensions(
-        minScrollExtent,
-        maxScrollExtent,
-      );
+      // The position's own maximum, before this update: not the parameter.
+      final previousMax = hasContentDimensions ? this.maxScrollExtent : null;
+      final result = super.applyContentDimensions(minScrollExtent, maxExtent);
       if (hasPixels && hasViewportDimension) {
         final adjusted = delegate?.adjustPixelsOnDimensions(
           pixels: preClampPixels ?? pixels,
           minScrollExtent: minScrollExtent,
-          maxScrollExtent: maxScrollExtent,
+          maxScrollExtent: maxExtent,
           viewportDimension: viewportDimension,
           previousMaxScrollExtent: previousMax,
         );
         if (adjusted != null) {
-          final clamped = adjusted.clamp(minScrollExtent, maxScrollExtent);
+          final clamped = adjusted.clamp(minScrollExtent, maxExtent);
           if ((clamped - pixels).abs() > 0.5) {
             final shift = clamped - pixels;
             correctPixels(clamped);
@@ -603,7 +625,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
               final wasInRange =
                   preClampPixels != null &&
                   preClampPixels >= minScrollExtent - 0.5 &&
-                  preClampPixels <= maxScrollExtent + 0.5;
+                  preClampPixels <= maxExtent + 0.5;
               if (wasInRange) {
                 // A fling: carry on from the shifted offset at the speed it
                 // has, as Flutter does when a scroll view is resized.
@@ -614,11 +636,11 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
                 goIdle();
               }
             }
-            delegate?.onMetricsChanged(pixels, maxScrollExtent);
+            delegate?.onMetricsChanged(pixels, maxExtent);
             return false;
           }
         }
-        delegate?.onMetricsChanged(pixels, maxScrollExtent);
+        delegate?.onMetricsChanged(pixels, maxExtent);
       }
       return result;
     } finally {

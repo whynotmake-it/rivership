@@ -205,6 +205,9 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   final Object? initialItemId;
 
   /// Usable-viewport alignment (`0.0` top .. `1.0` bottom) for [initialItemId].
+  ///
+  /// An item taller than the usable viewport shows its top whatever the
+  /// alignment.
   final double initialAlignment;
 
   /// Whether a fresh non-empty list opens scrolled to the bottom (when no
@@ -380,7 +383,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     with
         FixedTickerProviderStateMixin<TurnScrollView<S>>,
         TurnScrollEngineMixin<TurnScrollView<S>> {
-  static const _initialTailWindow = 12;
   static const _maxInitialPasses = 4;
 
   /// Animated flights longer than this many viewports teleport (recenter with
@@ -499,6 +501,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// Where the sticky overlay sits (and where an inline header counts as
   /// stuck under it).
   double get _stickyTop => widget.stickyHeaderTopOffset ?? effectiveTop;
+
+  @override
+  RenderViewport? get turnViewport {
+    final below = _belowKey.currentContext?.findRenderObject();
+    final viewport = below?.parent;
+    return viewport is RenderViewport ? viewport : null;
+  }
 
   @override
   double get extraTopObstruction {
@@ -965,11 +974,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
     final openAtTop =
         !widget.initialAtBottom && initialIndex < 0 && pinnedIndex < 0;
-    var index = initialIndex >= 0
-        ? initialIndex
-        : (openAtTop || count <= _initialTailWindow
-              ? 0
-              : count - _initialTailWindow);
+    // The center: the item opened on, the top, or the newest item, from
+    // which everything older is built upward only as it comes into view.
+    var index = initialIndex >= 0 ? initialIndex : (openAtTop ? 0 : count - 1);
     if (pinnedIndex >= 0 && index > pinnedIndex) {
       index = pinnedIndex;
     }
@@ -1171,7 +1178,14 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       0,
       viewportDimension - topInset - effectiveBottom,
     );
-    final raw = coord - topInset - alignment * (usable - estHeight);
+    final raw =
+        coord -
+        topInset -
+        TurnScrollEngineMixin.alignmentInset(
+          alignment,
+          usable: usable,
+          extent: estHeight,
+        );
     return clamp ? raw.clamp(minScrollExtent, maxScrollExtent) : raw;
   }
 
@@ -1285,17 +1299,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _belowListKey = GlobalKey(debugLabel: 'TurnScrollView.belowList');
   }
 
-  /// Index the bottom is laid out from on a teleport: the tail window, or the
-  /// pinned item if that comes first.
+  /// Index the bottom is laid out from on a teleport: the newest item, or
+  /// the pinned item if there is one (the anchor lives in the forward list).
   int _tailCenterIndex() {
-    final count = widget.itemCount;
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
-    final tailStart = count <= _initialTailWindow
-        ? 0
-        : count - _initialTailWindow;
-    return pinnedIndex >= 0 ? math.min(tailStart, pinnedIndex) : tailStart;
+    final pinnedIndex = _pinnedIndex;
+    return pinnedIndex >= 0 ? pinnedIndex : widget.itemCount - 1;
   }
 
   /// Jumps to the bottom, teleporting when the last item isn't laid out.
@@ -1312,7 +1320,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       pos.minScrollExtent,
       pos.maxScrollExtent,
     );
-    if (hasExactBottomExtent()) {
+    // Near the bottom, jump: the lists lay out only what is in between. Far
+    // from it, a jump would lay out everything in between, however exactly
+    // the bottom is known: lay out fresh lists from the bottom instead.
+    final travel = pos.maxScrollExtent - pos.pixels;
+    if (hasExactBottomExtent() && !_isLongFlight(pos, travel)) {
       programmaticJumpTo(pos, landing());
       return true;
     }
@@ -1455,7 +1467,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (!shouldAnimate) return _jumpToBottom(pos, epoch);
 
     final travel = pos.maxScrollExtent - pos.pixels;
-    if (!hasExactBottomExtent() && _isLongFlight(pos, travel)) {
+    // Far away, teleport next to the bottom first, whatever is known about
+    // it: a flight would lay out everything it passes.
+    if (_isLongFlight(pos, travel)) {
       beginNavigation(epoch);
       final landed = await _jumpToBottom(
         pos,

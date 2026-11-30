@@ -337,7 +337,11 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     return sliverStart +
         itemOffsetInSliver -
         topInset -
-        alignment * (usable - estHeight);
+        TurnScrollEngineMixin.alignmentInset(
+          alignment,
+          usable: usable,
+          extent: estHeight,
+        );
   }
 
   @override
