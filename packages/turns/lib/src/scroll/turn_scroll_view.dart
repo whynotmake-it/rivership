@@ -598,7 +598,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _detachStickyListener();
     _stickyState.dispose();
     _stickyPush.dispose();
-    _withoutCache.dispose();
     _stickyHeaderData.dispose();
     _outgoingHeaderData.dispose();
     _mountedSectionHeaders.clear();
@@ -1364,22 +1363,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return tail.geometry?.scrollExtent ?? 0;
   }
 
-  /// Whether this frame builds fresh item lists without a cache extent.
-  final _withoutCache = ValueNotifier(false);
-
   /// Swaps in fresh item lists so the next layout starts at the new center
   /// instead of walking from the old children. Call inside `setState`.
   void _resetItemLists() {
     _listGeneration++;
     _belowListKey = GlobalKey(debugLabel: 'TurnScrollView.belowList');
-    // Build only what lands on screen in the frame the lists are new, and
-    // the cache around it in the next: not both in one frame.
-    if (!_withoutCache.value) {
-      _withoutCache.value = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _withoutCache.value = false;
-      });
-    }
     // The offset is corrected without telling the scroll listener.
     if (_hasStickyHeaders) _scheduleStickySync();
   }
@@ -1903,22 +1891,15 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     );
     final (slivers, center) = _buildSlivers();
 
-    // Only the cache extent listens to [_withoutCache]: turning the cache
-    // back on passes the same slivers again, so no item is built again.
-    Widget scrollView = ValueListenableBuilder<bool>(
-      valueListenable: _withoutCache,
-      builder: (context, withoutCache, _) => CustomScrollView(
-        controller: turnController,
-        center: center,
-        physics: widget.physics,
-        scrollCacheExtent: withoutCache
-            ? const ScrollCacheExtent.pixels(0)
-            : widget.scrollCacheExtent,
-        clipBehavior: widget.clipBehavior,
-        keyboardDismissBehavior: widget.keyboardDismissBehavior,
-        dragStartBehavior: widget.dragStartBehavior,
-        slivers: slivers,
-      ),
+    Widget scrollView = CustomScrollView(
+      controller: turnController,
+      center: center,
+      physics: widget.physics,
+      scrollCacheExtent: widget.scrollCacheExtent,
+      clipBehavior: widget.clipBehavior,
+      keyboardDismissBehavior: widget.keyboardDismissBehavior,
+      dragStartBehavior: widget.dragStartBehavior,
+      slivers: slivers,
     );
 
     // The Stack is part of every sectioned view, sticky or not, so toggling
