@@ -162,17 +162,22 @@ class _FlightLog {
     return tops;
   }
 
+  var _landed = false;
+
   void frame(String at) {
     final tops = _onScreen();
     final last = chat.rectOf(chat.count.value - 1);
-    final landed = chat.distanceFromBottom <= 1;
-    if (landed) {
-      expect(last, isNotNull, reason: 'last item off screen at $at');
+    // Landed: the last item rests on the composer, on screen.
+    final onComposer =
+        last != null && (last.bottom - chat.composerTop).abs() <= 1;
+    if (_landed) {
       expect(
-        last!.bottom,
-        closeTo(chat.composerTop, 1),
+        onComposer,
+        isTrue,
         reason: 'last item came apart from the composer at $at',
       );
+    } else if (onComposer) {
+      _landed = true;
     } else {
       for (final MapEntry(:key, value: top) in tops.entries) {
         final before = _previous[key];

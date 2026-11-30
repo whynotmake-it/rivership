@@ -347,7 +347,11 @@ class TurnScrollController extends ScrollController {
   TurnScrollFuture _fly(Future<bool>? Function() start) {
     final ended = Completer<bool>();
     for (final position in positions) {
-      if (position is TurnScrollPosition) position.endedSink = ended;
+      if (position is TurnScrollPosition) {
+        position
+          ..stopMomentum()
+          ..endedSink = ended;
+      }
     }
     final settled = start();
     if (settled == null) {
@@ -504,6 +508,13 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   /// Whether a [TargetTrackingScrollActivity] is currently driving this
   /// position.
   bool get isTrackingTarget => activity is TargetTrackingScrollActivity;
+
+  /// Stops a fling that is still running, so a scroll the app asks for starts
+  /// from where the content is, not from where the fling would take it.
+  @internal
+  void stopMomentum() {
+    if (activity is BallisticScrollActivity) goIdle();
+  }
 
   /// Stops an active [TargetTrackingScrollActivity] without moving pixels.
   void cancelTargetTracking() {

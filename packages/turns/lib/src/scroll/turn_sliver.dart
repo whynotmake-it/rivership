@@ -294,13 +294,14 @@ class SliverTurnStage extends MultiChildRenderObjectWidget {
   }
 }
 
-/// Resolves the mounted, laid-out box of the item with the given id and its
-/// measured main-axis extent, or `null` when it is not mounted.
+/// Resolves the mounted, laid-out box of the item with the given id, its
+/// measured main-axis extent, and the space below it within its list entry
+/// (the gap to the next item), or `null` when it is not mounted.
 ///
-/// The extent is passed along because a box's size may not be read from
-/// another object's layout.
+/// The extent and the trailing space are passed along because a box's size
+/// may not be read from another object's layout.
 typedef TurnAnchorBoxResolver =
-    ({RenderBox box, double extent})? Function(Object id);
+    ({RenderBox box, double extent, double trailing})? Function(Object id);
 
 /// Lays out the whole item list of a `TurnScrollView` (and its tail sliver) and
 /// reserves blank scroll extent after it, so the pinned turn can rest at its
@@ -507,8 +508,11 @@ class RenderSliverTurnStage extends RenderSliver
   /// height, or `null` when it is not mounted and laid out.
   ///
   /// The top is the top of the item's own box, below any inline section
-  /// header that shares its list entry. Works in the same layout pass as the
-  /// list: the list is laid out before this is called.
+  /// header that shares its list entry. The anchor is either in the list
+  /// inside this sliver, or, when this sliver is the viewport's center, in a
+  /// list that grows upward from the center: the viewport lays those out
+  /// first, so either way the anchor's list is laid out before this is
+  /// called.
   ({double top, double height})? _measureAnchor() {
     final id = _anchorId;
     final resolve = anchorBoxOf;
@@ -527,9 +531,26 @@ class RenderSliverTurnStage extends RenderSliver
         parentData is! SliverMultiBoxAdaptorParentData ||
         parentData.keptAlive ||
         parentData.layoutOffset == null ||
-        entry is! RenderBox ||
-        !_isDescendantOfThis(list)) {
+        entry is! RenderBox) {
       return null;
+    }
+    if (!_isDescendantOfThis(list)) {
+      // Above the center: the list grows upward from this sliver's leading
+      // edge, and an entry's layout offset is how far its bottom edge is
+      // above it. The item sits above the trailing gap of its entry.
+      final viewport = parent;
+      if (list.constraints.growthDirection != GrowthDirection.reverse ||
+          viewport is! RenderViewport ||
+          !identical(viewport.center, this) ||
+          !identical(_viewportOf(list), viewport)) {
+        return null;
+      }
+      final bottom =
+          -(list.constraints.precedingScrollExtent + parentData.layoutOffset!);
+      return (
+        top: bottom - anchor.trailing - anchor.extent,
+        height: anchor.extent,
+      );
     }
     final inEntry = MatrixUtils.transformPoint(
       box.getTransformTo(entry),
@@ -542,6 +563,14 @@ class RenderSliverTurnStage extends RenderSliver
         within -
         constraints.precedingScrollExtent;
     return (top: top, height: anchor.extent);
+  }
+
+  static RenderViewport? _viewportOf(RenderObject node) {
+    RenderObject? current = node;
+    while (current != null && current is! RenderViewport) {
+      current = current.parent;
+    }
+    return current is RenderViewport ? current : null;
   }
 
   bool _isDescendantOfThis(RenderObject node) {

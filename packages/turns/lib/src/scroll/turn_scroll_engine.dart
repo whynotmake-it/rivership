@@ -517,13 +517,19 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return box;
   }
 
-  /// [mountedBoxFor] with the item's measured extent, for
-  /// [RenderSliverTurnStage.anchorBoxOf].
-  ({RenderBox box, double extent})? anchorFor(Object id) {
+  /// [mountedBoxFor] with the item's measured extent and the space below it
+  /// in its list entry, for [RenderSliverTurnStage.anchorBoxOf].
+  ({RenderBox box, double extent, double trailing})? anchorFor(Object id) {
     final box = mountedBoxFor(id);
     final extent = extents[id];
-    return box == null || extent == null ? null : (box: box, extent: extent);
+    return box == null || extent == null
+        ? null
+        : (box: box, extent: extent, trailing: trailingSpaceOf(id));
   }
+
+  /// The space a view leaves below item [id] within its list entry: the gap
+  /// to the next item.
+  double trailingSpaceOf(Object id) => 0;
 
   /// Callback passed to [TurnScrollScope.onItemLayout].
   void onItemLayout(Object id, double extent, RenderBox box) {
@@ -636,28 +642,41 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return obstruction;
   }
 
-  /// The pin offset from what the turn stage measured in its last layout.
+  /// Where item [id]'s top is estimated to be, in scroll offset, from the
+  /// extents measured so far, or `null` when the view cannot tell.
+  double? estimatedItemTop(Object id) => null;
+
+  /// The offset at which the pinned item [pinnedId] rests, from where its
+  /// top is: measured by the turn stage in its last layout when it is laid
+  /// out, or estimated from the extents measured so far when it is not (an
+  /// item above it grew by more than the cache in one frame, say).
   ///
   /// Reads no render box sizes, so it is safe to call while the viewport is
   /// applying its dimensions (mid-layout), unlike a reveal offset. Only
   /// available when the stage wraps the item list (`SliverTurnReserve`).
-  double? _measuredPinTarget(
+  double? _pinRestOffset(
     Object pinnedId,
     TurnScrollPosition pos, {
     bool clamp = true,
   }) {
     final stage = activeTurnStage;
-    final extent = extents[pinnedId];
-    if (stage == null ||
-        extent == null ||
-        !stage.attached ||
-        stage.anchorBoxOf == null ||
-        stage.anchorId != pinnedId ||
-        !stage.anchorMeasured) {
+    if (stage == null || !stage.attached || stage.anchorBoxOf == null) {
       return null;
     }
-    final viewport = stage.parent;
-    if (viewport is! RenderViewport) return null;
+    final double itemTop;
+    final double extent;
+    if (stage.anchorId == pinnedId && stage.anchorMeasured) {
+      final viewport = stage.parent;
+      final measured = extents[pinnedId];
+      if (viewport is! RenderViewport || measured == null) return null;
+      itemTop = viewport.scrollOffsetOf(stage, stage.anchorOffset);
+      extent = measured;
+    } else {
+      final estimated = estimatedItemTop(pinnedId);
+      if (estimated == null) return null;
+      itemTop = estimated;
+      extent = extents[pinnedId] ?? meanExtent;
+    }
     final obstruction = pinnedObstructionFor(stage);
     final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
     final usable = math.max<double>(
@@ -669,7 +688,6 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       anchorExtent: extent,
       anchorConfig: effectiveAnchorConfig,
     );
-    final itemTop = viewport.scrollOffsetOf(stage, stage.anchorOffset);
     final target = itemTop + (minExtent - usable) - topInset;
     return clamp
         ? target.clamp(pos.minScrollExtent, pos.maxScrollExtent)
@@ -687,7 +705,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         !pos.hasContentDimensions) {
       return null;
     }
-    final measured = _measuredPinTarget(pinnedId, pos);
+    final measured = _pinRestOffset(pinnedId, pos);
     if (measured != null) return measured;
     final box = mountedBoxes[pinnedId];
     if (box == null ||
@@ -868,7 +886,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         // Once the flight has settled the pinned item holds its place while
         // content around it changes.
         if (!pin.flightPending && pos != null && !pos.isTrackingTarget) {
-          final target = _measuredPinTarget(pin.id, pos);
+          final target = _pinRestOffset(pin.id, pos);
           if (target != null) return target;
         }
       case FreeAnchor():
@@ -915,7 +933,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     // Without a measured resting place (a `SliverTurnStage`), a pin that has
     // landed rests where it is.
     final rest =
-        _measuredPinTarget(pin.id, pos, clamp: false) ??
+        _pinRestOffset(pin.id, pos, clamp: false) ??
         (pos.isTrackingTarget ? null : pixels);
     return rest != null && maxExtent - rest > bottomTolerance;
   }

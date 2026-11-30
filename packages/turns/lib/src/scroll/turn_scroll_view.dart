@@ -78,6 +78,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
        stickySectionHeaders = false,
        stickyHeaderIgnoresPointer = true,
        stickyHeaderTopOffset = null,
+       stickyHeaderClearsContent = true,
        sectionHeaderSpacing = 0;
 
   /// Creates a turn-anchored chronological list grouped into typed sections of
@@ -105,6 +106,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.stickySectionHeaders = true,
     this.stickyHeaderIgnoresPointer = true,
     this.stickyHeaderTopOffset,
+    this.stickyHeaderClearsContent = true,
     this.sectionHeaderSpacing = 0,
     this.pinnedId,
     this.initialItemId,
@@ -193,6 +195,16 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// the clearance [TurnScrollController.scrollTo] leaves below it all follow
   /// this offset.
   final double? stickyHeaderTopOffset;
+
+  /// Whether content that comes to rest at the top keeps clear of the sticky
+  /// header: an item [TurnScrollController.scrollTo] or [initialItemId]
+  /// places at `alignment: 0`, and the prompt of a pinned turn.
+  ///
+  /// Defaults to `true`: the header covers what is under it. Set it to
+  /// `false` for a header that is not there at rest, one that only shows
+  /// while scrolling, so items rest at the top clearance instead of a
+  /// header's height below it.
+  final bool stickyHeaderClearsContent;
 
   /// Vertical gap between a section header and the first item in that section.
   final double sectionHeaderSpacing;
@@ -511,7 +523,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   @override
   double get extraTopObstruction {
-    if (!_hasStickyHeaders) return 0;
+    if (!_hasStickyHeaders || !widget.stickyHeaderClearsContent) return 0;
     final h = _stickyHeaderHeight > 0
         ? _stickyHeaderHeight
         : _meanSectionHeaderExtent;
@@ -1050,14 +1062,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       nextCenter = _centerIndex.clamp(0, count - 1);
     }
 
-    final pinnedIndex = widget.pinnedId == null
-        ? -1
-        : _indexOfId(widget.pinnedId!);
-    if (pinnedIndex >= 0 && nextCenter > pinnedIndex) {
-      _pendingCenterShift += _extents.rangeExtent(pinnedIndex, nextCenter);
-      nextCenter = pinnedIndex;
-    }
-
     final delta = nextCenter - _centerIndex;
     if (delta != 0 && _indexHints.isNotEmpty) {
       _indexHints.updateAll((_, v) => v + delta);
@@ -1165,14 +1169,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     int? centerIndex,
     bool clamp = true,
   }) {
-    final split = centerIndex ?? _centerIndex;
-    final estimate = _extents;
-    var coord = split == 0 ? _topSpacer + _leadingSliversExtent() : 0.0;
-    coord += index >= split
-        ? estimate.rangeExtent(split, index)
-        : -estimate.rangeExtent(index, split);
-    coord += estimate.headerExtraAt(index);
-    final estHeight = estimate.itemExtentAt(index);
+    final coord = _estimatedTopOf(index, centerIndex: centerIndex);
+    final estHeight = _extents.itemExtentAt(index);
     final topInset = effectiveTop + extraTopObstruction;
     final usable = math.max<double>(
       0,
@@ -1233,13 +1231,35 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   int get _pinnedIndex =>
       widget.pinnedId == null ? -1 : _indexOfId(widget.pinnedId!);
 
-  /// The center index, never past the pinned item (the anchor lives in the
-  /// forward list).
-  int _clampedCenterIndex(int pinnedIndex) {
+  /// The center index, within the items.
+  int get _safeCenterIndex {
     final count = widget.itemCount;
-    return count == 0
-        ? 0
-        : _centerIndex.clamp(0, pinnedIndex >= 0 ? pinnedIndex : count - 1);
+    return count == 0 ? 0 : _centerIndex.clamp(0, count - 1);
+  }
+
+  /// Where item [index]'s top is estimated to be, in scroll offset, with the
+  /// list split at [centerIndex] (by default the current one): exact for
+  /// what has been measured, the mean for the rest.
+  double _estimatedTopOf(int index, {int? centerIndex}) {
+    final split = centerIndex ?? _safeCenterIndex;
+    final estimate = _extents;
+    return (split == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
+        (index >= split
+            ? estimate.rangeExtent(split, index)
+            : -estimate.rangeExtent(index, split)) +
+        estimate.headerExtraAt(index);
+  }
+
+  @override
+  double trailingSpaceOf(Object id) {
+    final index = _indexOfId(id, hint: _indexHints[id]);
+    return index >= 0 && index < widget.itemCount - 1 ? widget.itemSpacing : 0;
+  }
+
+  @override
+  double? estimatedItemTop(Object id) {
+    final index = _indexOfId(id, hint: _indexHints[id]);
+    return index < 0 ? null : _estimatedTopOf(index);
   }
 
   @override
@@ -1254,8 +1274,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         isKeptAliveOffscreen(lastBox)) {
       return false;
     }
-    final centerIndex = _clampedCenterIndex(_pinnedIndex);
-    return _sliverListReachedEnd(_belowListKey, count - centerIndex);
+    return _sliverListReachedEnd(_belowListKey, count - _safeCenterIndex);
   }
 
   /// The offset of the bottom as estimated from what has been measured.
@@ -1263,19 +1282,17 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final count = widget.itemCount;
     if (count == 0) return pos.minScrollExtent;
     final pinnedIndex = _pinnedIndex;
-    final centerIndex = _clampedCenterIndex(pinnedIndex);
+    final centerIndex = _safeCenterIndex;
     final estimate = _extents;
 
-    // The last item has no gap below it.
+    // The last item has no gap below it; the tail sliver follows it.
     var total =
         (centerIndex == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
         estimate.rangeExtent(centerIndex, count) -
-        widget.itemSpacing;
-    if (pinnedIndex >= centerIndex) {
-      final anchorTop =
-          (centerIndex == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
-          estimate.rangeExtent(centerIndex, pinnedIndex) +
-          estimate.headerExtraAt(pinnedIndex);
+        widget.itemSpacing +
+        _tailSliverExtent;
+    if (pinnedIndex >= 0) {
+      final anchorTop = _estimatedTopOf(pinnedIndex, centerIndex: centerIndex);
       final usable = math.max<double>(
         0,
         pos.viewportDimension - effectiveTop - effectiveBottom,
@@ -1292,6 +1309,17 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return math.max(pos.minScrollExtent, total - pos.viewportDimension);
   }
 
+  /// The tail sliver's extent as last laid out (it follows the list inside
+  /// the reserve), or `0` without one.
+  double get _tailSliverExtent {
+    if (widget.tailSliver == null) return 0;
+    final reserve = _belowKey.currentContext?.findRenderObject();
+    if (reserve is! RenderSliverTurnStage) return 0;
+    final tail = reserve.lastChild;
+    if (tail == null || identical(tail, reserve.firstChild)) return 0;
+    return tail.geometry?.scrollExtent ?? 0;
+  }
+
   /// Swaps in fresh item lists so the next layout starts at the new center
   /// instead of walking from the old children. Call inside `setState`.
   void _resetItemLists() {
@@ -1299,12 +1327,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _belowListKey = GlobalKey(debugLabel: 'TurnScrollView.belowList');
   }
 
-  /// Index the bottom is laid out from on a teleport: the newest item, or
-  /// the pinned item if there is one (the anchor lives in the forward list).
-  int _tailCenterIndex() {
-    final pinnedIndex = _pinnedIndex;
-    return pinnedIndex >= 0 ? pinnedIndex : widget.itemCount - 1;
-  }
+  /// Index the bottom is laid out from on a teleport: the newest item.
+  int _tailCenterIndex() => widget.itemCount - 1;
 
   /// Jumps to the bottom, teleporting when the last item isn't laid out.
   ///
@@ -1385,10 +1409,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       return true;
     }
 
-    final pinnedIndex = _pinnedIndex;
-    final nextCenter = pinnedIndex >= 0
-        ? math.min(targetIndex, pinnedIndex)
-        : targetIndex;
+    final nextCenter = targetIndex;
     final initialOffset = _estimatedOffsetFor(
       targetIndex,
       alignment: alignment,
@@ -1709,7 +1730,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     );
     final count = widget.itemCount;
     final pinnedIndex = _pinnedIndex;
-    final centerIndex = _clampedCenterIndex(pinnedIndex);
+    final centerIndex = _safeCenterIndex;
     final aboveCount = centerIndex;
     final belowCount = count - centerIndex;
 
