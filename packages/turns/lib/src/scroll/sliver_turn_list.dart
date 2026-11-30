@@ -188,6 +188,14 @@ class _SliverTurnListState extends State<SliverTurnList>
               child: child,
             );
           }
+          // The entry, spacing included: where the item sits in it.
+          if (scope?.onEntryLayout case final onEntryLayout?) {
+            child = TurnItemExtentObserver(
+              itemId: id,
+              onLayout: onEntryLayout,
+              child: child,
+            );
+          }
           return KeyedSubtree(key: ValueKey(id), child: child);
         },
         childCount: count,

@@ -37,7 +37,7 @@ flutter pub add 'turns:^0.1.0-dev.0'
       <img src="doc/slack_sections.gif" alt="Slack 3,000-message channel built with TurnScrollView.sectioned" width="240" /><br />
       <b>Slack Channel (3,000 msgs)</b><br />
       <code>TurnScrollView.sectioned</code> across 3,000 messages using
-      <code>isSticky</code> to switch between inline date hairlines and
+      <code>TurnSectionHeader</code> to switch between inline date hairlines and
       transparent floating pills, <code>0.0px</code>-shift prepend pagination,
       and an unread jump pill landing on the inline <code>New</code> divider.
     </td>
@@ -47,16 +47,18 @@ flutter pub add 'turns:^0.1.0-dev.0'
 ## Features
 
 - **Bidirectional `Viewport(center:)` timelines (`TurnScrollView`)**:
-  - **O(1) open** at the bottom or at any `initialItemId` without laying out earlier items.
+  - **O(1) open** at the bottom or at any `initialItemId` without laying out earlier items. An `initialItemId` that a later page brings is waited for, and the item is held in place while what is around it settles.
   - **Viewport-sized jumps**: `scrollTo` and `scrollToBottom` across thousands of items recenter next to the target and lay out only what lands on screen. Animated flights longer than three viewports do the same, then glide the last viewport. (Picking the target is an O(log n) estimate over the extents measured so far: plain arithmetic, no layout.)
   - **`0.0px`-shift prepend pagination** with preserved child widget `State`.
   - **Turn pinning without remounts**: pass `pinnedId` and the active prompt rests at the top while blank trailing space is reserved after the list, so `maxScrollExtent` stays flat while tokens stream and no item changes sliver (or `State`) when a turn is pinned or unpinned.
-  - **`followBottom`**: opt in to stay at the bottom while the user is there and content grows (a new message, an embed finishing) or shrinks; any user scroll releases it and coming to rest at the bottom re-arms it.
+  - **`followBottom`**: opt in to stay at the bottom while the user is there and content grows (a new message, a streaming reply) or shrinks, with a spring that redirects as the content keeps growing; with a `pinnedId`, the prompt pins first and the view follows once the reply outgrows the screen. Any user scroll releases it and coming to rest at the bottom re-arms it.
+  - **Reading position held** (`holdReadingPosition`, on by default): scrolled up, the message you are reading stays put while images, link previews or edits resize messages around it, on either side of the split.
+  - **Visible items**: `controller.visibleItems` names the first and last messages on screen above the bottom clearance, for read receipts.
   - **Honest scroll extents**: estimates for items that are not built use their measured heights, and the mean only for items never measured, so the scrollbar and jump targets stay close to the real extent after scrolling away.
   - **Zero-fight user control**: any drag, wheel, or trackpad gesture disengages auto-pinning immediately.
   - **Perceived-end futures**: `scrollTo` and `scrollToBottom` return a `TurnScrollFuture` whose `ended` completes when the motion looks finished (motor's `MotionFuture.ended`), so follow-ups don't wait for the spring to settle.
-  - **Synchronous keyboard-inset anchoring**: shifts scroll offset by the exact bottom-edge delta during layout without a 1-frame flash.
-- **Typed section headers (`TurnScrollView.sectioned`)**: inline or sticky push-up headers with an `isSticky` flag (hairline divider inline vs elevated pill when sticky), an optional `stuckSectionHeaderBuilder` for what the inline header shows while its sticky copy stands in for it (hidden by default, so a header never shows twice), automatic `alignment: 0` clearance, a `stickyHeaderTopOffset`, and pointer pass-through (`stickyHeaderIgnoresPointer`).
+  - **Keyboard and bottom-edge anchoring** (`shiftWithBottomEdge`, opt-in): the content moves with the keyboard, the safe area or the view's own height during layout, without a 1-frame flash. Flights to the bottom land above a keyboard that is still moving.
+- **Typed section headers (`TurnScrollView.sectioned`)**: inline or sticky push-up headers that read their role and position from `TurnSectionHeader` in context, scoped like `MediaQuery` (`isStickyOf`, `isStuckOf`, `slotOffsetOf`, `pushOffsetOf`; positions are only worked out once a header reads them), an optional `stuckSectionHeaderBuilder` for what the inline header shows while its sticky copy stands in for it (hidden by default, so a header never shows twice), automatic `alignment: 0` clearance (`stickyHeaderClearsContent`), a `stickyHeaderTopOffset`, and pointer pass-through (`stickyHeaderIgnoresPointer`).
 - **Composable native slivers (`CustomTurnScrollView` + `SliverTurnList`)**: escape hatch for bounded feeds that need arbitrary Flutter slivers (`SliverAppBar`, `SliverGrid`, stacked `SliverPersistentHeader`s) while keeping Motor-driven offscreen `scrollTo()` and `scrollToBottom()`.
 - **Pure-Dart streaming markdown (`MarkdownSession`)**: freezes settled top-level blocks by identity and repairs unfinished inline syntax (`completeMarkdown`) while tokens arrive, plus pure-Dart LaTeX math syntaxes (`latexMathSyntaxes`).
 
@@ -132,8 +134,9 @@ NotificationListener<TurnScrollNotification>(
     itemId: (i) => messages[i].id,
     sectionId: (i) => messages[i].day,
     initialItemId: deepLinkedMessageId, // O(1) open + frame-1 sticky header
-    sectionHeaderBuilder: (context, day, isSticky) =>
-        DatePill(day, isSticky: isSticky),
+    // DatePill reads TurnSectionHeader.isStickyOf(context) to float a
+    // shadowed pill while sticky.
+    sectionHeaderBuilder: (context, day) => DatePill(day),
     itemBuilder: (context, i) => MessageBubble(messages[i]),
   ),
 );

@@ -164,4 +164,49 @@ void main() {
       expect(sticky.width, closeTo(inline.width, 0.5));
     },
   );
+
+  testWidgets(
+    'with stickyHeaderClearsContent off, scrollTo rests an item at the top '
+    'clearance, not below the sticky header',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = _viewport;
+      addTearDown(tester.view.reset);
+      final controller = TurnScrollController();
+      addTearDown(controller.dispose);
+      Widget view({required bool clears}) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(size: _viewport),
+          child: TurnScrollView<int>.sectioned(
+            controller: controller,
+            itemCount: 100,
+            itemId: (i) => 'm$i',
+            sectionId: (i) => i ~/ 10,
+            stickyHeaderClearsContent: clears,
+            padding: const EdgeInsets.only(top: 40),
+            autoScrollMotion: const Motion.instant(),
+            sectionHeaderBuilder: (context, section) =>
+                const SizedBox(height: 30),
+            itemBuilder: (context, i) =>
+                SizedBox(key: ValueKey('box:m$i'), height: 60),
+          ),
+        ),
+      );
+      double top() =>
+          tester.getTopLeft(find.byKey(const ValueKey('box:m45'))).dy;
+
+      await tester.pumpWidget(view(clears: true));
+      unawaited(controller.scrollTo('m45', animate: false));
+      await tester.pumpAndSettle();
+      final clearing = top();
+
+      await tester.pumpWidget(view(clears: false));
+      unawaited(controller.scrollTo('m45', animate: false));
+      await tester.pumpAndSettle();
+      expect(top(), closeTo(40, 1));
+      expect(clearing, greaterThan(40 + 1));
+    },
+  );
 }

@@ -48,6 +48,7 @@ class TurnScrollScope extends InheritedWidget {
     required this.onTurnStageAttach,
     required this.onTurnStageDetach,
     required super.child,
+    this.onEntryLayout,
     this.onListAttach,
     this.onListDetach,
     this.meanItemExtent,
@@ -64,6 +65,11 @@ class TurnScrollScope extends InheritedWidget {
 
   /// Registers a laid-out item's height and [RenderBox].
   final void Function(Object id, double extent, RenderBox box) onItemLayout;
+
+  /// Registers the extent of a laid-out list entry an item is part of (the
+  /// item with what a list adds around it: a header, spacing), for lists
+  /// that wrap their items.
+  final void Function(Object id, double extent, RenderBox box)? onEntryLayout;
 
   /// Unregisters a detached item's [RenderBox].
   final void Function(Object id, RenderBox box) onItemDetach;
@@ -96,6 +102,7 @@ class TurnScrollScope extends InheritedWidget {
       topClearance != oldWidget.topClearance ||
       bottomClearance != oldWidget.bottomClearance ||
       onItemLayout != oldWidget.onItemLayout ||
+      onEntryLayout != oldWidget.onEntryLayout ||
       onItemDetach != oldWidget.onItemDetach ||
       onTurnStageAttach != oldWidget.onTurnStageAttach ||
       onTurnStageDetach != oldWidget.onTurnStageDetach ||
@@ -294,20 +301,21 @@ class SliverTurnStage extends MultiChildRenderObjectWidget {
   }
 }
 
-/// Resolves the mounted, laid-out box of the item with the given id and its
-/// measured main-axis extent, or `null` when it is not mounted.
+/// Where the item with the given id is laid out in the given viewport: its
+/// top in the viewport's scroll offset and its extent, or `null` when it is
+/// not laid out there.
 ///
-/// The extent is passed along because a box's size may not be read from
-/// another object's layout.
-typedef TurnAnchorBoxResolver =
-    ({RenderBox box, double extent})? Function(Object id);
+/// Worked out from the offsets and extents the lists laid out, never from a
+/// size, because a box's size may not be read from another object's layout.
+typedef TurnAnchorResolver =
+    ({double top, double extent})? Function(Object id, RenderViewport viewport);
 
 /// Lays out the whole item list of a `TurnScrollView` (and its tail sliver) and
 /// reserves blank scroll extent after it, so the pinned turn can rest at its
 /// anchor position without anything moving.
 ///
 /// Unlike [SliverTurnStage], the anchor is not a child: it is one of the items
-/// of the list inside [children], found through [anchorBoxOf]. Pinning or
+/// of the list inside [children], found through [anchorOf]. Pinning or
 /// unpinning therefore never changes which sliver an item lives in, and no
 /// item is remounted.
 ///
@@ -324,7 +332,7 @@ class SliverTurnReserve extends MultiChildRenderObjectWidget {
   /// Creates a reserve around [children] (the item list and an optional tail).
   const SliverTurnReserve({
     required super.children,
-    required this.anchorBoxOf,
+    required this.anchorOf,
     this.anchorId,
     this.anchorConfig = TurnAnchorConfig.standard,
     super.key,
@@ -334,8 +342,8 @@ class SliverTurnReserve extends MultiChildRenderObjectWidget {
   /// (nothing is reserved).
   final Object? anchorId;
 
-  /// Finds the mounted box of the anchor item.
-  final TurnAnchorBoxResolver anchorBoxOf;
+  /// Finds where the anchor item is laid out.
+  final TurnAnchorResolver anchorOf;
 
   /// Where the anchor rests and how much room is kept below it.
   final TurnAnchorConfig anchorConfig;
@@ -347,7 +355,7 @@ class SliverTurnReserve extends MultiChildRenderObjectWidget {
       topClearance: scope?.topClearance ?? 0,
       bottomClearance: scope?.bottomClearance ?? 0,
       anchorConfig: anchorConfig,
-      anchorBoxOf: anchorBoxOf,
+      anchorOf: anchorOf,
       anchorId: anchorId,
       onAttach: scope?.onTurnStageAttach,
       onDetach: scope?.onTurnStageDetach,
@@ -364,7 +372,7 @@ class SliverTurnReserve extends MultiChildRenderObjectWidget {
       ..topClearance = scope?.topClearance ?? 0
       ..bottomClearance = scope?.bottomClearance ?? 0
       ..anchorConfig = anchorConfig
-      ..anchorBoxOf = anchorBoxOf
+      ..anchorOf = anchorOf
       ..anchorId = anchorId
       ..onAttach = scope?.onTurnStageAttach
       ..onDetach = scope?.onTurnStageDetach;
@@ -388,7 +396,7 @@ class RenderSliverTurnStage extends RenderSliver
     TurnAnchorConfig anchorConfig = TurnAnchorConfig.standard,
     this.onAttach,
     this.onDetach,
-    this.anchorBoxOf,
+    this.anchorOf,
     Object? anchorId,
   }) : _topClearance = topClearance,
        _bottomClearance = bottomClearance,
@@ -448,11 +456,11 @@ class RenderSliverTurnStage extends RenderSliver
     markNeedsLayout();
   }
 
-  /// Finds the mounted box of the pinned item when this sliver wraps the item
+  /// Finds where the pinned item is laid out when this sliver wraps the item
   /// list ([SliverTurnReserve]). When `null`, the first child is the anchor
   /// ([SliverTurnStage]).
   @internal
-  TurnAnchorBoxResolver? anchorBoxOf;
+  TurnAnchorResolver? anchorOf;
 
   Object? _anchorId;
 
@@ -504,53 +512,28 @@ class RenderSliverTurnStage extends RenderSliver
   double get reservedTrailingSpace => _reserved;
 
   /// Measures the anchor item's top (from this sliver's leading edge) and
-  /// height, or `null` when it is not mounted and laid out.
+  /// height, or `null` when it is not laid out.
   ///
-  /// The top is the top of the item's own box, below any inline section
-  /// header that shares its list entry. Works in the same layout pass as the
-  /// list: the list is laid out before this is called.
+  /// The anchor is either in the list inside this sliver, or, when this
+  /// sliver is the viewport's center, in a list that grows upward from the
+  /// center: the viewport lays those out first, so either way the anchor's
+  /// list is laid out before this is called.
   ({double top, double height})? _measureAnchor() {
     final id = _anchorId;
-    final resolve = anchorBoxOf;
-    if (id == null || resolve == null) return null;
-    final anchor = resolve(id);
-    if (anchor == null) return null;
-    final box = anchor.box;
-    if (!box.attached || !box.hasSize) return null;
-    RenderObject entry = box;
-    while (entry.parent != null && entry.parent is! RenderSliver) {
-      entry = entry.parent!;
-    }
-    final list = entry.parent;
-    final parentData = entry.parentData;
-    if (list is! RenderSliverMultiBoxAdaptor ||
-        parentData is! SliverMultiBoxAdaptorParentData ||
-        parentData.keptAlive ||
-        parentData.layoutOffset == null ||
-        entry is! RenderBox ||
-        !_isDescendantOfThis(list)) {
+    final resolve = anchorOf;
+    final viewport = parent;
+    if (id == null ||
+        resolve == null ||
+        viewport is! RenderViewport ||
+        constraints.growthDirection != GrowthDirection.forward) {
       return null;
     }
-    final inEntry = MatrixUtils.transformPoint(
-      box.getTransformTo(entry),
-      Offset.zero,
+    final anchor = resolve(id, viewport);
+    if (anchor == null) return null;
+    return (
+      top: anchor.top - viewport.scrollOffsetOf(this, 0),
+      height: anchor.extent,
     );
-    final within = constraints.axis == Axis.vertical ? inEntry.dy : inEntry.dx;
-    final top =
-        list.constraints.precedingScrollExtent +
-        parentData.layoutOffset! +
-        within -
-        constraints.precedingScrollExtent;
-    return (top: top, height: anchor.extent);
-  }
-
-  bool _isDescendantOfThis(RenderObject node) {
-    RenderObject? current = node;
-    while (current != null) {
-      if (identical(current, this)) return true;
-      current = current.parent;
-    }
-    return false;
   }
 
   @override
@@ -669,7 +652,7 @@ class RenderSliverTurnStage extends RenderSliver
     }
 
     _anchorMeasured = false;
-    if (anchorBoxOf == null) {
+    if (anchorOf == null) {
       // The first child is the anchor and starts this sliver.
       _anchorOffset = 0;
       _actualContentExtent = offset;
@@ -782,16 +765,17 @@ class RenderSliverTurnStage extends RenderSliver
   }
 }
 
-/// Reports a list item's laid-out main-axis extent and mounted [RenderBox]
-/// directly during layout, with zero `GlobalKey`s or post-frame callbacks.
+/// Reports a list item's (or a list entry's) laid-out main-axis extent and
+/// mounted [RenderBox] directly during layout, with zero `GlobalKey`s or
+/// post-frame callbacks.
 @internal
 class TurnItemExtentObserver extends SingleChildRenderObjectWidget {
   /// Creates an observer for item [itemId].
   const TurnItemExtentObserver({
     required this.itemId,
     required this.onLayout,
-    required this.onDetach,
     required super.child,
+    this.onDetach,
     super.key,
   });
 
@@ -802,7 +786,7 @@ class TurnItemExtentObserver extends SingleChildRenderObjectWidget {
   final void Function(Object id, double extent, RenderBox box) onLayout;
 
   /// Called when the item's [RenderBox] detaches from the render tree.
-  final void Function(Object id, RenderBox box) onDetach;
+  final void Function(Object id, RenderBox box)? onDetach;
 
   @override
   RenderTurnItemExtentObserver createRenderObject(BuildContext context) =>
@@ -831,7 +815,7 @@ class RenderTurnItemExtentObserver extends RenderProxyBox {
   RenderTurnItemExtentObserver({
     required Object itemId,
     required this.onLayout,
-    required this.onDetach,
+    this.onDetach,
   }) : _itemId = itemId;
 
   Object _itemId;
@@ -841,7 +825,7 @@ class RenderTurnItemExtentObserver extends RenderProxyBox {
 
   set itemId(Object value) {
     if (_itemId == value) return;
-    if (attached) onDetach(_itemId, this);
+    if (attached) onDetach?.call(_itemId, this);
     _itemId = value;
     markNeedsLayout();
   }
@@ -850,7 +834,7 @@ class RenderTurnItemExtentObserver extends RenderProxyBox {
   void Function(Object id, double extent, RenderBox box) onLayout;
 
   /// Called when this box detaches from the render tree.
-  void Function(Object id, RenderBox box) onDetach;
+  void Function(Object id, RenderBox box)? onDetach;
 
   @override
   void performLayout() {
@@ -860,7 +844,7 @@ class RenderTurnItemExtentObserver extends RenderProxyBox {
 
   @override
   void detach() {
-    onDetach(_itemId, this);
+    onDetach?.call(_itemId, this);
     super.detach();
   }
 }

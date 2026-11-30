@@ -109,6 +109,18 @@ abstract interface class TurnScrollDelegate {
   /// (touch drag, mouse wheel, trackpad, scrollbar, or keyboard).
   void onUserScroll();
 
+  /// The maximum scroll extent with the content's end at the bottom of the
+  /// viewport, given the one the viewport computed, [maxScrollExtent].
+  ///
+  /// A viewport with a center never reports a maximum below `0` (the center
+  /// at the top), so with less than a viewport of content from the center
+  /// down, the end of the content could not reach the bottom.
+  double resolveMaxScrollExtent({
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+  });
+
   /// Called synchronously during [ScrollPosition.applyContentDimensions] so
   /// initial positioning, center shifts, and keyboard-inset anchoring can
   /// adjust pixels without a 1-frame flash.
@@ -130,6 +142,51 @@ abstract interface class TurnScrollDelegate {
   /// Called whenever scroll metrics or pixels change so `isAwayFromBottom` and
   /// `distanceFromBottom` stay current.
   void onMetricsChanged(double pixels, double maxScrollExtent);
+
+  /// Works out [TurnScrollController.visibleItems] after the next frame.
+  void updateVisibleItems();
+}
+
+/// The first and last items at least partly visible in the usable viewport:
+/// below the top clearance and above the bottom one (a composer, the
+/// keyboard), top to bottom.
+@immutable
+class TurnVisibleItems {
+  /// Creates the visible range from [first] to [last].
+  const TurnVisibleItems({required this.first, required this.last});
+
+  /// The id of the top item on screen.
+  final Object first;
+
+  /// The id of the bottom item on screen: the newest one read, in a chat.
+  final Object last;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TurnVisibleItems && other.first == first && other.last == last;
+
+  @override
+  int get hashCode => Object.hash(first, last);
+
+  @override
+  String toString() => 'TurnVisibleItems($first..$last)';
+}
+
+/// A [ValueNotifier] that says whether anyone listens, and asks for a value
+/// when the first listener arrives.
+class _ListenedNotifier<T> extends ValueNotifier<T> {
+  _ListenedNotifier(super.value, {required this.onListened});
+
+  final VoidCallback onListened;
+
+  bool get listened => hasListeners;
+
+  @override
+  void addListener(VoidCallback listener) {
+    final first = !hasListeners;
+    super.addListener(listener);
+    if (first) onListened();
+  }
 }
 
 /// Controls a `TurnScrollView` or `CustomTurnScrollView`, extending
@@ -147,6 +204,10 @@ class TurnScrollController extends ScrollController {
   final _distanceFromBottom = ValueNotifier<double>(0);
   final _isPinActive = ValueNotifier<bool>(false);
   final _isAutoScrolling = ValueNotifier<bool>(false);
+  late final _visibleItems = _ListenedNotifier<TurnVisibleItems?>(
+    null,
+    onListened: () => _delegate?.updateVisibleItems(),
+  );
   TurnScrollDelegate? _delegate;
   var _disposed = false;
   var _notifyScheduled = false;
@@ -177,6 +238,25 @@ class TurnScrollController extends ScrollController {
   ///
   /// Clears immediately upon arrival or any user scroll gesture.
   ValueListenable<bool> get isAutoScrolling => _isAutoScrolling;
+
+  /// The first and last items at least partly visible in the usable
+  /// viewport, or `null` before the view has laid any out: what a read
+  /// receipt marks as seen.
+  ///
+  /// Worked out after each frame that scrolled or changed the content, and
+  /// only while something listens.
+  ValueListenable<TurnVisibleItems?> get visibleItems => _visibleItems;
+
+  /// Whether anything listens to [visibleItems]. Internal to turn scroll
+  /// views.
+  @internal
+  bool get wantsVisibleItems => _visibleItems.listened;
+
+  /// Updates [visibleItems]. Internal to turn scroll views.
+  @internal
+  void updateVisibleItems(TurnVisibleItems? items) {
+    if (!_disposed) _visibleItems.value = items;
+  }
 
   /// Attaches the owning view's delegate. Internal to turn scroll views.
   @internal
@@ -295,6 +375,8 @@ class TurnScrollController extends ScrollController {
   /// [alignment] `0.0` aligns the item's top to the usable top edge (below
   /// `padding.top` + safe area and any pinned/sticky header); `1.0` aligns its
   /// bottom to the usable bottom edge; `0.5` centers it.
+  /// An item taller than the usable viewport shows its top whatever the
+  /// alignment.
   ///
   /// Pass [motion] to override the scroll view's `autoScrollMotion` for this
   /// flight. Under `MediaQuery.disableAnimationsOf(context)`, the transition
@@ -333,7 +415,11 @@ class TurnScrollController extends ScrollController {
   TurnScrollFuture _fly(Future<bool>? Function() start) {
     final ended = Completer<bool>();
     for (final position in positions) {
-      if (position is TurnScrollPosition) position.endedSink = ended;
+      if (position is TurnScrollPosition) {
+        position
+          ..stopMomentum()
+          ..endedSink = ended;
+      }
     }
     final settled = start();
     if (settled == null) {
@@ -410,6 +496,7 @@ class TurnScrollController extends ScrollController {
     _distanceFromBottom.dispose();
     _isPinActive.dispose();
     _isAutoScrolling.dispose();
+    _visibleItems.dispose();
     super.dispose();
   }
 }
@@ -487,9 +574,20 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     return activity.done;
   }
 
+  /// Whether nothing moves this position: no drag, fling or flight.
+  @internal
+  bool get isAtRest => activity is IdleScrollActivity;
+
   /// Whether a [TargetTrackingScrollActivity] is currently driving this
   /// position.
   bool get isTrackingTarget => activity is TargetTrackingScrollActivity;
+
+  /// Stops a fling that is still running, so a scroll the app asks for starts
+  /// from where the content is, not from where the fling would take it.
+  @internal
+  void stopMomentum() {
+    if (activity is BallisticScrollActivity) goIdle();
+  }
 
   /// Stops an active [TargetTrackingScrollActivity] without moving pixels.
   void cancelTargetTracking() {
@@ -570,8 +668,18 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // The viewport's maximum, corrected so the content's end can always reach
+    // the bottom (see TurnScrollDelegate.resolveMaxScrollExtent).
+    final maxExtent = hasViewportDimension
+        ? delegate?.resolveMaxScrollExtent(
+                minScrollExtent: minScrollExtent,
+                maxScrollExtent: maxScrollExtent,
+                viewportDimension: viewportDimension,
+              ) ??
+              maxScrollExtent
+        : maxScrollExtent;
     if (_applyingDimensions) {
-      return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+      return super.applyContentDimensions(minScrollExtent, maxExtent);
     }
     _applyingDimensions = true;
     try {
@@ -579,21 +687,19 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
       // deltas (e.g. keyboard closing) don't double-subtract an already-clamped
       // offset.
       final preClampPixels = hasPixels ? pixels : null;
-      final previousMax = hasContentDimensions ? maxScrollExtent : null;
-      final result = super.applyContentDimensions(
-        minScrollExtent,
-        maxScrollExtent,
-      );
+      // The position's own maximum, before this update: not the parameter.
+      final previousMax = hasContentDimensions ? this.maxScrollExtent : null;
+      final result = super.applyContentDimensions(minScrollExtent, maxExtent);
       if (hasPixels && hasViewportDimension) {
         final adjusted = delegate?.adjustPixelsOnDimensions(
           pixels: preClampPixels ?? pixels,
           minScrollExtent: minScrollExtent,
-          maxScrollExtent: maxScrollExtent,
+          maxScrollExtent: maxExtent,
           viewportDimension: viewportDimension,
           previousMaxScrollExtent: previousMax,
         );
         if (adjusted != null) {
-          final clamped = adjusted.clamp(minScrollExtent, maxScrollExtent);
+          final clamped = adjusted.clamp(minScrollExtent, maxExtent);
           if ((clamped - pixels).abs() > 0.5) {
             final shift = clamped - pixels;
             correctPixels(clamped);
@@ -603,7 +709,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
               final wasInRange =
                   preClampPixels != null &&
                   preClampPixels >= minScrollExtent - 0.5 &&
-                  preClampPixels <= maxScrollExtent + 0.5;
+                  preClampPixels <= maxExtent + 0.5;
               if (wasInRange) {
                 // A fling: carry on from the shifted offset at the speed it
                 // has, as Flutter does when a scroll view is resized.
@@ -614,11 +720,11 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
                 goIdle();
               }
             }
-            delegate?.onMetricsChanged(pixels, maxScrollExtent);
+            delegate?.onMetricsChanged(pixels, maxExtent);
             return false;
           }
         }
-        delegate?.onMetricsChanged(pixels, maxScrollExtent);
+        delegate?.onMetricsChanged(pixels, maxExtent);
       }
       return result;
     } finally {

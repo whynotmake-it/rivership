@@ -429,4 +429,38 @@ void main() {
       expect(withKeyboard, closeTo(undisturbed, undisturbed * 0.05));
     },
   );
+
+  testWidgets(
+    'at the bottom, a keyboard opening while the last message grows, in the '
+    'same frame, keeps the bottom in view',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _Scene(heights: List.filled(30, 80)),
+        shiftWithBottomEdge: true,
+      );
+      h.update(
+        (s) => s
+          ..keyboard = 300
+          ..heights[29] = 200,
+      );
+      await tester.pump();
+      expect(h.distanceFromBottom, closeTo(0, 1));
+    },
+  );
+
+  testWidgets(
+    'a pinned prompt holds its place when the reply before it grows by more '
+    'than a screen in one frame',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _Scene(heights: [60, 60, 60, 60, 60, 200, 44, 20], pinnedId: 'm6'),
+      );
+      final pinned = h.top('m6');
+      h.update((s) => s.heights[5] = 2200);
+      await tester.pumpAndSettle();
+      expect(h.top('m6'), closeTo(pinned, 1));
+    },
+  );
 }

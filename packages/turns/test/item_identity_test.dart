@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motor/motor.dart';
@@ -70,6 +71,8 @@ void main() {
             SizedBox(height: 24, child: Text('day $section')),
         pinnedId: pinnedId,
         autoScrollMotion: const Motion.instant(),
+        // Every item stays built, so a remount can only come from the change.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
         itemBuilder: (context, i) => _Probe(ids[i]),
       );
 

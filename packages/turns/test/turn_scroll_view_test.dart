@@ -301,8 +301,8 @@ void main() {
   );
 
   testWidgets(
-    'prepend pagination preserves 0.0px visual shift and widget State across '
-    'aboveCount 0 -> >0 and mid-scroll prepends',
+    'prepend pagination keeps a short chat at its bottom, shifts nothing '
+    'while scrolled up, and keeps widget State across aboveCount 0 -> >0',
     (tester) async {
       final items = [for (var i = 0; i < 5; i++) _TestItem('curr$i', 90)];
       final (:controller, :state) = await _pumpView(
@@ -320,9 +320,10 @@ void main() {
         find.byKey(const ValueKey('stateful:curr2')),
       )..increment();
       await tester.pump();
-      final curr2TopBefore = _itemTopInViewport(tester, 'curr2');
 
-      // Prepend 20 older items (transitions aboveCount 0 -> 20).
+      // Prepend 20 older items (transitions aboveCount 0 -> 20). The chat was
+      // shorter than the view, so it was at its bottom: it stays there, the
+      // older items above, rather than leaving a gap below the newest.
       _update(state, (s) {
         s.items = [
           for (var i = 0; i < 20; i++) _TestItem('old$i', 80 + (i % 3) * 25),
@@ -332,10 +333,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(
-        _itemTopInViewport(tester, 'curr2'),
-        closeTo(curr2TopBefore, 0.01),
-      );
+      expect(controller.distanceFromBottom.value, lessThan(1));
       final stateAfter = tester.state<_StatefulTestBoxState>(
         find.byKey(const ValueKey('stateful:curr2')),
       );

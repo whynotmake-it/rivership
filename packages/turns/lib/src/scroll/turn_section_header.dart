@@ -124,18 +124,37 @@ class TurnSectionHeader extends InheritedModel<_Aspect> {
     required this.data,
     required super.child,
     super.key,
-  });
+  }) : _onOffsetsRead = null;
+
+  /// A scope that tells the view when a widget reads a value that changes
+  /// while scrolling, so the view only works those values out once read.
+  const TurnSectionHeader._tracked({
+    required this.data,
+    required VoidCallback onOffsetsRead,
+    required super.child,
+  }) : _onOffsetsRead = onOffsetsRead;
 
   /// The data provided to the header below.
   final TurnSectionHeaderData data;
 
+  final VoidCallback? _onOffsetsRead;
+
   static TurnSectionHeaderData? _maybeOf(
     BuildContext context, [
     _Aspect? aspect,
-  ]) => InheritedModel.inheritFrom<TurnSectionHeader>(
-    context,
-    aspect: aspect,
-  )?.data;
+  ]) {
+    final scope = InheritedModel.inheritFrom<TurnSectionHeader>(
+      context,
+      aspect: aspect,
+    );
+    // The offsets are read: all of the data, or one of the offsets.
+    if (aspect == null ||
+        aspect == _Aspect.slotOffset ||
+        aspect == _Aspect.pushOffset) {
+      scope?._onOffsetsRead?.call();
+    }
+    return scope?.data;
+  }
 
   static TurnSectionHeaderData _of(BuildContext context, [_Aspect? aspect]) {
     final data = _maybeOf(context, aspect);
@@ -228,12 +247,17 @@ class TurnSectionHeaderScope extends StatelessWidget {
   /// Provides [data] to [child].
   const TurnSectionHeaderScope({
     required this.data,
+    required this.onOffsetsRead,
     required this.child,
     super.key,
   });
 
   /// The header's data, updated while scrolling.
   final ValueListenable<TurnSectionHeaderData> data;
+
+  /// Called when a widget below reads [TurnSectionHeaderData.slotOffset] or
+  /// [TurnSectionHeaderData.pushOffset] (or all of the data).
+  final VoidCallback onOffsetsRead;
 
   /// The header.
   final Widget child;
@@ -242,8 +266,11 @@ class TurnSectionHeaderScope extends StatelessWidget {
   Widget build(BuildContext context) =>
       ValueListenableBuilder<TurnSectionHeaderData>(
         valueListenable: data,
-        builder: (context, value, child) =>
-            TurnSectionHeader(data: value, child: child!),
+        builder: (context, value, child) => TurnSectionHeader._tracked(
+          data: value,
+          onOffsetsRead: onOffsetsRead,
+          child: child!,
+        ),
         child: child,
       );
 }

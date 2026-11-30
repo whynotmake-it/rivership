@@ -99,6 +99,26 @@ final class ItemAnchor extends TurnViewAnchor {
   final double lead;
 }
 
+/// An item the reader is looking at, held where it is on screen while the
+/// content around it changes size (an image above it loads, a reply below
+/// the split grows), until the user or the app scrolls.
+///
+/// What is held is the item's top, read from the lists' layout (or, when the
+/// change pushed the item out of what is built, from the measured extents),
+/// never from a size, so the hold is applied in the same layout as the
+/// change, without a frame in between.
+@internal
+final class ReadingAnchor extends TurnViewAnchor {
+  /// Holds item [id]'s edge [screenOffset] below the top of the viewport.
+  ReadingAnchor(this.id, this.screenOffset);
+
+  /// Identity of the held item.
+  final Object id;
+
+  /// How far below the top of the viewport the item's top is.
+  double screenOffset;
+}
+
 /// Shared scroll engine mixin backing `TurnScrollView` and
 /// `CustomTurnScrollView` so controller lifecycle, Motor spring pinning,
 /// keyboard inset anchoring, item extent tracking, and `TurnScrollScope`
@@ -138,35 +158,49 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Optional content padding.
   EdgeInsetsGeometry? get widgetPadding;
 
+  // What a view tells the engine about its layout. Where items are comes
+  // from the render tree (laidOutItem); these cover what the render tree
+  // cannot tell: where items that are not laid out would be, and what the
+  // view itself adds around them.
+
+  /// Where item [id] is estimated to be, from the extents measured so far:
+  /// its top in scroll offset and its extent, or `null` when the view cannot
+  /// tell (it does not know the item, or does not estimate).
+  ({double top, double extent})? estimatedItem(Object id) => null;
+
   /// Whether the bottom extent is exact: the last item is laid out, so
   /// `maxScrollExtent` no longer depends on estimates.
   bool hasExactBottomExtent();
 
-  /// Where an [ItemAnchor] wants the offset to be, or `null` when the item is
-  /// unknown (the anchor is then dropped).
-  double? resolveItemAnchor(
-    ItemAnchor anchor, {
-    required double minScrollExtent,
-    required double maxScrollExtent,
-    required double viewportDimension,
-  }) => null;
+  /// How many passes a bottom anchor may spend settling, while the bottom
+  /// is not exact yet.
+  int get maxBottomSettlePasses;
 
-  /// Pixels to add to the offset because the viewport's center moved (taken,
-  /// so it applies once).
+  /// The viewport this view scrolls, once laid out, when the view splits its
+  /// items around the viewport's center (see [resolveMaxScrollExtent]).
+  RenderViewport? get turnViewport => null;
+
+  /// Pixels to add to the offset because the view moved the viewport's
+  /// center (taken, so it applies once).
   double takePendingCenterShift() => 0;
+
+  /// Extra top clearance above items occupied by an overlay of the view (a
+  /// sticky section header) that is not a sliver.
+  double get extraTopObstruction => 0;
 
   /// Whether [id] can currently be pinned by this view.
   bool canPinId(Object id) => true;
-
-  /// Extra top clearance above items occupied by an overlay (such as a sticky
-  /// section header pill) that is not part of `getOffsetToReveal` obstruction.
-  double get extraTopObstruction => 0;
 
   /// Active [RenderSliverTurnStage] registered via [TurnScrollScope].
   RenderSliverTurnStage? activeTurnStage;
 
   /// Measured main-axis extents for every item laid out via [TurnScrollItem].
   final extents = <Object, double>{};
+
+  /// Measured main-axis extents of the list entries items are laid out in
+  /// (with a section header above the item, or spacing below it), where the
+  /// list reports them.
+  final entryExtents = <Object, double>{};
 
   /// Currently attached item render boxes.
   final mountedBoxes = <Object, RenderBox>{};
@@ -192,6 +226,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// user is at the bottom.
   bool get widgetFollowBottom;
 
+  /// Whether a view at rest away from the bottom holds what the reader is
+  /// looking at in place while content around it changes size.
+  bool get widgetHoldReadingPosition;
+
   /// Whether the content moves with the bottom edge of the view when that
   /// edge moves (a keyboard, the view's own height, the safe area, padding).
   bool get widgetShiftWithBottomEdge;
@@ -204,9 +242,6 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// moving bottom inset (a keyboard opening or closing), like a view at rest.
   int? bottomFlightEpoch;
   int? _activeNavigationEpoch;
-
-  /// How many passes a bottom anchor may spend settling.
-  int get maxBottomSettlePasses;
 
   /// Distance from the bottom within which the user counts as at the bottom.
   static const bottomTolerance = 2.0;
@@ -283,6 +318,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Forgets all measured item extents.
   void clearExtents() {
     extents.clear();
+    entryExtents.clear();
     _extentSum = 0;
   }
 
@@ -357,6 +393,184 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
   }
 
+  /// The scroll offset of item [id]'s top: as laid out when it is, as
+  /// estimated from the measured extents when it is not, or `null` when the
+  /// view cannot tell.
+  double? itemTopOffset(Object id) => itemPlacement(id)?.top;
+
+  /// Where item [id] is: its top in scroll offset and its extent, as laid
+  /// out (with its box) or, unless [laidOutOnly], as estimated from the
+  /// extents measured so far (without one); `null` when the view cannot tell.
+  ({double top, double extent, RenderBox? box})? itemPlacement(
+    Object id, {
+    bool laidOutOnly = false,
+  }) {
+    final ({double top, double extent, RenderBox? box})? laidOut = laidOutItem(
+      id,
+    );
+    if (laidOut != null || laidOutOnly) return laidOut;
+    return switch (estimatedItem(id)) {
+      (:final top, :final extent) => (top: top, extent: extent, box: null),
+      null => null,
+    };
+  }
+
+  /// Where item [id] is laid out, or `null` when it is not (or only kept
+  /// alive offscreen): its top in its viewport's scroll offset, its extent
+  /// and its box.
+  ///
+  /// The one place an item's position is read from the render tree. It reads
+  /// the offsets the slivers laid out, paint transforms within a list entry
+  /// and the extents reported as items and entries laid out, never another
+  /// object's size, so it can be called while the viewport lays out (where
+  /// the offset is corrected for the change it is laying out), as well as
+  /// after.
+  ({double top, double extent, RenderBox box})? laidOutItem(Object id) {
+    final box = mountedBoxFor(id);
+    final extent = extents[id];
+    if (box == null || extent == null) return null;
+    final top = laidOutTopOf(box, entryId: id, extent: extent);
+    return top == null ? null : (top: top, extent: extent, box: box);
+  }
+
+  /// Where [box] (of [extent]) is laid out, as a scroll offset in its
+  /// viewport: an item, or a part of a list entry, the entry of item
+  /// [entryId]. See [laidOutItem].
+  double? laidOutTopOf(
+    RenderBox box, {
+    required Object entryId,
+    required double extent,
+  }) {
+    // The list entry the box is part of (with a header and spacing), and the
+    // sliver that lays it out.
+    RenderObject entry = box;
+    while (entry.parent != null && entry.parent is! RenderSliver) {
+      entry = entry.parent!;
+    }
+    final list = entry.parent;
+    if (list is! RenderSliver) return null;
+    final layoutOffset = switch (entry.parentData) {
+      SliverMultiBoxAdaptorParentData(:final layoutOffset?) => layoutOffset,
+      _ when list is RenderSliverSingleBoxAdapter => 0.0,
+      _ => null,
+    };
+    if (layoutOffset == null) return null;
+    // The sliver the viewport lays out directly, and where the entry's
+    // leading edge (in the list's growth direction) is in it.
+    var top = list;
+    while (top.parent is RenderSliver) {
+      top = top.parent! as RenderSliver;
+    }
+    final viewport = top.parent;
+    if (viewport is! RenderViewport) return null;
+    final leadingEdge = viewport.scrollOffsetOf(
+      top,
+      layoutOffset +
+          list.constraints.precedingScrollExtent -
+          top.constraints.precedingScrollExtent,
+    );
+    // How far below the entry's top the item is.
+    final within = MatrixUtils.transformPoint(
+      box.getTransformTo(entry),
+      Offset.zero,
+    ).dy;
+    // Growing downward the leading edge is the entry's top; growing upward,
+    // its bottom. An entry whose extent was not reported ends with the item.
+    final entryTop = switch (list.constraints.growthDirection) {
+      GrowthDirection.forward => leadingEdge,
+      GrowthDirection.reverse =>
+        leadingEdge - (entryExtents[entryId] ?? within + extent),
+    };
+    return entryTop + within;
+  }
+
+  /// The scroll offset that shows item [id] at [alignment] (`0.0` top ..
+  /// `1.0` bottom) in the usable viewport: from where it is laid out, or,
+  /// unless [laidOutOnly], where it is estimated to be. Not clamped.
+  double? offsetToShow(
+    Object id, {
+    required double alignment,
+    required double viewportDimension,
+    bool laidOutOnly = false,
+  }) {
+    final item = itemPlacement(id, laidOutOnly: laidOutOnly);
+    if (item == null) return null;
+    final obstruction = switch (item.box) {
+      final box? => pinnedObstructionFor(box),
+      null => 0.0,
+    };
+    final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
+    final usable = math.max<double>(
+      0,
+      viewportDimension - topInset - effectiveBottom,
+    );
+    return item.top -
+        topInset -
+        alignmentInset(alignment, usable: usable, extent: item.extent);
+  }
+
+  /// Holds what the reader is looking at, once the frame has laid out
+  /// where the view came to rest: the idle notice arrives before that layout,
+  /// when the items built are still those of the last one.
+  void _scheduleReadingHold() {
+    if (!widgetHoldReadingPosition) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _holdReadingPosition();
+    });
+  }
+
+  /// The item a navigation (`scrollTo`) is on its way to, held instead of
+  /// the top item on screen once the view comes to rest there. Set after
+  /// [resetAutoScrollState], which forgets it, as any scroll does.
+  Object? navigationTarget;
+
+  /// Holds what the reader is looking at where it is, when the view rests
+  /// away from the bottom and nothing else holds it: the item a navigation
+  /// went to, or else the top item on screen.
+  void _holdReadingPosition() {
+    if (!widgetHoldReadingPosition || _activeNavigationEpoch != null) return;
+    final pos = turnPosition;
+    if (pos == null || !pos.hasPixels || !pos.hasContentDimensions) return;
+    // Only at rest: a flight still underway lands first (and comes back here
+    // when it does).
+    if (!pos.isAtRest) return;
+    // At rest, a navigation has arrived.
+    final arrivedAt = navigationTarget;
+    navigationTarget = null;
+    if (_anchor is! FreeAnchor ||
+        pos.maxScrollExtent - pos.pixels <= bottomTolerance) {
+      return;
+    }
+    if (arrivedAt != null && laidOutItem(arrivedAt) != null) {
+      holdItem(arrivedAt);
+      return;
+    }
+    // The top item on screen: the first whose bottom is below the top
+    // clearance.
+    final clearance = pos.pixels + effectiveTop + extraTopObstruction;
+    Object? reading;
+    var readingTop = double.infinity;
+    for (final id in mountedBoxes.keys) {
+      final item = laidOutItem(id);
+      if (item == null ||
+          item.top + item.extent <= clearance ||
+          item.top >= readingTop) {
+        continue;
+      }
+      reading = id;
+      readingTop = item.top;
+    }
+    if (reading != null) holdItem(reading);
+  }
+
+  /// Holds item [id] where it is on screen now.
+  void holdItem(Object id) {
+    final pos = turnPosition;
+    final top = itemTopOffset(id);
+    if (pos == null || top == null) return;
+    setAnchor(ReadingAnchor(id, top - pos.pixels));
+  }
+
   void _armFollowBottomIfAtBottom() {
     if (!widgetFollowBottom ||
         _anchor is! FreeAnchor ||
@@ -424,6 +638,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     // A flight that ended at the bottom may have come to rest before it was
     // over as far as the engine is concerned.
     _armFollowBottomIfAtBottom();
+    _scheduleReadingHold();
   }
 
   /// Performs a programmatic `jumpTo` so any resulting [TurnScrollNotification]
@@ -517,12 +732,15 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return box;
   }
 
-  /// [mountedBoxFor] with the item's measured extent, for
-  /// [RenderSliverTurnStage.anchorBoxOf].
-  ({RenderBox box, double extent})? anchorFor(Object id) {
-    final box = mountedBoxFor(id);
-    final extent = extents[id];
-    return box == null || extent == null ? null : (box: box, extent: extent);
+  /// Where the pinned item is laid out in [viewport], for
+  /// [RenderSliverTurnStage.anchorOf].
+  ({double top, double extent})? anchorIn(Object id, RenderViewport viewport) {
+    return switch (laidOutItem(id)) {
+      (:final top, :final extent, :final box)
+          when identical(RenderAbstractViewport.maybeOf(box), viewport) =>
+        (top: top, extent: extent),
+      _ => null,
+    };
   }
 
   /// Callback passed to [TurnScrollScope.onItemLayout].
@@ -530,6 +748,11 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     _extentSum += extent - (extents[id] ?? 0);
     extents[id] = extent;
     mountedBoxes[id] = box;
+  }
+
+  /// Callback passed to [TurnScrollScope.onEntryLayout].
+  void onEntryLayout(Object id, double extent, RenderBox box) {
+    entryExtents[id] = extent;
   }
 
   /// Callback passed to [TurnScrollScope.onItemDetach].
@@ -611,8 +834,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }
 
   /// Computes the total pinned obstruction (e.g. pinned `SliverAppBar` and
-  /// `SliverPersistentHeader`s) that Flutter's `getOffsetToReveal` already
-  /// accounts for above [target] (either a [RenderBox] or a [RenderSliver]).
+  /// `SliverPersistentHeader`s) that items scroll under above [target]
+  /// (either a [RenderBox] or a [RenderSliver]).
   double pinnedObstructionFor(RenderObject target) {
     var obstruction = 0.0;
     RenderObject? node = target;
@@ -636,29 +859,26 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return obstruction;
   }
 
-  /// The pin offset from what the turn stage measured in its last layout.
+  /// The offset at which the pinned item [pinnedId] rests, from where its
+  /// top is ([itemTopOffset]: laid out, or estimated when an item above it
+  /// grew by more than the cache in one frame, say), or `null` when the view
+  /// cannot tell.
   ///
   /// Reads no render box sizes, so it is safe to call while the viewport is
-  /// applying its dimensions (mid-layout), unlike a reveal offset. Only
-  /// available when the stage wraps the item list (`SliverTurnReserve`).
-  double? _measuredPinTarget(
+  /// applying its dimensions (mid-layout).
+  double? _pinRestOffset(
     Object pinnedId,
     TurnScrollPosition pos, {
     bool clamp = true,
   }) {
-    final stage = activeTurnStage;
-    final extent = extents[pinnedId];
-    if (stage == null ||
-        extent == null ||
-        !stage.attached ||
-        stage.anchorBoxOf == null ||
-        stage.anchorId != pinnedId ||
-        !stage.anchorMeasured) {
-      return null;
-    }
-    final viewport = stage.parent;
-    if (viewport is! RenderViewport) return null;
-    final obstruction = pinnedObstructionFor(stage);
+    final item = itemPlacement(pinnedId);
+    if (item == null) return null;
+    final obstruction = switch (item.box ?? activeTurnStage) {
+      final RenderObject target when target.attached => pinnedObstructionFor(
+        target,
+      ),
+      _ => 0.0,
+    };
     final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
     final usable = math.max<double>(
       0,
@@ -666,11 +886,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     );
     final minExtent = RenderSliverTurnStage.computeMinExtent(
       usableExtent: usable,
-      anchorExtent: extent,
+      anchorExtent: item.extent,
       anchorConfig: effectiveAnchorConfig,
     );
-    final itemTop = viewport.scrollOffsetOf(stage, stage.anchorOffset);
-    final target = itemTop + (minExtent - usable) - topInset;
+    final target = item.top + (minExtent - usable) - topInset;
     return clamp
         ? target.clamp(pos.minScrollExtent, pos.maxScrollExtent)
         : target;
@@ -687,40 +906,11 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         !pos.hasContentDimensions) {
       return null;
     }
-    final measured = _measuredPinTarget(pinnedId, pos);
-    if (measured != null) return measured;
-    final box = mountedBoxes[pinnedId];
-    if (box == null ||
-        !box.attached ||
-        !box.hasSize ||
-        isKeptAliveOffscreen(box)) {
-      return null;
-    }
-    final viewport = RenderAbstractViewport.maybeOf(box);
-    if (viewport == null) return null;
-
-    final obstruction = pinnedObstructionFor(box);
-    final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
-    final usable = math.max<double>(
-      0,
-      pos.viewportDimension - topInset - effectiveBottom,
-    );
-    final hU = box.size.height;
-    final minExtent = RenderSliverTurnStage.computeMinExtent(
-      usableExtent: usable,
-      anchorExtent: hU,
-      anchorConfig: effectiveAnchorConfig,
-    );
-    final anchorFromTop = minExtent - usable;
-    final itemTop = viewport.getOffsetToReveal(box, 0).offset;
-    return (itemTop + anchorFromTop - (topInset - obstruction)).clamp(
-      pos.minScrollExtent,
-      pos.maxScrollExtent,
-    );
+    return _pinRestOffset(pinnedId, pos);
   }
 
   /// Whether [box] is kept alive offscreen in a sliver adaptor's keep-alive
-  /// bucket (where `getOffsetToReveal` would be stale).
+  /// bucket (where its layout offset is stale).
   bool isKeptAliveOffscreen(RenderBox box) {
     RenderObject? node = box;
     while (node != null) {
@@ -734,37 +924,62 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     return false;
   }
 
-  /// Returns the exact scroll offset to align the mounted item [id] at
+  /// How far below the top of the usable viewport an item of [extent] sits
+  /// at [alignment] (`0.0` top .. `1.0` bottom).
+  ///
+  /// An item taller than the usable viewport always shows its top: there is
+  /// no room to align it anywhere else without hiding its beginning.
+  static double alignmentInset(
+    double alignment, {
+    required double usable,
+    required double extent,
+  }) => alignment * math.max(0, usable - extent);
+
+  /// Returns the exact scroll offset to align the laid-out item [id] at
   /// [alignment] (`0.0` top .. `1.0` bottom) within the usable viewport, or
-  /// `null` if [id] is not currently mounted on screen/cache.
+  /// `null` if [id] is not currently laid out on screen or in the cache.
   double? exactOffsetFor(
     Object id, {
     required double alignment,
     required double minScrollExtent,
     required double maxScrollExtent,
     required double viewportDimension,
+  }) => offsetToShow(
+    id,
+    alignment: alignment,
+    viewportDimension: viewportDimension,
+    laidOutOnly: true,
+  )?.clamp(minScrollExtent, maxScrollExtent);
+
+  @override
+  double resolveMaxScrollExtent({
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
   }) {
-    final box = mountedBoxes[id];
-    if (box == null ||
-        !box.attached ||
-        !box.hasSize ||
-        isKeptAliveOffscreen(box)) {
-      return null;
+    // Above zero, the viewport's maximum is exact. At zero it may be clamped:
+    // a viewport keeps its center reachable at the top, even when there is
+    // less than a viewport of content from the center down.
+    if (maxScrollExtent > 0) return maxScrollExtent;
+    final viewport = turnViewport;
+    final center = viewport?.center;
+    if (viewport == null || center == null) return maxScrollExtent;
+    var below = 0.0;
+    for (
+      RenderSliver? sliver = center;
+      sliver != null;
+      sliver = viewport.childAfter(sliver)
+    ) {
+      final geometry = sliver.geometry;
+      if (geometry == null) return maxScrollExtent;
+      below += geometry.scrollExtent;
     }
-    final viewport = RenderAbstractViewport.maybeOf(box);
-    if (viewport == null) return null;
-    final obstruction = pinnedObstructionFor(box);
-    final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
-    final usable = math.max<double>(
-      0,
-      viewportDimension - topInset - effectiveBottom,
+    // The bottom: the content's end at the bottom of the viewport. With less
+    // content than a viewport in all, the top stays where it is.
+    return math.max(
+      minScrollExtent,
+      math.min(maxScrollExtent, below - viewportDimension),
     );
-    final itemTop = viewport.getOffsetToReveal(box, 0).offset;
-    final raw =
-        itemTop -
-        (topInset - obstruction) -
-        alignment * (usable - box.size.height);
-    return raw.clamp(minScrollExtent, maxScrollExtent);
   }
 
   @override
@@ -781,10 +996,23 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     final centerShift = takePendingCenterShift();
     final pos = turnPosition;
 
+    // Where the held item's edge says the offset should be: it replaces the
+    // offset (center shifts included), and the bottom edge still moves it.
+    var nextPixels = pixels + centerShift;
+    var shifted = centerShift != 0;
+
     // The one place the current anchor decides where the offset goes.
     switch (_anchor) {
+      case final ReadingAnchor reading:
+        final top = itemTopOffset(reading.id);
+        if (top == null) {
+          setAnchor(const FreeAnchor(), sync: false);
+        } else {
+          nextPixels = top - reading.screenOffset;
+          shifted = (nextPixels - pixels).abs() > 0.5;
+        }
       case final ItemAnchor item:
-        final target = resolveItemAnchor(
+        final target = _resolveItemAnchor(
           item,
           minScrollExtent: minScrollExtent,
           maxScrollExtent: maxScrollExtent,
@@ -823,7 +1051,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         // Once the flight has settled the pinned item holds its place while
         // content around it changes.
         if (!pin.flightPending && pos != null && !pos.isTrackingTarget) {
-          final target = _measuredPinTarget(pin.id, pos);
+          final target = _pinRestOffset(pin.id, pos);
           if (target != null) return target;
         }
       case FreeAnchor():
@@ -834,14 +1062,23 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         previousMaxScrollExtent != null &&
         pixels >= previousMaxScrollExtent - bottomTolerance;
     final adjusted = applyBottomEdgeDelta(
-      nextPixels: pixels + centerShift,
-      shifted: centerShift != 0,
+      nextPixels: nextPixels,
+      shifted: shifted,
       wasAtMax: wasAtMax,
       prevUsableBottom: prevUsableBottom,
       usableBottom: usableBottom,
       minScrollExtent: minScrollExtent,
       maxScrollExtent: maxScrollExtent,
     );
+
+    // The bottom edge may have moved the held item: hold it there now.
+    if ((_anchor, adjusted) case (final ReadingAnchor reading, final next?)) {
+      final top = itemTopOffset(reading.id);
+      if (top != null) {
+        reading.screenOffset =
+            top - next.clamp(minScrollExtent, maxScrollExtent);
+      }
+    }
 
     // Following the bottom with a flight: the content grew below the fold.
     if (_anchor case final BottomAnchor bottom) {
@@ -850,6 +1087,43 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       if (maxScrollExtent - next > 0.5) _scheduleFollowFlight(bottom);
     }
     return adjusted;
+  }
+
+  /// Where [item] wants the offset to be, or `null` when the view cannot
+  /// tell where the item is (the anchor is then dropped).
+  ///
+  /// Until the item is laid out, the offset follows its estimate, which
+  /// improves as what is around it is measured. Once it is laid out, the
+  /// offset is exact and the anchor has done its job: the item is then held
+  /// where it landed like anything the reader is looking at (or let go, when
+  /// the view does not hold the reading position). An anchor that settles
+  /// short of the item, for a flight to glide from, is let go by that flight.
+  double? _resolveItemAnchor(
+    ItemAnchor item, {
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+  }) {
+    final laidOut = itemPlacement(item.id, laidOutOnly: true);
+    final offset = offsetToShow(
+      item.id,
+      alignment: item.alignment,
+      viewportDimension: viewportDimension,
+    );
+    if (offset == null) return null;
+    final target = (offset - item.lead).clamp(
+      minScrollExtent,
+      maxScrollExtent,
+    );
+    if (laidOut != null && item.lead == 0) {
+      setAnchor(
+        widgetHoldReadingPosition
+            ? ReadingAnchor(item.id, laidOut.top - target)
+            : const FreeAnchor(),
+        sync: false,
+      );
+    }
+    return target;
   }
 
   /// Whether the pinned turn of [pin] has outgrown the viewport while the
@@ -867,10 +1141,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         reservedTrailingSpace > 0.5) {
       return false;
     }
-    // Without a measured resting place (a `SliverTurnStage`), a pin that has
-    // landed rests where it is.
+    // Where the view cannot tell where the pin rests, a pin that has landed
+    // rests where it is.
     final rest =
-        _measuredPinTarget(pin.id, pos, clamp: false) ??
+        _pinRestOffset(pin.id, pos, clamp: false) ??
         (pos.isTrackingTarget ? null : pixels);
     return rest != null && maxExtent - rest > bottomTolerance;
   }
@@ -1033,6 +1307,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Releases whatever the view was holding on to and invalidates pending
   /// navigation, without syncing [TurnScrollController.isAutoScrolling] yet.
   void resetAutoScrollState() {
+    navigationTarget = null;
     setAnchor(const FreeAnchor(), sync: false);
     turnController.updatePinActive(active: false);
     _activeNavigationEpoch = null;
@@ -1046,10 +1321,54 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }
 
   @override
-  void onScrollIdle() => _armFollowBottomIfAtBottom();
+  void onScrollIdle() {
+    _armFollowBottomIfAtBottom();
+    _scheduleReadingHold();
+  }
+
+  var _visibleItemsScheduled = false;
+
+  @override
+  void updateVisibleItems() {
+    if (_visibleItemsScheduled) return;
+    _visibleItemsScheduled = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _visibleItemsScheduled = false;
+        if (mounted) turnController.updateVisibleItems(_visibleItems());
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// The items at least partly inside the usable viewport, by where they
+  /// are laid out, top to bottom.
+  TurnVisibleItems? _visibleItems() {
+    final pos = turnPosition;
+    if (pos == null || !pos.hasPixels || !pos.hasViewportDimension) {
+      return null;
+    }
+    final from = pos.pixels + effectiveTop;
+    final to = pos.pixels + pos.viewportDimension - effectiveBottom;
+    Object? first;
+    Object? last;
+    var firstTop = double.infinity;
+    var lastTop = double.negativeInfinity;
+    for (final id in mountedBoxes.keys) {
+      final item = laidOutItem(id);
+      if (item == null || item.top + item.extent <= from || item.top >= to) {
+        continue;
+      }
+      if (item.top < firstTop) (first, firstTop) = (id, item.top);
+      if (item.top > lastTop) (last, lastTop) = (id, item.top);
+    }
+    return first == null || last == null
+        ? null
+        : TurnVisibleItems(first: first, last: last);
+  }
 
   @override
   void onMetricsChanged(double pixels, double maxScrollExtent) {
+    if (turnController.wantsVisibleItems) updateVisibleItems();
     turnController
       ..updateBottomDistance(
         maxScrollExtent - pixels,
