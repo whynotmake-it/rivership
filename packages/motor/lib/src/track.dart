@@ -24,10 +24,11 @@ base class Track<T extends Object> {
   /// {@template Track.initial}
   /// [initial] is the resting value of this track before anything plays. It is
   /// optional: when a controller first needs a value for this track and no
-  /// `from` override, prior value, or [initial] is available, the track falls
-  /// back to a zero-filled value whose dimensionality matches the first
-  /// concrete target ([TrackStep.to]/[TrackStep.at]) of the animation being
-  /// played.
+  /// `from` override, prior value, `initialValues`, or [initial] is available,
+  /// the track starts at the animation's first concrete target
+  /// ([TrackStep.to]/[TrackStep.at]/[TrackStep.loop] `from`), or falls back to
+  /// a zero-filled value if the animation is empty and [converter] declares
+  /// its [MotionConverter.dimensions].
   /// {@endtemplate}
   Track(
     this.converter, {
@@ -300,16 +301,22 @@ final class TrackAnimation<T extends Object> {
   /// Resolves the value this animation should start from when the controller
   /// has no existing value for [track].
   ///
-  /// Resolution order: [from] -> [Track.initial] -> a zero-filled value whose
-  /// dimensionality matches this animation's first concrete target
-  /// ([TrackStep.to]/[TrackStep.at]). Throws if none of these can supply a
-  /// value.
+  /// Resolution order: [from] -> [Track.initial] -> this animation's first
+  /// concrete target ([TrackStep.to]/[TrackStep.at]/[TrackStep.loop] `from`)
+  /// -> a zero-filled value when [steps] is empty and [Track.converter]
+  /// declares [MotionConverter.dimensions]. Throws if none of these can supply
+  /// a value.
   @internal
   T resolveStartValue() {
     if (from case final value?) return value;
     if (track.initial case final value?) return value;
-    if (_firstTargetDimensions case final dimensions?) {
-      return track.converter.denormalize(List<double>.filled(dimensions, 0));
+    if (_firstTargetValue case final value?) return value;
+    if (steps.isEmpty) {
+      if (track.converter.dimensions case final dimensions?) {
+        return track.converter.denormalize(
+          List<double>.filled(dimensions.length, 0),
+        );
+      }
     }
     throw StateError(
       'Track has no initial value, no `from`, and the animation has no '
@@ -320,7 +327,8 @@ final class TrackAnimation<T extends Object> {
 
   /// Resolves the start snapshot for [track] given an optional seeded
   /// [initialValue] (from `TrackBuilder.initialValues`), respecting precedence:
-  /// [from] > [initialValue] > [Track.initial] > inferred zero target.
+  /// [from] > [initialValue] > [Track.initial] > first concrete target
+  /// (or zero-filled fallback when [steps] is empty).
   @internal
   TrackValue<T> resolveStartTrackValue(TrackValue? initialValue) {
     final seeded = initialValue is TrackValue<T> ? initialValue : null;
@@ -361,12 +369,11 @@ final class TrackAnimation<T extends Object> {
         (final StepHold<S> sa, final StepHold<S> sb) =>
           sa.duration == sb.duration,
         (final StepSync<S> sa, final StepSync<S> sb) => sa.token == sb.token,
-        (final StepLoop<S> sa, final StepLoop<S> sb) =>
-          sa.from == sb.from &&
-              sa.mode == sb.mode &&
-              sa.count == sb.count &&
-              sa.together == sb.together &&
-              _stepsHaveSameStructure(sa.steps, sb.steps),
+        (final StepLoop<S> sa, final StepLoop<S> sb) => sa.from == sb.from &&
+            sa.mode == sb.mode &&
+            sa.count == sb.count &&
+            sa.together == sb.together &&
+            _stepsHaveSameStructure(sa.steps, sb.steps),
         _ => false,
       };
       if (!same) return false;
@@ -394,19 +401,19 @@ final class TrackAnimation<T extends Object> {
     return null;
   }
 
-  /// The dimension count of this animation's first concrete target, or null
-  /// when no step carries a value.
-  int? get _firstTargetDimensions => _firstDimensionsOf(steps);
+  /// The value of this animation's first concrete target, or null when no step
+  /// carries a value.
+  T? get _firstTargetValue => _firstTargetOf(steps);
 
-  int? _firstDimensionsOf(List<TrackStep<T>> list) {
+  T? _firstTargetOf(List<TrackStep<T>> list) {
     for (final step in list) {
       switch (step) {
         case StepTo<T>(:final value) || StepAt<T>(:final value):
-          return track.converter.normalize(value).length;
+          return value;
         case StepLoop<T>(:final steps, :final from):
-          if (from != null) return track.converter.normalize(from).length;
-          if (_firstDimensionsOf(steps) case final dimensions?) {
-            return dimensions;
+          if (from != null) return from;
+          if (_firstTargetOf(steps) case final value?) {
+            return value;
           }
         default:
           break;

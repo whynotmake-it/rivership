@@ -499,8 +499,8 @@ void main() {
     tearDown(() => controller.dispose());
 
     testWidgets(
-        'falls back to zero from the converter or the first target when '
-        'initial is omitted', (tester) async {
+        'starts at the first concrete target when initial is omitted, and '
+        'falls back to zero only for an empty animation', (tester) async {
       controller = TrackController(vsync: tester);
       final offset = Track<Offset>(MotionConverter.offset);
       final custom = Track<Offset>(
@@ -526,8 +526,11 @@ void main() {
       ]);
 
       await tester.pump();
-      expect(controller.value(offset), Offset.zero);
-      expect(controller.value(custom), Offset.zero);
+      expect(controller.value(offset), const Offset(10, 20));
+      expect(controller.value(custom), const Offset(4, 8));
+
+      expect(offset(const []).resolveStartValue(), Offset.zero);
+      expect(() => custom(const []).resolveStartValue(), throwsStateError);
 
       await tester.pumpAndSettle();
       expect(controller.value(offset).dx, closeTo(10, error));
