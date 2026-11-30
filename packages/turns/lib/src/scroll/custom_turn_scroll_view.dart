@@ -469,6 +469,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     if (pos == null || !pos.hasContentDimensions) return false;
 
     resetAutoScrollState();
+    navigationTarget = itemId;
     final epoch = navEpoch;
     final shouldAnimate = animate && !MediaQuery.disableAnimationsOf(context);
     final flightMotion = motion ?? resolvedMotion;
@@ -604,6 +605,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
       topClearance: effectiveTop,
       bottomClearance: effectiveBottom,
       onItemLayout: onItemLayout,
+      onEntryLayout: onEntryLayout,
       onItemDetach: onItemDetach,
       onTurnStageAttach: onTurnStageAttach,
       onTurnStageDetach: onTurnStageDetach,

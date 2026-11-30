@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motor/motor.dart';
@@ -12,6 +14,7 @@ class _Thread {
   final ids = ValueNotifier<List<String>>([]);
   final heights = <String, double>{};
   final version = ValueNotifier(0);
+  final controller = TurnScrollController();
 
   double topOf(String id) =>
       tester.getTopLeft(find.byKey(ValueKey('box:$id'))).dy;
@@ -26,6 +29,7 @@ class _Thread {
       ..devicePixelRatio = 1
       ..physicalSize = _viewport;
     addTearDown(tester.view.reset);
+    addTearDown(controller.dispose);
     ids.value = initial;
     await tester.pumpWidget(
       Directionality(
@@ -35,6 +39,7 @@ class _Thread {
           child: ListenableBuilder(
             listenable: Listenable.merge([ids, version]),
             builder: (context, _) => TurnScrollView(
+              controller: controller,
               itemCount: ids.value.length,
               itemId: (i) => ids.value[i],
               initialItemId: initialItemId,
@@ -120,6 +125,34 @@ void main() {
       thread.resize('m51', 300);
       await tester.pump();
       expect(thread.topOf('m50'), closeTo(opened, 1));
+    },
+  );
+
+  testWidgets(
+    'after scrollTo, the item scrolled to stays put while messages above it '
+    'on screen resize',
+    (tester) async {
+      final thread = _Thread(tester);
+      await thread.pump([for (var i = 0; i < 80; i++) 'm$i']);
+
+      for (final animate in [true, false]) {
+        final target = animate ? 'm30' : 'm55';
+        final index = int.parse(target.substring(1));
+        unawaited(
+          thread.controller.scrollTo(
+            target,
+            alignment: 0.75,
+            animate: animate,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final top = thread.topOf(target);
+
+        // A link preview loads in a message above it, on screen.
+        thread.resize('m${index - 2}', 300);
+        await tester.pump();
+        expect(thread.topOf(target), closeTo(top, 1));
+      }
     },
   );
 }

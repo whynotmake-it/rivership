@@ -984,7 +984,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         : null;
 
     if (initialIndex >= 0) {
-      _holdOpenedItem();
+      setAnchor(_openingAnchor(), sync: false);
     } else if (initial && widget.initialAtBottom && pinnedIndex < 0) {
       setAnchor(BottomAnchor(settling: true), sync: false);
     }
@@ -995,61 +995,45 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// scrolled first.
   Object? _awaitedItemId;
 
-  /// Places the view on the item it opens on, at its alignment, then holds
-  /// it there while what is around it settles (images, link previews), until
-  /// the user or the app scrolls.
-  void _holdOpenedItem() {
-    final target = ItemAnchor(
-      widget.initialItemId!,
-      widget.initialAlignment.clamp(0, 1),
-    );
-    setAnchor(target, sync: false);
-    final epoch = navEpoch;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Still where it was put: nobody scrolled in between.
-      if (!mounted || navEpoch != epoch) return;
-      final pos = turnPosition;
-      if (pos == null || !pos.hasContentDimensions) return;
-      setAnchor(const FreeAnchor());
-      final exact = exactOffsetFor(
-        target.id,
-        alignment: target.alignment,
-        minScrollExtent: pos.minScrollExtent,
-        maxScrollExtent: pos.maxScrollExtent,
-        viewportDimension: pos.viewportDimension,
-      );
-      if (exact != null && (exact - pos.pixels).abs() > 0.5) {
-        programmaticJumpTo(pos, exact);
-      }
-      if (widget.holdReadingPosition) holdItem(target.id);
-      if (_hasStickyHeaders) _syncStickyHeader();
-    });
-  }
+  /// Places the view on the item it opens on, at its alignment. Once it is
+  /// laid out there, the engine holds it while what is around it settles
+  /// (images, link previews), until the user or the app scrolls.
+  ItemAnchor _openingAnchor() =>
+      ItemAnchor(widget.initialItemId!, widget.initialAlignment.clamp(0, 1));
 
   /// Opens on the awaited item, which has just arrived at [index]: fresh
   /// lists split on it, as when a view opens on an item.
   void _openOnArrivedItem(int index) {
     _awaitedItemId = null;
-    _pendingCenterShift = 0;
-    _resetItemLists();
-    _centerIndex = index;
-    _centerItemId = widget.itemId(index);
-    _builtWithAbove = index > 0;
+    _splitOn(index, _openingAnchor());
+  }
+
+  /// Starts fresh item lists split on item [index], for [anchor] to place it:
+  /// the offset starts where the item is estimated to be, so the first layout
+  /// builds what is around it, and the anchor places it exactly once it is
+  /// laid out.
+  void _splitOn(int index, ItemAnchor anchor) {
     final pos = turnPosition;
     if (pos != null && pos.hasViewportDimension && pos.hasContentDimensions) {
       pos.correctPixels(
         _estimatedOffsetFor(
-          index,
-          alignment: widget.initialAlignment.clamp(0, 1),
-          minScrollExtent: pos.minScrollExtent,
-          maxScrollExtent: pos.maxScrollExtent,
-          viewportDimension: pos.viewportDimension,
-          centerIndex: index,
-          clamp: false,
-        ),
+              index,
+              alignment: anchor.alignment,
+              minScrollExtent: pos.minScrollExtent,
+              maxScrollExtent: pos.maxScrollExtent,
+              viewportDimension: pos.viewportDimension,
+              centerIndex: index,
+              clamp: false,
+            ) -
+            anchor.lead,
       );
     }
-    _holdOpenedItem();
+    _resetItemLists();
+    _pendingCenterShift = 0;
+    _centerIndex = index;
+    _centerItemId = widget.itemId(index);
+    _builtWithAbove = index > 0;
+    setAnchor(anchor, sync: false);
   }
 
   @override
@@ -1237,32 +1221,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return shift;
   }
 
-  @override
-  double? resolveItemAnchor(
-    ItemAnchor anchor, {
-    required double minScrollExtent,
-    required double maxScrollExtent,
-    required double viewportDimension,
-  }) {
-    final idx = _indexOfId(anchor.id, hint: _indexHints[anchor.id]);
-    if (idx < 0) return null;
-    final target =
-        _estimatedOffsetFor(
-          idx,
-          alignment: anchor.alignment,
-          minScrollExtent: minScrollExtent,
-          maxScrollExtent: maxScrollExtent,
-          viewportDimension: viewportDimension,
-        ) -
-        anchor.lead;
-    // An item at the top that has no header above it is placed exactly by the
-    // first estimate: nothing left to measure.
-    if (anchor.alignment == 0 && !_isSectionStart(idx) && !_hasStickyHeaders) {
-      setAnchor(const FreeAnchor(), sync: false);
-    }
-    return target;
-  }
-
   bool _sliverListReachedEnd(GlobalKey listKey, int childCount) {
     if (childCount <= 0) return true;
     final list = listKey.currentContext?.findRenderObject();
@@ -1294,15 +1252,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   }
 
   @override
-  double trailingSpaceOf(Object id) {
+  ({double top, double extent})? estimatedItem(Object id) {
     final index = _indexOfId(id, hint: _indexHints[id]);
-    return index >= 0 && index < widget.itemCount - 1 ? widget.itemSpacing : 0;
-  }
-
-  @override
-  double? estimatedItemTop(Object id) {
-    final index = _indexOfId(id, hint: _indexHints[id]);
-    return index < 0 ? null : _estimatedTopOf(index);
+    return index < 0
+        ? null
+        : (top: _estimatedTopOf(index), extent: _extents.itemExtentAt(index));
   }
 
   @override
@@ -1454,60 +1408,19 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       return true;
     }
 
-    final nextCenter = targetIndex;
-    final initialOffset = _estimatedOffsetFor(
-      targetIndex,
-      alignment: alignment,
-      minScrollExtent: pos.minScrollExtent,
-      maxScrollExtent: pos.maxScrollExtent,
-      viewportDimension: pos.viewportDimension,
-      centerIndex: nextCenter,
-      clamp: false,
-    );
-
+    // The lists split on the item: its anchor places it exactly in the
+    // layout that lays it out, and then holds it.
     final target = ItemAnchor(itemId, alignment, lead: lead);
-    pos.correctPixels(initialOffset - lead);
-    setState(() {
-      _resetItemLists();
-      _centerIndex = nextCenter;
-      _centerItemId = widget.itemId(nextCenter);
-      _builtWithAbove = nextCenter > 0;
-      _pendingCenterShift = 0;
-      setAnchor(target, sync: false);
-    });
+    setState(() => _splitOn(targetIndex, target));
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
     }
-    if (lead != 0) {
-      // Where the glide starts was shown; the flight takes it from there,
-      // aiming at the item as it is measured by then.
-      if (identical(anchor, target)) setAnchor(const FreeAnchor());
-      return true;
-    }
-    final refined =
-        exactOffsetFor(
-          itemId,
-          alignment: alignment,
-          minScrollExtent: pos.minScrollExtent,
-          maxScrollExtent: pos.maxScrollExtent,
-          viewportDimension: pos.viewportDimension,
-        ) ??
-        _estimatedOffsetFor(
-          _indexOfId(itemId, hint: targetIndex),
-          alignment: alignment,
-          minScrollExtent: pos.minScrollExtent,
-          maxScrollExtent: pos.maxScrollExtent,
-          viewportDimension: pos.viewportDimension,
-        );
-    final landing = clamped(refined - lead);
-    if ((landing - pos.pixels).abs() > 0.5) {
-      programmaticJumpTo(pos, landing);
-    } else {
-      syncAutoScrolling();
-    }
+    // Where a glide starts was shown: the flight takes it from there, aiming
+    // at the item as it is measured by then.
     if (identical(anchor, target)) setAnchor(const FreeAnchor());
-    return mounted && epoch == navEpoch;
+    syncAutoScrolling();
+    return true;
   }
 
   /// Where a long flight of [travel] lands its teleport: [_glideViewports]
@@ -1611,6 +1524,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (targetIndex < 0) return false;
 
     resetAutoScrollState();
+    navigationTarget = itemId;
     final epoch = navEpoch;
 
     final shouldAnimate = animate && !MediaQuery.disableAnimationsOf(context);
@@ -1762,9 +1676,14 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     }
     return KeyedSubtree(
       key: ValueKey(id),
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottomGap),
-        child: child,
+      // The entry, header and gap included: where the item sits in it.
+      child: TurnItemExtentObserver(
+        itemId: id,
+        onLayout: onEntryLayout,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottomGap),
+          child: child,
+        ),
       ),
     );
   }
@@ -1837,7 +1756,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       SliverTurnReserve(
         key: _belowKey,
         anchorId: pinnedIndex >= 0 ? widget.pinnedId : null,
-        anchorBoxOf: anchorFor,
+        anchorOf: anchorIn,
         anchorConfig: widget.anchorConfig,
         children: [
           SliverPadding(
@@ -1994,6 +1913,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       topClearance: effectiveTop + extraTopObstruction,
       bottomClearance: effectiveBottom,
       onItemLayout: onItemLayout,
+      onEntryLayout: onEntryLayout,
       onItemDetach: onItemDetach,
       onTurnStageAttach: onTurnStageAttach,
       onTurnStageDetach: onTurnStageDetach,
