@@ -126,4 +126,50 @@ void main() {
       expect(builds['inline:0'], isNotNull);
     },
   );
+
+  testWidgets(
+    'the sticky header is moved, not rebuilt, while the next one pushes it',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = _viewport;
+      addTearDown(tester.view.reset);
+      final controller = TurnScrollController();
+      addTearDown(controller.dispose);
+      final stickyBuilds = <int, int>{};
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: _viewport),
+            child: TurnScrollView<int>.sectioned(
+              controller: controller,
+              itemCount: 100,
+              itemId: (i) => 'm$i',
+              sectionId: (i) => i ~/ 10,
+              autoScrollMotion: const Motion.instant(),
+              sectionHeaderBuilder: (context, section) {
+                if (TurnSectionHeader.isStickyOf(context)) {
+                  stickyBuilds.update(section, (n) => n + 1, ifAbsent: () => 1);
+                }
+                return SizedBox(key: ValueKey('hdr:$section'), height: 30);
+              },
+              itemBuilder: (context, i) => const SizedBox(height: 60),
+            ),
+          ),
+        ),
+      );
+      unawaited(controller.scrollTo('m45', animate: false));
+      await tester.pumpAndSettle();
+      final before = stickyBuilds[4];
+
+      // Scroll 1px at a time until section 5's header has pushed section 4's
+      // off the sticky line.
+      while (!stickyBuilds.containsKey(5)) {
+        controller.jumpTo(controller.position.pixels + 1);
+        await tester.pump();
+      }
+      expect(stickyBuilds[4], before);
+    },
+  );
 }

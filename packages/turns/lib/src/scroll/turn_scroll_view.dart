@@ -348,19 +348,24 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   State<TurnScrollView<S>> createState() => TurnScrollViewState<S>();
 }
 
+/// A built section header: its item's index and id, and where its slot's
+/// top is on screen.
+typedef _HeaderSlot = ({int index, Object id, double slotTop});
+
+/// Which headers the sticky overlay shows, and which inline header is stuck
+/// under it. Changes only when one of them does, not while a header is
+/// pushed: that is [_StickyPush], so a push moves the headers without
+/// building them again.
 @immutable
 class _StickyHeaderState<S extends Object> {
   const _StickyHeaderState({
     this.section,
     this.stuckHeaderItemId,
-    this.pushOffset = 0,
     this.outgoingSection,
-    this.outgoingOffset = 0,
   });
 
   final S? section;
   final Object? stuckHeaderItemId;
-  final double pushOffset;
 
   /// The previous section's sticky header, still sliding out above
   /// [section]'s: once pushed off the sticky line it rides on the content
@@ -368,27 +373,20 @@ class _StickyHeaderState<S extends Object> {
   /// viewport's top edge).
   final S? outgoingSection;
 
-  /// Where [outgoingSection]'s header is, relative to the sticky line.
-  final double outgoingOffset;
-
   @override
   bool operator ==(Object other) =>
       other is _StickyHeaderState<S> &&
       other.section == section &&
       other.stuckHeaderItemId == stuckHeaderItemId &&
-      (other.pushOffset - pushOffset).abs() <= 0.25 &&
-      other.outgoingSection == outgoingSection &&
-      (other.outgoingOffset - outgoingOffset).abs() <= 0.25;
+      other.outgoingSection == outgoingSection;
 
   @override
-  int get hashCode => Object.hash(
-    section,
-    stuckHeaderItemId,
-    pushOffset.round(),
-    outgoingSection,
-    outgoingOffset.round(),
-  );
+  int get hashCode => Object.hash(section, stuckHeaderItemId, outgoingSection);
 }
+
+/// How far the sticky header is pushed up by the next one, and where the
+/// outgoing one is, relative to the sticky line.
+typedef _StickyPush = ({double push, double outgoing});
 
 /// State of [TurnScrollView].
 class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
@@ -449,6 +447,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   final _stickyState = ValueNotifier<_StickyHeaderState<S>>(
     const _StickyHeaderState(),
   );
+  final _stickyPush = ValueNotifier<_StickyPush>((push: 0, outgoing: 0));
   var _stickySyncScheduled = false;
   TurnScrollController? _stickyListenedController;
 
@@ -583,6 +582,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void dispose() {
     _detachStickyListener();
     _stickyState.dispose();
+    _stickyPush.dispose();
+    _withoutCache.dispose();
     _stickyHeaderData.dispose();
     _outgoingHeaderData.dispose();
     _mountedSectionHeaders.clear();
@@ -652,14 +653,21 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     });
   }
 
-  void _setStickyState(_StickyHeaderState<S> next) {
-    if (_stickyState.value == next) return;
+  void _setStickyState(
+    _StickyHeaderState<S> next, {
+    _StickyPush push = (push: 0, outgoing: 0),
+  }) {
+    final pushed =
+        (push.push - _stickyPush.value.push).abs() > 0.25 ||
+        (push.outgoing - _stickyPush.value.outgoing).abs() > 0.25;
+    if (_stickyState.value == next && !pushed) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       _scheduleStickySync();
       return;
     }
     _stickyState.value = next;
+    if (pushed) _stickyPush.value = push;
   }
 
   bool _isSectionStart(int index) {
@@ -739,11 +747,16 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   }
 
   void _onSectionHeaderLayout(Object itemId, double height, RenderBox box) {
+    final moved =
+        _sectionHeaderExtents[itemId] != height ||
+        !identical(_mountedSectionHeaders[itemId], box);
     _sectionHeaderExtentSum += height - (_sectionHeaderExtents[itemId] ?? 0);
     _sectionHeaderExtents[itemId] = height;
     _mountedSectionHeaders[itemId] = box;
     _recordMeasurement(itemId, height, isHeader: true);
-    if (_hasStickyHeaders) _scheduleStickySync();
+    // A header that is new, or a new size, moves what the sticky state is
+    // worked out from; one laid out again as it was does not.
+    if (moved && _hasStickyHeaders) _scheduleStickySync();
   }
 
   void _onSectionHeaderDetach(Object itemId, RenderBox box) {
@@ -761,11 +774,21 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   @override
   void onItemLayout(Object id, double extent, RenderBox box) {
+    final resized = extents[id] != extent;
     super.onItemLayout(id, extent, box);
     _recordMeasurement(id, extent, isHeader: false);
-    if (_hasStickyHeaders) _scheduleStickySync();
+    // An item that changed size moves the headers after it. A scroll alone
+    // is synced as it happens, by the scroll listener.
+    if (resized && _hasStickyHeaders) _scheduleStickySync();
   }
 
+  /// Works out which section is sticky, which inline header is stuck under
+  /// it, how far the next header pushes it, and where every built header is.
+  ///
+  /// Only the section headers that are built are looked at: between two
+  /// headers every item belongs to the same section, so the headers alone
+  /// say which section is at the sticky line. With no header built, any
+  /// built item says it.
   void _syncStickyHeader() {
     if (!_hasStickyHeaders) return;
     final count = widget.itemCount;
@@ -780,161 +803,123 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final pinY = _stickyTop;
     final sectionOf = widget.sectionId!;
 
-    final entries =
-        <({int index, Object id, double slotTop, bool hasHeader})>[];
-
-    for (final MapEntry(key: id, value: box) in mountedBoxes.entries) {
+    // The built headers, top to bottom, with where their slot is on screen.
+    final headers = <_HeaderSlot>[];
+    for (final MapEntry(key: id, value: box)
+        in _mountedSectionHeaders.entries) {
       if (!box.attached || !box.hasSize || isKeptAliveOffscreen(box)) continue;
       final viewport = RenderAbstractViewport.maybeOf(box);
-      if (viewport == null) continue;
-      final idx = _indexOfId(id, hint: _indexHints[id]);
-      if (idx < 0) continue;
-      _indexHints[id] = idx;
-
-      final headerBox = _mountedSectionHeaders[id];
-      final hasHeader =
-          headerBox != null &&
-          headerBox.attached &&
-          headerBox.hasSize &&
-          !isKeptAliveOffscreen(headerBox);
-      final leadBox = hasHeader ? headerBox : box;
-      final leadViewport = RenderAbstractViewport.maybeOf(leadBox);
-      if (leadViewport == null) continue;
-      final slotTop =
-          leadViewport.getOffsetToReveal(leadBox, 0).offset - pixels;
-      entries.add((
-        index: idx,
+      final index = _indexOfId(id, hint: _indexHints[id]);
+      if (viewport == null || index < 0) continue;
+      _indexHints[id] = index;
+      headers.add((
+        index: index,
         id: id,
-        slotTop: slotTop,
-        hasHeader: hasHeader,
+        slotTop: viewport.getOffsetToReveal(box, 0).offset - pixels,
       ));
     }
+    headers.sort((a, b) => a.index.compareTo(b.index));
 
-    if (entries.isEmpty) return;
-    entries.sort((a, b) => a.index.compareTo(b.index));
+    // The last header at or above the sticky line is the active section's,
+    // and it is stuck; the first one below it is what pushes.
+    final above = headers.lastIndexWhere((h) => h.slotTop <= pinY + 0.5);
+    final next = above + 1 < headers.length ? headers[above + 1] : null;
+    final stuck = above >= 0 ? headers[above] : null;
 
-    var activePos = -1;
-    for (var i = 0; i < entries.length; i++) {
-      if (entries[i].slotTop <= pinY + 0.5) {
-        activePos = i;
-      } else {
-        break;
-      }
-    }
-
-    if (activePos < 0) {
-      final first = entries.first;
-      if (first.index == 0) {
-        // Item 0's inline header sits below topClearance (e.g. leadingSlivers
-        // or overscroll pull-down): show no sticky overlay.
+    final S activeSection;
+    if (stuck != null) {
+      activeSection = sectionOf(stuck.index);
+    } else if (next != null) {
+      // Item 0's inline header is below the sticky line (leading slivers, or
+      // an overscroll pull-down): nothing sticks.
+      if (next.index == 0) {
         _setStickyState(const _StickyHeaderState());
         return;
       }
-      final activeSection = sectionOf(first.index - 1);
-      final pushOffset = _computePushOffset(
-        entries: entries,
-        startFrom: 0,
-        pinY: pinY,
-        fallbackHeight: _meanSectionHeaderExtent,
-      );
-      _publishHeaderData(
-        entries: entries,
-        pinY: pinY,
-        stuckHeaderItemId: null,
-        pushOffset: pushOffset,
-        outgoingOffset: null,
-      );
-      _setStickyState(
-        _StickyHeaderState<S>(
-          section: activeSection,
-          pushOffset: pushOffset,
-        ),
-      );
-      return;
+      activeSection = sectionOf(next.index - 1);
+    } else {
+      final anyItem = _anyBuiltItemIndex();
+      if (anyItem == null) return;
+      activeSection = sectionOf(anyItem);
     }
 
-    final activeEntry = entries[activePos];
-    final activeSection = sectionOf(activeEntry.index);
-
-    Object? stuckHeaderItemId;
-    for (var i = activePos; i >= 0; i--) {
-      final e = entries[i];
-      if (sectionOf(e.index) != activeSection) break;
-      if (e.hasHeader && e.slotTop <= pinY + 0.5) {
-        stuckHeaderItemId = e.id;
-        break;
-      }
-    }
-
-    final fallbackHeight =
-        (stuckHeaderItemId != null
-            ? _sectionHeaderExtents[stuckHeaderItemId]
-            : null) ??
-        _meanSectionHeaderExtent;
-    final pushOffset = _computePushOffset(
-      entries: entries,
-      startFrom: activePos + 1,
-      pinY: pinY,
-      fallbackHeight: fallbackHeight,
-    );
+    final stickyHeight = _stickyHeaderHeight > 0
+        ? _stickyHeaderHeight
+        : (stuck == null ? null : _sectionHeaderExtents[stuck.id]) ??
+              _meanSectionHeaderExtent;
+    final pushOffset = next != null && next.slotTop < pinY + stickyHeight
+        ? (next.slotTop - (pinY + stickyHeight)).clamp(-stickyHeight, 0.0)
+        : 0.0;
 
     // The header that was just pushed off the sticky line keeps riding on top
     // of the one that pushed it, until it is out of the viewport.
-    S? outgoingSection;
-    var outgoingOffset = 0.0;
-    for (final e in entries) {
-      if (e.id != stuckHeaderItemId) continue;
-      if (e.index > 0 && e.slotTop > 0) {
-        final stickyH = _stickyHeaderHeight > 0
-            ? _stickyHeaderHeight
-            : fallbackHeight;
-        outgoingSection = sectionOf(e.index - 1);
-        outgoingOffset = e.slotTop - (pinY + stickyH);
-      }
-      break;
-    }
+    final outgoing = stuck != null && stuck.index > 0 && stuck.slotTop > 0
+        ? (
+            section: sectionOf(stuck.index - 1),
+            offset: stuck.slotTop - (pinY + stickyHeight),
+          )
+        : null;
 
     _publishHeaderData(
-      entries: entries,
+      headers: headers,
       pinY: pinY,
-      stuckHeaderItemId: stuckHeaderItemId,
+      stuck: stuck,
       pushOffset: pushOffset,
-      outgoingOffset: outgoingSection == null ? null : outgoingOffset,
+      outgoingOffset: outgoing?.offset,
     );
     _setStickyState(
       _StickyHeaderState<S>(
         section: activeSection,
-        stuckHeaderItemId: stuckHeaderItemId,
-        pushOffset: pushOffset,
-        outgoingSection: outgoingSection,
-        outgoingOffset: outgoingOffset,
+        stuckHeaderItemId: stuck?.id,
+        outgoingSection: outgoing?.section,
       ),
+      push: (push: pushOffset, outgoing: outgoing?.offset ?? 0),
     );
+  }
+
+  /// The index of any item that is built, or `null` when none is.
+  int? _anyBuiltItemIndex() {
+    for (final MapEntry(key: id, value: box) in mountedBoxes.entries) {
+      if (!box.attached || isKeptAliveOffscreen(box)) continue;
+      final index = _indexOfId(id, hint: _indexHints[id]);
+      if (index >= 0) return index;
+    }
+    return null;
+  }
+
+  /// Whether a header has read a value that changes while scrolling
+  /// ([TurnSectionHeader.slotOffsetOf], [TurnSectionHeader.pushOffsetOf]).
+  /// Until one does, those values are not worked out on every frame.
+  var _offsetsRead = false;
+
+  void _onOffsetsRead() {
+    if (_offsetsRead) return;
+    _offsetsRead = true;
+    // The values were not kept up to date: work them out now.
+    if (_hasStickyHeaders) _scheduleStickySync();
   }
 
   /// Tells each built header where it is: the inline ones where their slot is
   /// relative to the sticky line, the sticky copy the same for its section,
-  /// and how far it is pushed.
+  /// and how far it is pushed. Nothing to do until a header reads it.
   void _publishHeaderData({
-    required List<({int index, Object id, double slotTop, bool hasHeader})>
-    entries,
+    required List<_HeaderSlot> headers,
     required double pinY,
-    required Object? stuckHeaderItemId,
+    required _HeaderSlot? stuck,
     required double pushOffset,
     required double? outgoingOffset,
   }) {
-    var stickySlot = double.negativeInfinity;
-    for (final e in entries) {
-      if (!e.hasHeader) continue;
-      final slot = e.slotTop - pinY;
-      if (e.id == stuckHeaderItemId) stickySlot = slot;
-      final inline = _inlineHeaderData[e.id];
+    if (!_offsetsRead) return;
+    for (final h in headers) {
+      final inline = _inlineHeaderData[h.id];
       if (inline != null) {
-        inline.value = inline.value.copyWith(slotOffset: slot);
+        inline.value = inline.value.copyWith(slotOffset: h.slotTop - pinY);
       }
     }
     _stickyHeaderData.value = _stickyHeaderData.value.copyWith(
-      slotOffset: stickySlot,
+      slotOffset: stuck == null
+          ? double.negativeInfinity
+          : stuck.slotTop - pinY,
       pushOffset: pushOffset,
     );
     if (outgoingOffset != null) {
@@ -942,27 +927,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         pushOffset: outgoingOffset,
       );
     }
-  }
-
-  double _computePushOffset({
-    required List<({int index, Object id, double slotTop, bool hasHeader})>
-    entries,
-    required int startFrom,
-    required double pinY,
-    required double fallbackHeight,
-  }) {
-    for (var i = startFrom; i < entries.length; i++) {
-      final e = entries[i];
-      if (!e.hasHeader) continue;
-      final stickyH = _stickyHeaderHeight > 0
-          ? _stickyHeaderHeight
-          : fallbackHeight;
-      if (e.slotTop < pinY + stickyH) {
-        return (e.slotTop - (pinY + stickyH)).clamp(-stickyH, 0);
-      }
-      return 0;
-    }
-    return 0;
   }
 
   void _initCenter({required bool initial}) {
@@ -1320,11 +1284,24 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return tail.geometry?.scrollExtent ?? 0;
   }
 
+  /// Whether this frame builds fresh item lists without a cache extent.
+  final _withoutCache = ValueNotifier(false);
+
   /// Swaps in fresh item lists so the next layout starts at the new center
   /// instead of walking from the old children. Call inside `setState`.
   void _resetItemLists() {
     _listGeneration++;
     _belowListKey = GlobalKey(debugLabel: 'TurnScrollView.belowList');
+    // Build only what lands on screen in the frame the lists are new, and
+    // the cache around it in the next: not both in one frame.
+    if (!_withoutCache.value) {
+      _withoutCache.value = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _withoutCache.value = false;
+      });
+    }
+    // The offset is corrected without telling the scroll listener.
+    if (_hasStickyHeaders) _scheduleStickySync();
   }
 
   /// Index the bottom is laid out from on a teleport: the newest item.
@@ -1657,6 +1634,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         itemId: itemId,
         registry: _inlineHeaderData,
         stickyEnabled: _hasStickyHeaders,
+        onOffsetsRead: _onOffsetsRead,
         builder: (context, {required isStuck}) {
           final whileStuck = widget.stuckSectionHeaderBuilder;
           if (whileStuck != null) {
@@ -1845,15 +1823,22 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     );
     final (slivers, center) = _buildSlivers();
 
-    Widget scrollView = CustomScrollView(
-      controller: turnController,
-      center: center,
-      physics: widget.physics,
-      scrollCacheExtent: widget.scrollCacheExtent,
-      clipBehavior: widget.clipBehavior,
-      keyboardDismissBehavior: widget.keyboardDismissBehavior,
-      dragStartBehavior: widget.dragStartBehavior,
-      slivers: slivers,
+    // Only the cache extent listens to [_withoutCache]: turning the cache
+    // back on passes the same slivers again, so no item is built again.
+    Widget scrollView = ValueListenableBuilder<bool>(
+      valueListenable: _withoutCache,
+      builder: (context, withoutCache, _) => CustomScrollView(
+        controller: turnController,
+        center: center,
+        physics: widget.physics,
+        scrollCacheExtent: withoutCache
+            ? const ScrollCacheExtent.pixels(0)
+            : widget.scrollCacheExtent,
+        clipBehavior: widget.clipBehavior,
+        keyboardDismissBehavior: widget.keyboardDismissBehavior,
+        dragStartBehavior: widget.dragStartBehavior,
+        slivers: slivers,
+      ),
     );
 
     // The Stack is part of every sectioned view, sticky or not, so toggling
@@ -1890,11 +1875,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                         fit: StackFit.passthrough,
                         clipBehavior: Clip.none,
                         children: [
-                          Transform.translate(
-                            offset: Offset(0, sticky.pushOffset),
+                          _Pushed(
+                            push: _stickyPush,
+                            outgoing: false,
                             child: _StickyHeightObserver(
                               onHeight: _onStickyHeaderHeight,
                               child: TurnSectionHeaderScope(
+                                onOffsetsRead: _onOffsetsRead,
                                 data: _stickyHeaderData,
                                 child: Builder(
                                   builder: (context) =>
@@ -1911,9 +1898,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                               top: 0,
                               left: 0,
                               right: 0,
-                              child: Transform.translate(
-                                offset: Offset(0, sticky.outgoingOffset),
+                              child: _Pushed(
+                                push: _stickyPush,
+                                outgoing: true,
                                 child: TurnSectionHeaderScope(
+                                  onOffsetsRead: _onOffsetsRead,
                                   data: _outgoingHeaderData,
                                   child: Builder(
                                     builder: (context) =>
@@ -1962,6 +1951,7 @@ class _InlineSectionHeader<S extends Object> extends StatefulWidget {
     required this.itemId,
     required this.registry,
     required this.stickyEnabled,
+    required this.onOffsetsRead,
     required this.builder,
   });
 
@@ -1971,6 +1961,7 @@ class _InlineSectionHeader<S extends Object> extends StatefulWidget {
   /// Where the view finds this header's data to update it.
   final Map<Object, ValueNotifier<TurnSectionHeaderData>> registry;
   final bool stickyEnabled;
+  final VoidCallback onOffsetsRead;
   final Widget Function(BuildContext context, {required bool isStuck}) builder;
 
   @override
@@ -2047,8 +2038,35 @@ class _InlineSectionHeaderState<S extends Object>
   }
 
   @override
-  Widget build(BuildContext context) =>
-      TurnSectionHeaderScope(data: _data, child: _child);
+  Widget build(BuildContext context) => TurnSectionHeaderScope(
+    data: _data,
+    onOffsetsRead: widget.onOffsetsRead,
+    child: _child,
+  );
+}
+
+/// Moves [child] by how far [push] says the sticky header (or, when
+/// [outgoing], the outgoing one) is pushed, without building it again.
+class _Pushed extends StatelessWidget {
+  const _Pushed({
+    required this.push,
+    required this.outgoing,
+    required this.child,
+  });
+
+  final ValueListenable<_StickyPush> push;
+  final bool outgoing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<_StickyPush>(
+    valueListenable: push,
+    builder: (context, push, child) => Transform.translate(
+      offset: Offset(0, outgoing ? push.outgoing : push.push),
+      child: child,
+    ),
+    child: child,
+  );
 }
 
 class _StickyHeightObserver extends SingleChildRenderObjectWidget {
