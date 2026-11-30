@@ -1,0 +1,125 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:motor/motor.dart';
+import 'package:turns/scroll.dart';
+
+const _viewport = Size(390, 800);
+
+class _Thread {
+  _Thread(this.tester);
+
+  final WidgetTester tester;
+  final ids = ValueNotifier<List<String>>([]);
+  final heights = <String, double>{};
+  final version = ValueNotifier(0);
+
+  double topOf(String id) =>
+      tester.getTopLeft(find.byKey(ValueKey('box:$id'))).dy;
+
+  void resize(String id, double height) {
+    heights[id] = height;
+    version.value++;
+  }
+
+  Future<void> pump(List<String> initial, {Object? initialItemId}) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = _viewport;
+    addTearDown(tester.view.reset);
+    ids.value = initial;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(size: _viewport),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([ids, version]),
+            builder: (context, _) => TurnScrollView(
+              itemCount: ids.value.length,
+              itemId: (i) => ids.value[i],
+              initialItemId: initialItemId,
+              initialAlignment: 0.25,
+              autoScrollMotion: const Motion.instant(),
+              itemBuilder: (context, i) {
+                final id = ids.value[i];
+                return SizedBox(
+                  key: ValueKey('box:$id'),
+                  height: heights[id] ?? 80,
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+}
+
+void main() {
+  testWidgets(
+    'scrolled up, what the reader is looking at stays put while messages '
+    'around it resize, on either side of the split',
+    (tester) async {
+      final thread = _Thread(tester);
+      await thread.pump([for (var i = 0; i < 80; i++) 'm$i']);
+
+      // Scrolled up into the history, above the split (the newest message).
+      await tester.drag(find.byType(TurnScrollView), const Offset(0, 1600));
+      await tester.pumpAndSettle();
+      // What the reader is looking at: the top message on screen.
+      final id =
+          [
+            for (var i = 0; i < 80; i++) 'm$i',
+          ].firstWhere((id) {
+            final box = find.byKey(ValueKey('box:$id'));
+            return box.evaluate().isNotEmpty && tester.getRect(box).bottom > 0;
+          });
+      final index = int.parse(id.substring(1));
+      final top = thread.topOf(id);
+
+      // An image loads in a message just below it, toward the newest.
+      thread.resize('m${index + 2}', 400);
+      await tester.pump();
+      expect(thread.topOf(id), closeTo(top, 1));
+
+      // A link preview grows the newest message, far below.
+      thread.resize('m79', 600);
+      await tester.pump();
+      expect(thread.topOf(id), closeTo(top, 1));
+
+      // An edit shrinks the message above it, off screen.
+      thread.resize('m${index - 1}', 20);
+      await tester.pump();
+      expect(thread.topOf(id), closeTo(top, 1));
+    },
+  );
+
+  testWidgets(
+    'initialItemId waits for the page that has it, opens on it, and holds it '
+    'while what is around it settles',
+    (tester) async {
+      final thread = _Thread(tester);
+      // The cached replies arrive first; the first unread one is not among
+      // them yet.
+      await thread.pump([
+        for (var i = 0; i < 20; i++) 'm$i',
+      ], initialItemId: 'm50');
+
+      // The next page arrives with it.
+      thread.ids.value = [for (var i = 0; i < 80; i++) 'm$i'];
+      await tester.pumpAndSettle();
+      // At its alignment: a quarter of the way down the view.
+      final opened = thread.topOf('m50');
+      expect(opened, closeTo((_viewport.height - 80) * 0.25, 1));
+
+      // A link preview loads in a reply above it, then one below it.
+      thread.resize('m48', 300);
+      await tester.pump();
+      expect(thread.topOf('m50'), closeTo(opened, 1));
+      thread.resize('m51', 300);
+      await tester.pump();
+      expect(thread.topOf('m50'), closeTo(opened, 1));
+    },
+  );
+}

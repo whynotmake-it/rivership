@@ -505,6 +505,10 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     return activity.done;
   }
 
+  /// Whether nothing moves this position: no drag, fling or flight.
+  @internal
+  bool get isAtRest => activity is IdleScrollActivity;
+
   /// Whether a [TargetTrackingScrollActivity] is currently driving this
   /// position.
   bool get isTrackingTarget => activity is TargetTrackingScrollActivity;

@@ -37,6 +37,7 @@ class CustomTurnScrollView extends StatefulWidget {
     this.scrollCacheExtent,
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
+    this.holdReadingPosition = true,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -135,6 +136,16 @@ class CustomTurnScrollView extends StatefulWidget {
   /// either way, and a fling carries on through the change.
   final bool shiftWithBottomEdge;
 
+  /// Whether a view at rest away from the bottom holds what the reader is
+  /// looking at in place while content around it changes size: an image or a
+  /// link preview loading, an edit, a reply growing above or below it.
+  ///
+  /// The top message on screen is held when a scroll comes to rest, and the
+  /// message [TurnScrollController.scrollTo] lands on.
+  /// Any scroll by the user or the app lets go. At the bottom, the view
+  /// stays at the bottom instead (see [followBottom]). Defaults to `true`.
+  final bool holdReadingPosition;
+
   /// How the scroll view clips its content (see
   /// [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
@@ -173,6 +184,9 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
 
   @override
   bool get widgetShiftWithBottomEdge => widget.shiftWithBottomEdge;
+
+  @override
+  bool get widgetHoldReadingPosition => widget.holdReadingPosition;
 
   @override
   int get maxBottomSettlePasses => _maxInitialPasses;

@@ -67,6 +67,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.scrollCacheExtent,
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
+    this.holdReadingPosition = true,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -126,6 +127,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.scrollCacheExtent,
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
+    this.holdReadingPosition = true,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -329,6 +331,16 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// either way, and a fling carries on through the change.
   final bool shiftWithBottomEdge;
 
+  /// Whether a view at rest away from the bottom holds what the reader is
+  /// looking at in place while content around it changes size: an image or a
+  /// link preview loading, an edit, a reply growing above or below it.
+  ///
+  /// The top message on screen is held when a scroll comes to rest, and the
+  /// message [TurnScrollController.scrollTo] or an initial item lands on.
+  /// Any scroll by the user or the app lets go. At the bottom, the view
+  /// stays at the bottom instead (see [followBottom]). Defaults to `true`.
+  final bool holdReadingPosition;
+
   /// How the scroll view clips its content (see
   /// [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
@@ -489,6 +501,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   @override
   bool get widgetShiftWithBottomEdge => widget.shiftWithBottomEdge;
+
+  @override
+  bool get widgetHoldReadingPosition => widget.holdReadingPosition;
 
   @override
   int get maxBottomSettlePasses => _maxInitialPasses;
@@ -960,32 +975,89 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _centerItemId = widget.itemId(index);
     _builtWithAbove = index > 0;
 
+    // An item to open on that is not here yet is waited for.
+    _awaitedItemId =
+        initial &&
+            pinnedIndex < 0 &&
+            initialIndex < 0 &&
+            widget.initialItemId != null
+        ? widget.initialItemId
+        : null;
+
     if (initialIndex >= 0) {
-      final target = ItemAnchor(
-        widget.initialItemId!,
-        widget.initialAlignment.clamp(0, 1),
-      );
-      setAnchor(target, sync: false);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !identical(anchor, target)) return;
-        setAnchor(const FreeAnchor());
-        final pos = turnPosition;
-        if (pos == null || !pos.hasContentDimensions) return;
-        final exact = exactOffsetFor(
-          target.id,
-          alignment: target.alignment,
-          minScrollExtent: pos.minScrollExtent,
-          maxScrollExtent: pos.maxScrollExtent,
-          viewportDimension: pos.viewportDimension,
-        );
-        if (exact != null && (exact - pos.pixels).abs() > 0.5) {
-          programmaticJumpTo(pos, exact);
-        }
-        if (_hasStickyHeaders) _syncStickyHeader();
-      });
+      _holdOpenedItem();
     } else if (initial && widget.initialAtBottom && pinnedIndex < 0) {
       setAnchor(BottomAnchor(settling: true), sync: false);
     }
+  }
+
+  /// An [TurnScrollView.initialItemId] that was not in the list when it
+  /// opened: the view opens on it when it arrives, unless the user or the app
+  /// scrolled first.
+  Object? _awaitedItemId;
+
+  /// Places the view on the item it opens on, at its alignment, then holds
+  /// it there while what is around it settles (images, link previews), until
+  /// the user or the app scrolls.
+  void _holdOpenedItem() {
+    final target = ItemAnchor(
+      widget.initialItemId!,
+      widget.initialAlignment.clamp(0, 1),
+    );
+    setAnchor(target, sync: false);
+    final epoch = navEpoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Still where it was put: nobody scrolled in between.
+      if (!mounted || navEpoch != epoch) return;
+      final pos = turnPosition;
+      if (pos == null || !pos.hasContentDimensions) return;
+      setAnchor(const FreeAnchor());
+      final exact = exactOffsetFor(
+        target.id,
+        alignment: target.alignment,
+        minScrollExtent: pos.minScrollExtent,
+        maxScrollExtent: pos.maxScrollExtent,
+        viewportDimension: pos.viewportDimension,
+      );
+      if (exact != null && (exact - pos.pixels).abs() > 0.5) {
+        programmaticJumpTo(pos, exact);
+      }
+      if (widget.holdReadingPosition) holdItem(target.id);
+      if (_hasStickyHeaders) _syncStickyHeader();
+    });
+  }
+
+  /// Opens on the awaited item, which has just arrived at [index]: fresh
+  /// lists split on it, as when a view opens on an item.
+  void _openOnArrivedItem(int index) {
+    _awaitedItemId = null;
+    _pendingCenterShift = 0;
+    _resetItemLists();
+    _centerIndex = index;
+    _centerItemId = widget.itemId(index);
+    _builtWithAbove = index > 0;
+    final pos = turnPosition;
+    if (pos != null && pos.hasViewportDimension && pos.hasContentDimensions) {
+      pos.correctPixels(
+        _estimatedOffsetFor(
+          index,
+          alignment: widget.initialAlignment.clamp(0, 1),
+          minScrollExtent: pos.minScrollExtent,
+          maxScrollExtent: pos.maxScrollExtent,
+          viewportDimension: pos.viewportDimension,
+          centerIndex: index,
+          clamp: false,
+        ),
+      );
+    }
+    _holdOpenedItem();
+  }
+
+  @override
+  void resetAutoScrollState() {
+    // Scrolled before the awaited item arrived: it is no longer wanted.
+    _awaitedItemId = null;
+    super.resetAutoScrollState();
   }
 
   /// Drops whatever the view was holding on to, except a pin (which belongs to
@@ -1007,6 +1079,14 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (oldWidget.itemCount == 0 && count > 0) {
       _initCenter(initial: widget.pinnedId == null);
       return;
+    }
+
+    if (_awaitedItemId case final awaited?) {
+      final index = _indexOfId(awaited);
+      if (index >= 0) {
+        _openOnArrivedItem(index);
+        return;
+      }
     }
 
     final prevId = _centerItemId;
