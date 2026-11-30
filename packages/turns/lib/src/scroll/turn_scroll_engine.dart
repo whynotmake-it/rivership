@@ -158,20 +158,38 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Optional content padding.
   EdgeInsetsGeometry? get widgetPadding;
 
+  // What a view tells the engine about its layout. Where items are comes
+  // from the render tree (laidOutItem); these cover what the render tree
+  // cannot tell: where items that are not laid out would be, and what the
+  // view itself adds around them.
+
+  /// Where item [id] is estimated to be, from the extents measured so far:
+  /// its top in scroll offset and its extent, or `null` when the view cannot
+  /// tell (it does not know the item, or does not estimate).
+  ({double top, double extent})? estimatedItem(Object id) => null;
+
   /// Whether the bottom extent is exact: the last item is laid out, so
   /// `maxScrollExtent` no longer depends on estimates.
   bool hasExactBottomExtent();
 
-  /// Pixels to add to the offset because the viewport's center moved (taken,
-  /// so it applies once).
+  /// How many passes a bottom anchor may spend settling, while the bottom
+  /// is not exact yet.
+  int get maxBottomSettlePasses;
+
+  /// The viewport this view scrolls, once laid out, when the view splits its
+  /// items around the viewport's center (see [resolveMaxScrollExtent]).
+  RenderViewport? get turnViewport => null;
+
+  /// Pixels to add to the offset because the view moved the viewport's
+  /// center (taken, so it applies once).
   double takePendingCenterShift() => 0;
+
+  /// Extra top clearance above items occupied by an overlay of the view (a
+  /// sticky section header) that is not a sliver.
+  double get extraTopObstruction => 0;
 
   /// Whether [id] can currently be pinned by this view.
   bool canPinId(Object id) => true;
-
-  /// Extra top clearance above items occupied by an overlay (such as a sticky
-  /// section header pill) that is not part of `getOffsetToReveal` obstruction.
-  double get extraTopObstruction => 0;
 
   /// Active [RenderSliverTurnStage] registered via [TurnScrollScope].
   RenderSliverTurnStage? activeTurnStage;
@@ -224,9 +242,6 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// moving bottom inset (a keyboard opening or closing), like a view at rest.
   int? bottomFlightEpoch;
   int? _activeNavigationEpoch;
-
-  /// How many passes a bottom anchor may spend settling.
-  int get maxBottomSettlePasses;
 
   /// Distance from the bottom within which the user counts as at the bottom.
   static const bottomTolerance = 2.0;
@@ -414,8 +429,20 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     final box = mountedBoxFor(id);
     final extent = extents[id];
     if (box == null || extent == null) return null;
-    // The list entry the item is part of (with its header and spacing), and
-    // the sliver that lays it out.
+    final top = laidOutTopOf(box, entryId: id, extent: extent);
+    return top == null ? null : (top: top, extent: extent, box: box);
+  }
+
+  /// Where [box] (of [extent]) is laid out, as a scroll offset in its
+  /// viewport: an item, or a part of a list entry, the entry of item
+  /// [entryId]. See [laidOutItem].
+  double? laidOutTopOf(
+    RenderBox box, {
+    required Object entryId,
+    required double extent,
+  }) {
+    // The list entry the box is part of (with a header and spacing), and the
+    // sliver that lays it out.
     RenderObject entry = box;
     while (entry.parent != null && entry.parent is! RenderSliver) {
       entry = entry.parent!;
@@ -452,9 +479,9 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     final entryTop = switch (list.constraints.growthDirection) {
       GrowthDirection.forward => leadingEdge,
       GrowthDirection.reverse =>
-        leadingEdge - (entryExtents[id] ?? within + extent),
+        leadingEdge - (entryExtents[entryId] ?? within + extent),
     };
-    return (top: entryTop + within, extent: extent, box: box);
+    return entryTop + within;
   }
 
   /// The scroll offset that shows item [id] at [alignment] (`0.0` top ..
@@ -807,8 +834,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }
 
   /// Computes the total pinned obstruction (e.g. pinned `SliverAppBar` and
-  /// `SliverPersistentHeader`s) that Flutter's `getOffsetToReveal` already
-  /// accounts for above [target] (either a [RenderBox] or a [RenderSliver]).
+  /// `SliverPersistentHeader`s) that items scroll under above [target]
+  /// (either a [RenderBox] or a [RenderSliver]).
   double pinnedObstructionFor(RenderObject target) {
     var obstruction = 0.0;
     RenderObject? node = target;
@@ -831,11 +858,6 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
     return obstruction;
   }
-
-  /// Where item [id] is estimated to be, from the extents measured so far:
-  /// its top in scroll offset and its extent, or `null` when the view cannot
-  /// tell (it does not know the item, or does not estimate).
-  ({double top, double extent})? estimatedItem(Object id) => null;
 
   /// The offset at which the pinned item [pinnedId] rests, from where its
   /// top is ([itemTopOffset]: laid out, or estimated when an item above it
@@ -888,7 +910,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }
 
   /// Whether [box] is kept alive offscreen in a sliver adaptor's keep-alive
-  /// bucket (where `getOffsetToReveal` would be stale).
+  /// bucket (where its layout offset is stale).
   bool isKeptAliveOffscreen(RenderBox box) {
     RenderObject? node = box;
     while (node != null) {
@@ -928,9 +950,6 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     viewportDimension: viewportDimension,
     laidOutOnly: true,
   )?.clamp(minScrollExtent, maxScrollExtent);
-
-  /// The viewport this view scrolls, once laid out.
-  RenderViewport? get turnViewport => null;
 
   @override
   double resolveMaxScrollExtent({

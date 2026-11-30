@@ -821,16 +821,18 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final headers = <_HeaderSlot>[];
     for (final MapEntry(key: id, value: box)
         in _mountedSectionHeaders.entries) {
-      if (!box.attached || !box.hasSize || isKeptAliveOffscreen(box)) continue;
-      final viewport = RenderAbstractViewport.maybeOf(box);
+      final extent = _sectionHeaderExtents[id];
+      if (extent == null ||
+          !box.attached ||
+          !box.hasSize ||
+          isKeptAliveOffscreen(box)) {
+        continue;
+      }
+      final top = laidOutTopOf(box, entryId: id, extent: extent);
       final index = _indexOfId(id, hint: _indexHints[id]);
-      if (viewport == null || index < 0) continue;
+      if (top == null || index < 0) continue;
       _indexHints[id] = index;
-      headers.add((
-        index: index,
-        id: id,
-        slotTop: viewport.getOffsetToReveal(box, 0).offset - pixels,
-      ));
+      headers.add((index: index, id: id, slotTop: top - pixels));
     }
     headers.sort((a, b) => a.index.compareTo(b.index));
 
