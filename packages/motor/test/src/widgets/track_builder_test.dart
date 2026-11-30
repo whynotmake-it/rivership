@@ -270,8 +270,8 @@ void main() {
       expect(capturedScale, equals(1));
       expect(
         capturedNoInitial,
-        equals(0),
-        reason: 'falls back to a zero start when initial is omitted',
+        equals(1),
+        reason: 'starts at the first concrete target when initial is omitted',
       );
 
       await tester.pump();
@@ -284,6 +284,42 @@ void main() {
       expect(capturedScale, closeTo(2, error));
       expect(capturedNoInitial, closeTo(1, error));
     });
+
+    testWidgets(
+      'unseeded track starts settled at its first .to target and animates on '
+      'subsequent changes',
+      (tester) async {
+        final valueTrack = Track<double>(MotionConverter.single);
+        final seen = <double>[];
+
+        Widget build(double target) => TrackBuilder(
+              animations: [
+                valueTrack([TrackStep.to(target, motion: _linear100)]),
+              ],
+              builder: (context, reader, child) {
+                seen.add(reader(valueTrack));
+                return const SizedBox();
+              },
+            );
+
+        await tester.pumpWidget(build(10));
+        expect(seen.last, equals(10));
+
+        // No unintended mount animation from zero.
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(seen.last, equals(10));
+
+        // Updating the target animates smoothly from 10 -> 20.
+        await tester.pumpWidget(build(20));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(seen.last, greaterThan(10));
+        expect(seen.last, lessThan(20));
+
+        await tester.pumpAndSettle();
+        expect(seen.last, closeTo(20, error));
+      },
+    );
 
     for (final MapEntry(key: name, value: build) in _constructors.entries) {
       group(name, () {

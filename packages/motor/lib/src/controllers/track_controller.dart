@@ -1096,7 +1096,8 @@ class TrackController extends Animation<TrackValueReader>
   ///
   /// Resolution order: an explicit [initialOverride] (used by [set]), then the
   /// constructor-level [_initialValues], then the animation's own start value
-  /// (`from` -> [Track.initial] -> zero-filled fallback), then [Track.initial].
+  /// (`from` -> [Track.initial] -> first concrete target, or zero-filled
+  /// fallback if the animation is empty), then [Track.initial].
   /// Asserts when none of these can supply a value.
   T _resolveInitialValue<T extends Object>(
     Track<T> track,

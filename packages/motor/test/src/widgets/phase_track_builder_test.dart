@@ -505,6 +505,49 @@ void main() {
         expect(keyframed, 0);
         await tester.pumpAndSettle();
       });
+
+      testWidgets(
+        'unseeded track starts directly at the initial currentPhase target '
+        'without animating from zero',
+        (tester) async {
+          final unseeded = Track<double>(
+            MotionConverter.single,
+            motion: _linear100,
+          );
+          double? captured;
+
+          Widget build(_Phase phase) => PhaseTrackBuilder<_Phase>(
+                currentPhase: phase,
+                timeline: TrackPhaseTimeline({
+                  _Phase.idle: [
+                    unseeded([const TrackStep.to(10)]),
+                  ],
+                  _Phase.pressed: [
+                    unseeded([const TrackStep.to(20)]),
+                  ],
+                }),
+                builder: (context, reader, _, __) {
+                  captured = reader(unseeded);
+                  return const SizedBox();
+                },
+              );
+
+          await tester.pumpWidget(build(_Phase.pressed));
+          expect(captured, equals(20));
+
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(captured, equals(20));
+
+          await tester.pumpWidget(build(_Phase.idle));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(captured, lessThan(20));
+          expect(captured, greaterThan(10));
+
+          await tester.pumpAndSettle();
+          expect(captured, closeTo(10, error));
+        },
+      );
     });
   });
 }
