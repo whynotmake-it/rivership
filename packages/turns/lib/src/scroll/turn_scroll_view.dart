@@ -403,7 +403,7 @@ typedef _StickyPush = ({double push, double outgoing});
 /// State of [TurnScrollView].
 class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     with
-        FixedTickerProviderStateMixin<TurnScrollView<S>>,
+        TickerProviderStateMixin<TurnScrollView<S>>,
         TurnScrollEngineMixin<TurnScrollView<S>> {
   static const _maxInitialPasses = 4;
 
