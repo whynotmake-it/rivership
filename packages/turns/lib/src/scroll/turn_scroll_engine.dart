@@ -134,6 +134,13 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
 
   TurnScrollController? _ownController;
 
+  /// Flights move the content the reader is looking at, so they run every
+  /// frame like a drag does, whatever rate a [TickerRateScope] above the view
+  /// asks of the animations in its items (an animated emoji, a shimmer),
+  /// which keep that rate.
+  @override
+  TickerRate get tickerRate => const TickerRate.vsync();
+
   /// Effective scroll controller (caller-supplied or internally owned).
   TurnScrollController get turnController =>
       widgetController ?? (_ownController ??= TurnScrollController());
