@@ -166,7 +166,7 @@ class CustomTurnScrollView extends StatefulWidget {
 /// State of [CustomTurnScrollView].
 class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     with
-        FixedTickerProviderStateMixin<CustomTurnScrollView>,
+        TickerProviderStateMixin<CustomTurnScrollView>,
         TurnScrollEngineMixin<CustomTurnScrollView> {
   static const _maxInitialPasses = 12;
   static const _maxConvergencePasses = 16;

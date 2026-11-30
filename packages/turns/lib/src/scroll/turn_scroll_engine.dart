@@ -126,9 +126,14 @@ final class ReadingAnchor extends TurnViewAnchor {
 ///
 /// Every member is internal to this package, even those the public state
 /// classes expose by mixing this in.
+///
+/// Constrains to Flutter's [TickerProviderStateMixin] rather than
+/// `FixedTickerProviderStateMixin` so scroll flights run at vsync every frame
+/// like a user drag, even inside a `TickerRateScope` that slows animations in
+/// child items.
 @internal
 mixin TurnScrollEngineMixin<T extends StatefulWidget>
-    on State<T>, FixedTickerProviderStateMixin<T>
+    on State<T>, TickerProviderStateMixin<T>
     implements TurnScrollDelegate {
   static const int _maxPinRetries = 6;
 
