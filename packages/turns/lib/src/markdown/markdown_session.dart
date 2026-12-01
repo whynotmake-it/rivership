@@ -23,15 +23,40 @@ List<md.Node> parseMarkdown(
   encodeHtml: false,
 ).parse(source);
 
+class _LazyNodes {
+  _LazyNodes(List<md.Node> Function() parse) : _parse = parse;
+
+  List<md.Node> Function()? _parse;
+  List<md.Node>? _nodes;
+
+  bool get isParsed => _nodes != null;
+
+  List<md.Node> get nodes {
+    if (_nodes case final cached?) return cached;
+    final parsed = _parse!();
+    _parse = null;
+    return _nodes = parsed;
+  }
+}
+
 /// A run of source parsed on its own: one or more top-level blocks.
 @immutable
 final class MarkdownSegment {
-  /// Creates a segment.
+  /// Creates a segment with pre-parsed [nodes].
   const MarkdownSegment({
     required this.id,
     required this.source,
-    required this.nodes,
-  });
+    required List<md.Node> nodes,
+  }) : _nodes = nodes,
+       _lazy = null;
+
+  /// Creates a segment whose [nodes] are parsed once on first read.
+  MarkdownSegment.lazy({
+    required this.id,
+    required this.source,
+    required List<md.Node> Function() parse,
+  }) : _nodes = null,
+       _lazy = _LazyNodes(parse);
 
   /// Stable while the segment exists: the pending segment keeps its id when
   /// its first part becomes stable.
@@ -40,14 +65,22 @@ final class MarkdownSegment {
   /// Its markdown, exactly as it appears in the source text.
   ///
   /// For the pending tail of a streaming update this is the raw text, half
-  /// written syntax and all; [nodes] were parsed from
-  /// `completeMarkdown(source)` instead.
+  /// written syntax and all; [nodes] come from `completeMarkdown(source)`
+  /// instead.
   final String source;
 
-  /// Its top-level nodes. For the pending tail of a streaming update, these
-  /// come from `completeMarkdown(source)`, so unfinished emphasis, code and
-  /// links already render closed.
-  final List<md.Node> nodes;
+  final List<md.Node>? _nodes;
+  final _LazyNodes? _lazy;
+
+  /// Whether [nodes] have already been parsed.
+  bool get isParsed => _nodes != null || _lazy!.isParsed;
+
+  /// Its top-level nodes, parsed once on first read and cached.
+  ///
+  /// For the pending tail of a streaming update, these come from
+  /// `completeMarkdown(source)`, so unfinished emphasis, code and links
+  /// already render closed.
+  List<md.Node> get nodes => _nodes ?? _lazy!.nodes;
 }
 
 /// What [MarkdownSession.update] found: blocks that can no longer change, and
@@ -65,31 +98,33 @@ final class MarkdownDocument {
   /// come back from later updates, so their output can be cached by identity.
   final List<MarkdownSegment> stable;
 
-  /// The tail, parsed again on every update; null when the source ends on a
+  /// The tail, replaced on every update; null when the source ends on a
   /// boundary.
   final MarkdownSegment? pending;
 
-  /// Whether the stable segments were dropped and parsed again (an edit, or
-  /// link definitions that can change earlier text).
+  /// Whether the stable segments were dropped and cut again (an edit, or link
+  /// definitions that can change earlier text).
   final bool reset;
 }
 
-/// Parses a growing markdown string, such as a streaming reply, and reuses
-/// what can no longer change.
+/// Splits a growing markdown string, such as a streaming reply, at top-level
+/// block boundaries and reuses segments that can no longer change.
 ///
-/// Only the tail is parsed again on each [update]. A blank line at the top
-/// level, outside code fences and HTML blocks, and followed by a line that
-/// starts a new block, ends everything before it: lists, quotes and tables
-/// can still change until such a boundary closes them. This follows the
-/// session model of Pierre's Words renderer.
+/// [update] scans only the new tail for boundaries and wraps each block run in
+/// a lazy [MarkdownSegment]: its AST [MarkdownSegment.nodes] is parsed once on
+/// first read, so a virtualized sliver view parses only the segments that enter
+/// the viewport. A blank line at the top level, outside code fences and HTML
+/// blocks, and followed by a line that starts a new block, ends everything
+/// before it: lists, quotes and tables can still change until such a boundary
+/// closes them. This follows the session model of Pierre's Words renderer.
 ///
 /// Link reference and footnote definitions can change earlier text, so a
 /// source with any is always parsed whole. Text that no longer extends the
 /// last source (an edit, a new message) starts over.
 ///
 /// While [update] is told the text is still streaming, the pending tail is
-/// repaired first with [completeMarkdown], so half-written emphasis and
-/// code show styled.
+/// repaired first with [completeMarkdown] when its [MarkdownSegment.nodes] are
+/// read, so half-written emphasis and code show styled.
 class MarkdownSession {
   /// Creates a session that parses with [parse].
   MarkdownSession({MarkdownParser? parse}) : _parse = parse ?? parseMarkdown;
@@ -157,10 +192,10 @@ class MarkdownSession {
         if (cut == null) break;
         final chunk = source.substring(from, cut);
         _stable.add(
-          MarkdownSegment(
+          MarkdownSegment.lazy(
             id: _nextId++,
             source: chunk,
-            nodes: _parse(chunk),
+            parse: () => _parse(chunk),
           ),
         );
         from = cut;
@@ -173,10 +208,10 @@ class MarkdownSession {
     final tail = source.substring(_stableLength);
     final pending = tail.trim().isEmpty
         ? null
-        : MarkdownSegment(
+        : MarkdownSegment.lazy(
             id: _nextId,
             source: tail,
-            nodes: _parse(streaming ? completeMarkdown(tail) : tail),
+            parse: () => _parse(streaming ? completeMarkdown(tail) : tail),
           );
     return MarkdownDocument(
       stable: List.unmodifiable(_stable),

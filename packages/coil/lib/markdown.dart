@@ -1,5 +1,5 @@
-/// Coil's [CoilMarkdown]: GitHub-flavored markdown for reading, built for
-/// text that streams in.
+/// Coil's [CoilMarkdown] and [SliverCoilMarkdown]: GitHub-flavored markdown
+/// for reading, built for text that streams in and long standalone documents.
 ///
 /// Uses `package:turns/markdown.dart` for incremental streaming parsing and
 /// completion ([CoilMarkdownSession], [completeMarkdown], [markdownBoundary]),

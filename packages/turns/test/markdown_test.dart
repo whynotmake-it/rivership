@@ -4,7 +4,8 @@ import 'package:turns/markdown.dart';
 
 void main() {
   group('MarkdownSession', () {
-    test('a finished block is parsed once and reused as text grows', () {
+    test('segments parse lazily on first read and reuse finished blocks as '
+        'text grows', () {
       var parses = 0;
       final session = MarkdownSession(
         parse: (s) {
@@ -12,21 +13,35 @@ void main() {
           return parseMarkdown(s);
         },
       );
+      void readAll(MarkdownDocument doc) {
+        for (final segment in doc.stable) {
+          segment.nodes;
+        }
+        doc.pending?.nodes;
+      }
+
       final first = session.update('# Title\n\nFirst para');
       expect(first.stable.map((s) => s.source), ['# Title\n\n']);
+      expect(parses, 0, reason: 'cutting boundaries alone parses nothing');
+      expect(first.stable.single.isParsed, isFalse);
+      readAll(first);
+      expect(first.stable.single.isParsed, isTrue);
 
       final second = session.update('# Title\n\nFirst paragraph.\n\nSecond');
       expect(second.stable.map((s) => s.source), [
         '# Title\n\n',
         'First paragraph.\n\n',
       ]);
+      readAll(second);
 
       final before = parses;
       final third = session.update(
         '# Title\n\nFirst paragraph.\n\nSecond paragraph grows',
       );
+      readAll(third);
       expect(third.stable, hasLength(2));
       expect(identical(third.stable[0], second.stable[0]), isTrue);
+      expect(identical(third.stable[0].nodes, second.stable[0].nodes), isTrue);
       expect(parses - before, 1, reason: 'only the tail');
       expect(third.pending!.source, 'Second paragraph grows');
     });
