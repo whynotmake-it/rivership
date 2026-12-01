@@ -167,6 +167,11 @@ class _CoilMarkdownState extends State<CoilMarkdown> {
   @override
   void didUpdateWidget(CoilMarkdown oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.streaming &&
+        !widget.streaming &&
+        oldWidget.data != widget.data) {
+      _firstCount = null;
+    }
     if (!identical(oldWidget.inlineSyntaxes, widget.inlineSyntaxes) ||
         !identical(oldWidget.blockSyntaxes, widget.blockSyntaxes)) {
       _session = _newSession();
@@ -212,7 +217,10 @@ class _CoilMarkdownState extends State<CoilMarkdown> {
       widget.data,
       streaming: widget.streaming,
     );
-    if (document.reset) _clear();
+    if (document.reset) {
+      _clear();
+      if (!widget.streaming) _firstCount = null;
+    }
     final style = CoilMarkdownStyle.fallback(context).merge(widget.style);
     final trailing = widget.streaming ? widget.trailing : null;
 
@@ -245,7 +253,9 @@ class _CoilMarkdownState extends State<CoilMarkdown> {
 
     final firstCount = _firstCount ??= blocks.length;
     final size = DefaultTextStyle.of(context).style.fontSize ?? 14;
-    final motion = CoilTheme.motionOf(context);
+    final motion = blocks.length > firstCount
+        ? CoilTheme.motionOf(context)
+        : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -253,26 +263,40 @@ class _CoilMarkdownState extends State<CoilMarkdown> {
         for (final (i, block) in blocks.indexed)
           KeyedSubtree(
             key: ValueKey(i),
-            child: CoilCollapsible(
-              expanded: true,
-              appear: i >= firstCount,
-              heightMotion: motion.gentle,
-              opacityMotion: motion.fade,
-              opacityDelay: const Duration(milliseconds: 80),
-              debugLabel: 'CoilMarkdown.block',
-              child: Padding(
-                padding: EdgeInsets.only(
-                  top: i == 0
-                      ? 0
-                      : _gap(style, size, blocks[i - 1].tag, block.tag),
-                ),
-                child: block.child,
-              ),
+            child: _wrapBlock(
+              top: i == 0 ? 0 : _gap(style, size, blocks[i - 1].tag, block.tag),
+              motion: i >= firstCount ? motion : null,
+              child: block.child,
             ),
           ),
       ],
     );
   }
+}
+
+/// Spaces a block below its predecessor, and grows it in when [motion] is
+/// set; blocks already there at the first build skip [CoilCollapsible].
+Widget _wrapBlock({
+  required double top,
+  required CoilMotion? motion,
+  required Widget child,
+}) {
+  final spaced = top > 0
+      ? Padding(
+          padding: EdgeInsets.only(top: top),
+          child: child,
+        )
+      : child;
+  if (motion == null) return spaced;
+  return CoilCollapsible(
+    expanded: true,
+    appear: true,
+    heightMotion: motion.gentle,
+    opacityMotion: motion.fade,
+    opacityDelay: const Duration(milliseconds: 80),
+    debugLabel: 'CoilMarkdown.block',
+    child: spaced,
+  );
 }
 
 const _headings = {'h1', 'h2', 'h3', 'h4', 'h5', 'h6'};
@@ -467,6 +491,7 @@ class _Renderer {
         );
       case 'hr':
         return SizedBox(
+          width: double.infinity,
           height: 1,
           child: ColoredBox(color: style.ruleColor!),
         );

@@ -241,6 +241,39 @@ x
       );
       await tester.pump();
       expect(tester.getSize(markdown).height, full);
+
+      // Replacing a non-streaming reply in place (no new key) also shows at
+      // full height on its first frame rather than animating like a stream.
+      content.value = const CoilMarkdown('Short.');
+      await tester.pump();
+      content.value = const CoilMarkdown(two);
+      await tester.pump();
+      expect(tester.getSize(markdown).height, full);
+    });
+
+    testWidgets('a thematic break spans the column whether loaded whole or '
+        'streamed in', (tester) async {
+      final content = await _pumpLive(
+        tester,
+        const CoilMarkdown('Above.\n\n---\n\nBelow.'),
+      );
+      final markdownWidth = tester.getSize(find.byType(CoilMarkdown)).width;
+      ColoredBox rule() => tester.widget(
+        find.descendant(
+          of: find.byType(CoilMarkdown),
+          matching: find.byType(ColoredBox),
+        ),
+      );
+      expect(tester.getSize(find.byWidget(rule())).width, markdownWidth);
+
+      content.value = const CoilMarkdown('First.', streaming: true);
+      await tester.pump();
+      content.value = const CoilMarkdown(
+        'First.\n\n---\n\nNext.',
+        streaming: true,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byWidget(rule())).width, markdownWidth);
     });
 
     testWidgets('half-written bold shows bold while streaming', (tester) async {
