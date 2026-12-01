@@ -1,4 +1,5 @@
 import 'package:coil/coil.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -49,7 +50,8 @@ class _Dollar extends md.InlineSyntax {
 
 void main() {
   group('CoilMarkdownSession', () {
-    test('a finished block is parsed once and reused as text grows', () {
+    test('segments parse lazily on first read and reuse finished blocks as '
+        'text grows', () {
       var parses = 0;
       final session = CoilMarkdownSession(
         parse: (s) {
@@ -57,18 +59,31 @@ void main() {
           return coilParseMarkdown(s);
         },
       );
+      void readAll(CoilMarkdownDocument doc) {
+        for (final segment in doc.stable) {
+          segment.nodes;
+        }
+        doc.pending?.nodes;
+      }
+
       final first = session.update('# Title\n\nFirst para');
       // The heading is done once the next block has begun.
       expect(first.stable.map((s) => s.source), ['# Title\n\n']);
+      expect(parses, 0);
+      readAll(first);
+
       final second = session.update('# Title\n\nFirst paragraph.\n\nSecond');
       expect(second.stable.map((s) => s.source), [
         '# Title\n\n',
         'First paragraph.\n\n',
       ]);
+      readAll(second);
+
       final before = parses;
       final third = session.update(
         '# Title\n\nFirst paragraph.\n\nSecond paragraph grows',
       );
+      readAll(third);
       expect(third.stable, hasLength(2));
       expect(identical(third.stable[0], second.stable[0]), isTrue);
       expect(parses - before, 1, reason: 'only the tail');
@@ -333,4 +348,194 @@ x
       expect(find.textContaining('[math:a_i b_i]'), findsOneWidget);
     });
   });
+
+  group('SliverCoilMarkdown', () {
+    testWidgets('parses and lays out only visible segments, ignores off-screen '
+        'streaming tokens, retains measured extents, and matches CoilMarkdown '
+        'height', (tester) async {
+      final parsedTags = <String>{};
+      final builtParagraphs = <String>{};
+      final syntaxes = <md.InlineSyntax>[_ProbeSyntax(parsedTags.add)];
+      final builders = <String, CoilMarkdownBlockBuilder>{
+        'p': (context, element, state) {
+          builtParagraphs.add(element.textContent);
+          return null;
+        },
+      };
+
+      String section(int i) =>
+          '## Section $i\n\n'
+          'Body for section $i with probe @$i@ and enough prose to wrap across '
+          'multiple lines inside the narrow test viewport.\n\n'
+          '```dart\nfinal value$i = $i;\n```';
+
+      final initialDoc = [for (var i = 0; i < 40; i++) section(i)].join('\n\n');
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+
+      Widget sliverDoc(String data, {bool streaming = false}) => SizedBox(
+        height: 320,
+        child: CustomScrollView(
+          controller: controller,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+          slivers: [
+            SliverCoilMarkdown(
+              data,
+              streaming: streaming,
+              inlineSyntaxes: syntaxes,
+              blockBuilders: builders,
+            ),
+          ],
+        ),
+      );
+
+      final content = await _pumpLive(
+        tester,
+        sliverDoc(initialDoc, streaming: true),
+      );
+      expect(parsedTags, contains('0'));
+      expect(parsedTags, isNot(contains('39')));
+      expect(parsedTags.length, lessThan(10));
+      expect(builtParagraphs.length, parsedTags.length);
+
+      // Tokens arriving far below the viewport neither parse nor build while
+      // the reader stays at the top.
+      final parsedAtTop = parsedTags.length;
+      final grownDoc = '$initialDoc\n\n${section(40)}\n\n${section(41)}';
+      content.value = sliverDoc(grownDoc, streaming: true);
+      await tester.pump();
+      expect(parsedTags.length, parsedAtTop);
+
+      // Scrolling through the document parses the tail on demand and keeps
+      // every measured segment's height when scrolling back up.
+      while (controller.position.pixels < controller.position.maxScrollExtent) {
+        final next = (controller.position.pixels + 260).clamp(
+          0.0,
+          controller.position.maxScrollExtent,
+        );
+        if (next == controller.position.pixels) break;
+        controller.jumpTo(next);
+        await tester.pump();
+      }
+      expect(parsedTags, contains('41'));
+      final fullMaxExtent = controller.position.maxScrollExtent;
+      final viewportHeight = controller.position.viewportDimension;
+
+      controller.jumpTo(0);
+      await tester.pump();
+      expect(controller.position.maxScrollExtent, fullMaxExtent);
+
+      // Total document height matches CoilMarkdown down to the pixel.
+      const richDoc = '''
+# Title
+
+Intro paragraph.
+
+## Subheading
+
+- first item
+- second item
+
+> quoted note
+
+---
+
+```dart
+void main() {}
+```
+''';
+      await tester.pumpWidget(_app(const CoilMarkdown(richDoc)));
+      final boxHeight = tester.getSize(find.byType(CoilMarkdown)).height;
+
+      final richController = ScrollController();
+      addTearDown(richController.dispose);
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            height: 2000,
+            child: CustomScrollView(
+              controller: richController,
+              slivers: const [SliverCoilMarkdown(richDoc)],
+            ),
+          ),
+        ),
+      );
+      final renderSliver = tester.renderObject<RenderSliver>(
+        find.byType(SliverList),
+      );
+      expect(
+        renderSliver.geometry!.scrollExtent,
+        closeTo(boxHeight, 0.01),
+      );
+      expect(fullMaxExtent + viewportHeight, greaterThan(viewportHeight));
+    });
+
+    testWidgets('repairs streaming syntax, renders trailing caret, gates Copy '
+        'until settled, and handles links', (tester) async {
+      String? tapped;
+      Widget build(String data, {required bool streaming}) => SizedBox(
+        height: 400,
+        child: CustomScrollView(
+          slivers: [
+            SliverCoilMarkdown(
+              data,
+              streaming: streaming,
+              trailing: const SizedBox(
+                key: Key('caret'),
+                width: 6,
+                height: 12,
+              ),
+              onTapLink: (href) => tapped = href,
+            ),
+          ],
+        ),
+      );
+
+      final content = await _pumpLive(tester, build('', streaming: true));
+      expect(find.byKey(const Key('caret')), findsOneWidget);
+
+      content.value = build('Read **important', streaming: true);
+      await tester.pump();
+      expect(find.textContaining('**'), findsNothing);
+      expect(find.byKey(const Key('caret')), findsOneWidget);
+
+      content.value = build(
+        'Read **important** [Docs](https://coil.dev)\n\n```\nlet x = 1;\n',
+        streaming: true,
+      );
+      await tester.pumpAndSettle();
+
+      CoilButton copy() => tester.widget(
+        find.byWidgetPredicate(
+          (w) => w is CoilButton && w.semanticLabel == 'Copy code',
+        ),
+      );
+      expect(copy().onPressed, isNull);
+
+      content.value = build(
+        'Read **important** [Docs](https://coil.dev)\n\n'
+        '```\nlet x = 1;\n```\n\nDone.',
+        streaming: false,
+      );
+      await tester.pumpAndSettle();
+      expect(copy().onPressed, isNotNull);
+      expect(find.byKey(const Key('caret')), findsNothing);
+
+      await tester.tapOnText(find.textRange.ofSubstring('Docs'));
+      expect(tapped, 'https://coil.dev');
+    });
+  });
+}
+
+class _ProbeSyntax extends md.InlineSyntax {
+  _ProbeSyntax(this.onTag) : super(r'@(\d+)@');
+
+  final ValueChanged<String> onTag;
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    onTag(match[1]!);
+    parser.addNode(md.Text(match[1]!));
+    return true;
+  }
 }

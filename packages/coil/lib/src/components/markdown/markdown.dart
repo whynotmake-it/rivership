@@ -9,6 +9,7 @@ import 'package:coil/primitives.dart';
 import 'package:coil/src/components/markdown/markdown_session.dart';
 import 'package:coil/src/components/markdown/markdown_style.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/widgets.dart';
 import 'package:markdown/markdown.dart' as md;
 
@@ -58,6 +59,10 @@ class CoilMarkdownBlockState {
 /// - A block that arrives after the first build grows its height, then
 ///   fades in, so text below never jumps; blocks there at first show at
 ///   once (a reply loaded from history doesn't animate).
+///
+/// For a long standalone document inside a `CustomScrollView` or
+/// `CustomTurnScrollView`, use [SliverCoilMarkdown] so off-screen segments
+/// are neither parsed nor laid out until scrolled into view.
 ///
 /// Extend it with `package:markdown` syntaxes and builders: math is an
 /// [inlineSyntaxes] entry that writes `math` elements plus an
@@ -118,6 +123,65 @@ class CoilMarkdown extends StatefulWidget {
   State<CoilMarkdown> createState() => _CoilMarkdownState();
 }
 
+/// Sliver counterpart to [CoilMarkdown] for long, standalone markdown
+/// documents inside a `CustomScrollView` or `CustomTurnScrollView`.
+///
+/// Splits [data] at top-level block boundaries ([CoilMarkdownSession])
+/// without parsing off-screen segments up front: each segment's AST is
+/// parsed and built only when the viewport reaches it, and its measured
+/// height is kept once scrolled past so the scroll extent stays steady.
+class SliverCoilMarkdown extends StatefulWidget {
+  /// Renders [data] as a lazy sliver of markdown segments.
+  const SliverCoilMarkdown(
+    this.data, {
+    super.key,
+    this.streaming = false,
+    this.style,
+    this.inlineSyntaxes = const [],
+    this.blockSyntaxes = const [],
+    this.inlineBuilders = const {},
+    this.blockBuilders = const {},
+    this.onTapLink,
+    this.trailing,
+    this.copyCodeLabel = 'Copy code',
+  });
+
+  /// The markdown.
+  final String data;
+
+  /// Whether [data] is still arriving: unfinished syntax is completed and
+  /// [trailing] shows.
+  final bool streaming;
+
+  /// Overrides for the look, on top of [CoilMarkdownStyle.fallback].
+  final CoilMarkdownStyle? style;
+
+  /// Extra inline syntaxes, tried before the built-in ones.
+  final List<md.InlineSyntax> inlineSyntaxes;
+
+  /// Extra block syntaxes, tried before the built-in ones.
+  final List<md.BlockSyntax> blockSyntaxes;
+
+  /// Builders for inline elements by tag, such as `math`.
+  final Map<String, CoilMarkdownInlineBuilder> inlineBuilders;
+
+  /// Builders for block elements by tag, such as `pre`.
+  final Map<String, CoilMarkdownBlockBuilder> blockBuilders;
+
+  /// Called with a link's destination when it is tapped. Null leaves links
+  /// as styled text.
+  final ValueChanged<String>? onTapLink;
+
+  /// Ends the last line while [streaming], such as a caret.
+  final Widget? trailing;
+
+  /// The code block Copy button's name for screen readers.
+  final String copyCodeLabel;
+
+  @override
+  State<SliverCoilMarkdown> createState() => _SliverCoilMarkdownState();
+}
+
 typedef _Block = ({String tag, Widget child});
 
 class _Built {
@@ -132,6 +196,34 @@ class _Built {
       r.dispose();
     }
   }
+}
+
+_Built _buildSegment(
+  BuildContext context, {
+  required CoilMarkdownSegment segment,
+  required CoilMarkdownStyle style,
+  required Map<String, CoilMarkdownInlineBuilder> inlineBuilders,
+  required Map<String, CoilMarkdownBlockBuilder> blockBuilders,
+  required ValueChanged<String>? onTapLink,
+  required String copyCodeLabel,
+  required bool settled,
+  Widget? trailing,
+}) {
+  final nodes = segment.nodes;
+  final recognizers = <GestureRecognizer>[];
+  final renderer = _Renderer(
+    context,
+    inlineBuilders: inlineBuilders,
+    blockBuilders: blockBuilders,
+    onTapLink: onTapLink,
+    copyCodeLabel: copyCodeLabel,
+    style: style,
+    settled: settled,
+    trailing: trailing,
+    last: trailing == null ? null : _lastLeaf(nodes),
+    recognizers: recognizers,
+  );
+  return _Built(segment, renderer.blocks(nodes), recognizers);
 }
 
 class _CoilMarkdownState extends State<CoilMarkdown> {
@@ -197,19 +289,17 @@ class _CoilMarkdownState extends State<CoilMarkdown> {
     CoilMarkdownStyle style, {
     required bool settled,
     Widget? trailing,
-  }) {
-    final recognizers = <GestureRecognizer>[];
-    final renderer = _Renderer(
-      context,
-      widget: widget,
-      style: style,
-      settled: settled,
-      trailing: trailing,
-      last: trailing == null ? null : _lastLeaf(segment.nodes),
-      recognizers: recognizers,
-    );
-    return _Built(segment, renderer.blocks(segment.nodes), recognizers);
-  }
+  }) => _buildSegment(
+    context,
+    segment: segment,
+    style: style,
+    inlineBuilders: widget.inlineBuilders,
+    blockBuilders: widget.blockBuilders,
+    onTapLink: widget.onTapLink,
+    copyCodeLabel: widget.copyCodeLabel,
+    settled: settled,
+    trailing: trailing,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -274,6 +364,357 @@ class _CoilMarkdownState extends State<CoilMarkdown> {
   }
 }
 
+class _SliverCoilMarkdownState extends State<SliverCoilMarkdown> {
+  late CoilMarkdownSession _session = _newSession();
+  final _cache = <int, _Built>{};
+  final _extents = <int, double>{};
+  final _animatedIds = <int>{};
+  var _extentSum = 0.0;
+  _Built? _pending;
+
+  /// Segment count after the last build; items at or past [_appearFrom]
+  /// arrived on this build and grow in if the viewport mounts them now.
+  int? _seenCount;
+  var _appearFrom = 0;
+  var _clearAppearScheduled = false;
+
+  CoilMarkdownSession _newSession() => CoilMarkdownSession(
+    parse: (source) => coilParseMarkdown(
+      source,
+      inlineSyntaxes: widget.inlineSyntaxes,
+      blockSyntaxes: widget.blockSyntaxes,
+    ),
+  );
+
+  void _clear() {
+    for (final built in _cache.values) {
+      built.dispose();
+    }
+    _cache.clear();
+    _extents.clear();
+    _extentSum = 0;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clear();
+  }
+
+  @override
+  void didUpdateWidget(SliverCoilMarkdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.streaming &&
+        !widget.streaming &&
+        oldWidget.data != widget.data) {
+      _seenCount = null;
+      _appearFrom = 0;
+      _animatedIds.clear();
+    }
+    if (!identical(oldWidget.inlineSyntaxes, widget.inlineSyntaxes) ||
+        !identical(oldWidget.blockSyntaxes, widget.blockSyntaxes)) {
+      _session = _newSession();
+      _clear();
+    } else if (oldWidget.style != widget.style ||
+        !identical(oldWidget.inlineBuilders, widget.inlineBuilders) ||
+        !identical(oldWidget.blockBuilders, widget.blockBuilders) ||
+        oldWidget.onTapLink != widget.onTapLink ||
+        oldWidget.copyCodeLabel != widget.copyCodeLabel) {
+      _clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    _pending?.dispose();
+    super.dispose();
+  }
+
+  void _onSegmentLayout(int id, double extent) {
+    final previous = _extents[id];
+    if (previous == extent) return;
+    _extentSum += extent - (previous ?? 0);
+    _extents[id] = extent;
+  }
+
+  _Built _build(
+    BuildContext itemContext,
+    CoilMarkdownSegment segment,
+    CoilMarkdownStyle style, {
+    required bool settled,
+    Widget? trailing,
+  }) => _buildSegment(
+    itemContext,
+    segment: segment,
+    style: style,
+    inlineBuilders: widget.inlineBuilders,
+    blockBuilders: widget.blockBuilders,
+    onTapLink: widget.onTapLink,
+    copyCodeLabel: widget.copyCodeLabel,
+    settled: settled,
+    trailing: trailing,
+  );
+
+  String? _previousTag(
+    List<CoilMarkdownSegment> segments,
+    int index,
+    CoilMarkdownSegment? pending,
+  ) {
+    for (var j = index - 1; j >= 0; j--) {
+      final prev = segments[j];
+      final cached = identical(prev, pending) ? _pending : _cache[prev.id];
+      if (cached != null) {
+        if (cached.blocks.isNotEmpty) return cached.blocks.last.tag;
+        continue;
+      }
+      if (_lastBlockTag(prev.nodes) case final tag?) return tag;
+    }
+    return null;
+  }
+
+  double _estimateUnbuilt(
+    List<CoilMarkdownSegment> segments,
+    int from,
+    int to,
+    double fallback,
+  ) {
+    if (from >= to) return 0;
+    final mean = _extents.isEmpty ? fallback : _extentSum / _extents.length;
+    var sum = 0.0;
+    for (var i = from; i < to; i++) {
+      final id = i < segments.length ? segments[i].id : -1;
+      sum += _extents[id] ?? mean;
+    }
+    return sum;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final document = _session.update(
+      widget.data,
+      streaming: widget.streaming,
+    );
+    if (document.reset) {
+      _clear();
+      if (!widget.streaming) {
+        _seenCount = null;
+        _appearFrom = 0;
+        _animatedIds.clear();
+      }
+    }
+    final style = CoilMarkdownStyle.fallback(context).merge(widget.style);
+    final size = DefaultTextStyle.of(context).style.fontSize ?? 14;
+    final trailing = widget.streaming ? widget.trailing : null;
+
+    final previousPending = _pending;
+    _pending = null;
+    if (previousPending != null) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => previousPending.dispose(),
+      );
+    }
+
+    final pending = document.pending;
+    final standaloneTrailing = pending == null ? trailing : null;
+    final segments = [
+      ...document.stable,
+      ?pending,
+    ];
+    final count = segments.length + (standaloneTrailing == null ? 0 : 1);
+
+    _appearFrom = _seenCount ?? count;
+    _seenCount = count;
+    if (_appearFrom < count && !_clearAppearScheduled) {
+      _clearAppearScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _clearAppearScheduled = false;
+        _appearFrom = _seenCount ?? 0;
+      });
+    }
+
+    final motion = (_appearFrom < count || _animatedIds.isNotEmpty)
+        ? CoilTheme.motionOf(context)
+        : null;
+
+    return SliverList(
+      delegate: _SliverSegmentDelegate(
+        childCount: count,
+        unbuiltExtent: (from, to) =>
+            _estimateUnbuilt(segments, from, to, size * 3),
+        findChildIndexCallback: (key) {
+          if (key is! ValueKey<int> || count == 0) return null;
+          final id = key.value;
+          if (id == -1) return standaloneTrailing != null ? count - 1 : null;
+          if (segments.isEmpty) return null;
+          final index = id - segments.first.id;
+          return index >= 0 &&
+                  index < segments.length &&
+                  segments[index].id == id
+              ? index
+              : null;
+        },
+        (itemContext, index) {
+          final int id;
+          final List<_Block> segmentBlocks;
+          if (index == segments.length) {
+            id = -1;
+            segmentBlocks = [
+              (
+                tag: 'p',
+                child: Text.rich(WidgetSpan(child: standaloneTrailing!)),
+              ),
+            ];
+          } else {
+            final segment = segments[index];
+            id = segment.id;
+            final _Built built;
+            if (identical(segment, pending)) {
+              built = _pending ??= _build(
+                itemContext,
+                segment,
+                style,
+                settled: false,
+                trailing: trailing,
+              );
+            } else {
+              var cached = _cache[id];
+              if (cached == null || !identical(cached.segment, segment)) {
+                cached?.dispose();
+                cached = _cache[id] = _build(
+                  itemContext,
+                  segment,
+                  style,
+                  settled: true,
+                );
+              }
+              built = cached;
+            }
+            segmentBlocks = built.blocks;
+          }
+
+          if (index >= _appearFrom) _animatedIds.add(id);
+          final appear = _animatedIds.contains(id);
+
+          final Widget child;
+          final double top;
+          if (segmentBlocks.isEmpty) {
+            child = const SizedBox.shrink();
+            top = 0;
+          } else {
+            final previous = _previousTag(segments, index, pending);
+            top = previous == null
+                ? 0
+                : _gap(style, size, previous, segmentBlocks.first.tag);
+            child = segmentBlocks.length == 1
+                ? segmentBlocks.single.child
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, b) in segmentBlocks.indexed)
+                        if (i == 0)
+                          b.child
+                        else
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: _gap(
+                                style,
+                                size,
+                                segmentBlocks[i - 1].tag,
+                                b.tag,
+                              ),
+                            ),
+                            child: b.child,
+                          ),
+                    ],
+                  );
+          }
+
+          return KeyedSubtree(
+            key: ValueKey<int>(id),
+            child: _SegmentExtentObserver(
+              id: id,
+              onLayout: _onSegmentLayout,
+              child: _wrapBlock(
+                top: top,
+                motion: appear
+                    ? (motion ?? CoilTheme.motionOf(itemContext))
+                    : null,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SliverSegmentDelegate extends SliverChildBuilderDelegate {
+  _SliverSegmentDelegate(
+    super.builder, {
+    required int super.childCount,
+    required this.unbuiltExtent,
+    super.findChildIndexCallback,
+  });
+
+  final double Function(int from, int to) unbuiltExtent;
+
+  @override
+  double? estimateMaxScrollOffset(
+    int firstIndex,
+    int lastIndex,
+    double leadingScrollOffset,
+    double trailingScrollOffset,
+  ) {
+    final count = childCount!;
+    if (lastIndex >= count - 1) return trailingScrollOffset;
+    return trailingScrollOffset + unbuiltExtent(lastIndex + 1, count);
+  }
+}
+
+class _SegmentExtentObserver extends SingleChildRenderObjectWidget {
+  const _SegmentExtentObserver({
+    required this.id,
+    required this.onLayout,
+    required super.child,
+  });
+
+  final int id;
+  final void Function(int id, double extent) onLayout;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSegmentExtentObserver(id: id, onLayout: onLayout);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSegmentExtentObserver renderObject,
+  ) {
+    renderObject
+      ..id = id
+      ..onLayout = onLayout;
+  }
+}
+
+class _RenderSegmentExtentObserver extends RenderProxyBox {
+  _RenderSegmentExtentObserver({
+    required this.id,
+    required this.onLayout,
+  });
+
+  int id;
+  void Function(int id, double extent) onLayout;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onLayout(id, size.height);
+  }
+}
+
 /// Spaces a block below its predecessor, and grows it in when [motion] is
 /// set; blocks already there at the first build skip [CoilCollapsible].
 Widget _wrapBlock({
@@ -318,6 +759,17 @@ bool _hasBlocks(md.Element e) =>
     e.children?.any((c) => c is md.Element && _blockTags.contains(c.tag)) ??
     false;
 
+/// Tag of the last rendered top-level block in [nodes], matching
+/// [_Renderer.blocks] without building widgets.
+String? _lastBlockTag(List<md.Node> nodes) {
+  for (var i = nodes.length - 1; i >= 0; i--) {
+    final node = nodes[i];
+    if (node is md.Element && _blockTags.contains(node.tag)) return node.tag;
+    if (node is! md.Text || node.text.trim().isNotEmpty) return 'p';
+  }
+  return null;
+}
+
 /// Room above [tag] after [previous], in pixels.
 double _gap(CoilMarkdownStyle style, double size, String previous, String tag) {
   final factor = switch ((previous, tag)) {
@@ -346,7 +798,10 @@ md.Node? _lastLeaf(List<md.Node> nodes) {
 class _Renderer {
   _Renderer(
     this.context, {
-    required this.widget,
+    required this.inlineBuilders,
+    required this.blockBuilders,
+    required this.onTapLink,
+    required this.copyCodeLabel,
     required this.style,
     required this.settled,
     required this.trailing,
@@ -355,7 +810,10 @@ class _Renderer {
   }) : base = DefaultTextStyle.of(context).style;
 
   final BuildContext context;
-  final CoilMarkdown widget;
+  final Map<String, CoilMarkdownInlineBuilder> inlineBuilders;
+  final Map<String, CoilMarkdownBlockBuilder> blockBuilders;
+  final ValueChanged<String>? onTapLink;
+  final String copyCodeLabel;
   final CoilMarkdownStyle style;
   final bool settled;
   final Widget? trailing;
@@ -428,7 +886,7 @@ class _Renderer {
   }
 
   Widget block(md.Element node) {
-    if (widget.blockBuilders[node.tag] case final builder?) {
+    if (blockBuilders[node.tag] case final builder?) {
       final custom = builder(
         context,
         node,
@@ -469,7 +927,10 @@ class _Renderer {
               child: Builder(
                 builder: (context) => _Renderer(
                   context,
-                  widget: widget,
+                  inlineBuilders: inlineBuilders,
+                  blockBuilders: blockBuilders,
+                  onTapLink: onTapLink,
+                  copyCodeLabel: copyCodeLabel,
                   style: style,
                   settled: settled,
                   trailing: trailing,
@@ -487,7 +948,7 @@ class _Renderer {
           fill: style.codeFill!,
           settled: settled,
           trailing: end ? trailing : null,
-          copyLabel: widget.copyCodeLabel,
+          copyLabel: copyCodeLabel,
         );
       case 'hr':
         return SizedBox(
@@ -626,7 +1087,7 @@ class _Renderer {
   List<InlineSpan> inline(md.Node node, TextStyle textStyle) {
     if (node is md.Text) return [TextSpan(text: node.text)];
     if (node is! md.Element) return [TextSpan(text: node.textContent)];
-    if (widget.inlineBuilders[node.tag] case final builder?) {
+    if (inlineBuilders[node.tag] case final builder?) {
       return [builder(context, node, textStyle)];
     }
     List<InlineSpan> kids([TextStyle? inner]) => [
@@ -665,7 +1126,7 @@ class _Renderer {
         ];
       case 'a':
         final href = node.attributes['href'];
-        final onTap = widget.onTapLink;
+        final onTap = onTapLink;
         TapGestureRecognizer? recognizer;
         if (href != null && onTap != null) {
           recognizer = TapGestureRecognizer()..onTap = () => onTap(href);
