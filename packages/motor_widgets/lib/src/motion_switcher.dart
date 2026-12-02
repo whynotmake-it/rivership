@@ -251,9 +251,15 @@ class _MotionSwitcherState extends State<MotionSwitcher>
   void _unfocus(_Entry entry) {
     final content = entry.contentKey.currentContext;
     final focus = FocusManager.instance.primaryFocus;
-    if (content == null || focus?.context == null) return;
+    final focusContext = focus?.context;
+    if (content == null ||
+        focus == null ||
+        focusContext == null ||
+        !focusContext.mounted) {
+      return;
+    }
     var inside = false;
-    focus!.context!.visitAncestorElements((ancestor) {
+    focusContext.visitAncestorElements((ancestor) {
       inside = ancestor == content;
       return !inside;
     });
