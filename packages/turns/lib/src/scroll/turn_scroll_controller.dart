@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
@@ -529,6 +530,12 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   Completer<bool>? endedSink;
 
   var _applyingDimensions = false;
+  var _programmaticMetrics = false;
+
+  /// Whether a pending [ScrollMetricsNotification] belongs to a programmatic
+  /// scroll update whose activity just finished.
+  @internal
+  bool get hasProgrammaticMetrics => _programmaticMetrics;
 
   /// Runs a live-target Motor spring activity toward [resolveTarget].
   ///
@@ -596,6 +603,11 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     }
   }
 
+  void _onUserInterruption() {
+    _programmaticMetrics = false;
+    delegate?.onUserScroll();
+  }
+
   @override
   void beginActivity(ScrollActivity? newActivity) {
     final wasTracking = isTrackingTarget;
@@ -607,9 +619,14 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
         newActivity != null &&
         newActivity is! IdleScrollActivity &&
         newActivity is! TargetTrackingScrollActivity) {
-      delegate?.onUserScroll();
+      _onUserInterruption();
     }
     super.beginActivity(newActivity);
+    if (newActivity is IdleScrollActivity && _programmaticMetrics) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        scheduleMicrotask(() => _programmaticMetrics = false);
+      });
+    }
     if (!_applyingDimensions &&
         !_inJump &&
         newActivity is IdleScrollActivity &&
@@ -624,21 +641,19 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   ScrollHoldController hold(VoidCallback holdCancelCallback) {
-    delegate?.onUserScroll();
+    _onUserInterruption();
     return super.hold(holdCancelCallback);
   }
 
   @override
   Drag drag(DragStartDetails details, VoidCallback dragCancelCallback) {
-    delegate?.onUserScroll();
+    _onUserInterruption();
     return super.drag(details, dragCancelCallback);
   }
 
   @override
   void pointerScroll(double delta) {
-    if (delta != 0) {
-      delegate?.onUserScroll();
-    }
+    if (delta != 0) _onUserInterruption();
     super.pointerScroll(delta);
     if (hasPixels && hasContentDimensions) {
       delegate?.onMetricsChanged(pixels, maxScrollExtent);
@@ -654,7 +669,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   }) {
     // External calls (Scrollable.ensureVisible, keyboard shortcuts, scrollbar
     // track taps) always disengage auto-pinning cleanly.
-    delegate?.onUserScroll();
+    _onUserInterruption();
     return super.moveTo(to, duration: duration, curve: curve, clamp: clamp);
   }
 
@@ -734,11 +749,23 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   double setPixels(double newPixels) {
+    if (newPixels != pixels) {
+      _programmaticMetrics = isTrackingTarget || _internalJump;
+    }
     final overscroll = super.setPixels(newPixels);
     if (hasPixels && hasContentDimensions) {
       delegate?.onMetricsChanged(pixels, maxScrollExtent);
     }
     return overscroll;
+  }
+
+  @override
+  void didUpdateScrollMetrics() {
+    try {
+      super.didUpdateScrollMetrics();
+    } finally {
+      _programmaticMetrics = false;
+    }
   }
 
   var _internalJump = false;
@@ -761,7 +788,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   void jumpTo(double value) {
     // A jump from the app is neither a user scroll nor ours: release the
     // anchor (a bottom to follow, a settled pin) like moveTo does.
-    if (!_internalJump && !_applyingDimensions) delegate?.onUserScroll();
+    if (!_internalJump && !_applyingDimensions) _onUserInterruption();
     // jumpTo goes idle before it sets the pixels: keep the idle hook from
     // seeing the old offset, and report the idle once the new one is set.
     _inJump = true;
@@ -794,12 +821,33 @@ class TargetTrackingScrollActivity extends ScrollActivity {
        _position = delegate {
     _controller =
         SingleMotionController(
-            motion: motion,
+            motion: _resolveScrollMotion(motion, _position),
             vsync: vsync,
             initialValue: initialPixels,
           )
           ..addListener(_tick)
           ..addStatusListener(_onStatus);
+  }
+
+  static Motion _resolveScrollMotion(Motion motion, TurnScrollPosition pos) {
+    if (motion is! SpringMotion) return motion;
+    final scrollTolerance = pos.physics.toleranceFor(pos);
+    final distance = math.max(
+      motion.tolerance.distance,
+      scrollTolerance.distance,
+    );
+    final velocity = math.max(
+      motion.tolerance.velocity,
+      scrollTolerance.velocity,
+    );
+    if (distance <= motion.tolerance.distance &&
+        velocity <= motion.tolerance.velocity) {
+      return motion;
+    }
+    return _ScrollSpringMotion(
+      motion,
+      tolerance: Tolerance(distance: distance, velocity: velocity),
+    );
   }
 
   final TurnScrollPosition _position;
@@ -906,7 +954,9 @@ class TargetTrackingScrollActivity extends ScrollActivity {
     final minAllowed = math.min(_position.minScrollExtent, _position.pixels);
     final maxAllowed = math.max(_position.maxScrollExtent, _position.pixels);
     final next = _controller.value.clamp(minAllowed, maxAllowed);
-    delegate.setPixels(next);
+    if (next != _position.pixels) {
+      delegate.setPixels(next);
+    }
   }
 
   void _onStatus(AnimationStatus status) {
@@ -972,4 +1022,51 @@ class TargetTrackingScrollActivity extends ScrollActivity {
     }
     super.dispose();
   }
+}
+
+/// Adapts a [SpringMotion] to scroll-pixel [tolerance] (from
+/// [ScrollPhysics.toleranceFor]) so scroll springs settle once within one
+/// physical pixel instead of ticking sub-millipixel tails for ~1s.
+@immutable
+class _ScrollSpringMotion extends Motion {
+  const _ScrollSpringMotion(this.parent, {required super.tolerance});
+
+  final SpringMotion parent;
+
+  @override
+  Duration? get duration => parent.duration;
+
+  @override
+  bool get needsSettle => parent.needsSettle;
+
+  @override
+  Simulation createSimulation({
+    double start = 0,
+    double end = 1,
+    double velocity = 0,
+  }) => SpringSimulation(
+    parent.description,
+    start,
+    end,
+    velocity,
+    tolerance: tolerance,
+    snapToEnd: parent.snapToEnd,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _ScrollSpringMotion &&
+          parent == other.parent &&
+          tolerance.distance == other.tolerance.distance &&
+          tolerance.velocity == other.tolerance.velocity &&
+          tolerance.time == other.tolerance.time;
+
+  @override
+  int get hashCode => Object.hash(
+    parent,
+    tolerance.distance,
+    tolerance.velocity,
+    tolerance.time,
+  );
 }

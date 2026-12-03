@@ -618,7 +618,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// Whether this view is currently driven by programmatic scrolling
   /// (`scrollTo`, `scrollToBottom`, pin animation, initial positioning, or
   /// synchronous programmatic jumps).
-  bool get isProgrammaticScroll => _inProgrammaticJump || isAutoScrolling;
+  bool get isProgrammaticScroll =>
+      _inProgrammaticJump ||
+      isAutoScrolling ||
+      (turnPosition?.hasProgrammaticMetrics ?? false);
 
   /// Synchronizes [TurnScrollController.isAutoScrolling] with
   /// [isAutoScrolling].
@@ -760,10 +763,15 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     entryExtents[id] = extent;
   }
 
+  /// Whether detaching [id] may drop its cached entry extent.
+  @protected
+  bool canClearEntryExtent(Object id) => true;
+
   /// Callback passed to [TurnScrollScope.onItemDetach].
   void onItemDetach(Object id, RenderBox box) {
     if (identical(mountedBoxes[id], box)) {
       mountedBoxes.remove(id);
+      if (canClearEntryExtent(id)) entryExtents.remove(id);
     }
   }
 

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 /// Estimates the scroll extent of runs of items that are not built, from what
 /// has been measured so far.
@@ -9,11 +10,12 @@ import 'dart:math' as math;
 /// object: the sliver delegates (extent of the unbuilt rest of a list), offset
 /// estimates for jumps, and the bottom of the list.
 ///
-/// A run of any length is answered in O(log n), and a new measurement is
-/// recorded in O(log n), because the measured sums live in Fenwick trees
-/// rather than being summed by walking the items on every layout. Only a
-/// change of the item set (a prepend, an insert, a removal, a new thread)
-/// rebuilds the trees, once, in O(n) at the next query.
+/// A run of any length is answered in O(log n), and a new measurement or a
+/// tail append is recorded in O(log n) using unboxed typed-array Fenwick
+/// trees with amortized power-of-two capacity growth rather than walking or
+/// reallocating on every append. Only a non-append change of the item set (a
+/// prepend, an insert, a removal, a new thread) rebuilds the trees, once, in
+/// O(n) at the next query.
 class TurnExtentEstimator {
   /// Creates an estimator that falls back to [fallbackItemExtent] until
   /// anything has been measured.
@@ -29,20 +31,21 @@ class TurnExtentEstimator {
   final double fallbackHeaderExtent;
 
   var _count = 0;
+  var _capacity = 0;
   var _spacing = 0.0;
   var _headerSpacing = 0.0;
   var _stale = true;
 
-  late _Fenwick _itemSum = _Fenwick(0);
-  late _Fenwick _itemCount = _Fenwick(0);
-  late _Fenwick _headerSum = _Fenwick(0);
-  late _Fenwick _headerCount = _Fenwick(0);
+  final _itemSum = _Fenwick();
+  final _itemCount = _Fenwick();
+  final _headerSum = _Fenwick();
+  final _headerCount = _Fenwick();
 
   /// Prefix counts of section starts: `_starts[i]` is how many of the items
   /// before `i` start a section.
-  var _starts = <int>[0];
-  var _itemMeasured = <double?>[];
-  var _headerMeasured = <double?>[];
+  var _starts = Int32List(1);
+  var _itemMeasured = Float64List(0);
+  var _headerMeasured = Float64List(0);
 
   /// Marks the item set as changed: the next query rebuilds from the owner.
   void markStale() => _stale = true;
@@ -52,6 +55,47 @@ class TurnExtentEstimator {
 
   /// Number of items the estimator was last built for.
   int get count => _count;
+
+  static Float64List _growDoubles(Float64List src, int count, int capacity) {
+    final next = Float64List(capacity);
+    if (count > 0) next.setRange(0, count, src);
+    return next;
+  }
+
+  void _ensureCapacity(int needed, {required bool preserve}) {
+    if (preserve && needed <= _capacity) return;
+    if (!preserve &&
+        needed <= _capacity &&
+        !(_capacity > 256 && needed * 4 < _capacity)) {
+      _itemSum.reset(_capacity, preserve: false);
+      _itemCount.reset(_capacity, preserve: false);
+      _headerSum.reset(_capacity, preserve: false);
+      _headerCount.reset(_capacity, preserve: false);
+      _starts[0] = 0;
+      return;
+    }
+    var nextCap = needed <= 0
+        ? 0
+        : (preserve && _capacity > 0 ? _capacity : 16);
+    while (nextCap < needed) {
+      nextCap *= 2;
+    }
+    _capacity = nextCap;
+    _itemSum.reset(nextCap, preserve: preserve);
+    _itemCount.reset(nextCap, preserve: preserve);
+    _headerSum.reset(nextCap, preserve: preserve);
+    _headerCount.reset(nextCap, preserve: preserve);
+
+    final nextStarts = Int32List(nextCap + 1);
+    if (preserve && _count > 0) nextStarts.setRange(0, _count + 1, _starts);
+    _starts = nextStarts;
+    _itemMeasured = preserve
+        ? _growDoubles(_itemMeasured, _count, nextCap)
+        : Float64List(nextCap);
+    _headerMeasured = preserve
+        ? _growDoubles(_headerMeasured, _count, nextCap)
+        : Float64List(nextCap);
+  }
 
   /// Rebuilds from the owner's measurements.
   ///
@@ -69,54 +113,135 @@ class TurnExtentEstimator {
     _count = count;
     _spacing = spacing;
     _headerSpacing = headerSpacing;
-    _itemSum = _Fenwick(count);
-    _itemCount = _Fenwick(count);
-    _headerSum = _Fenwick(count);
-    _headerCount = _Fenwick(count);
-    _itemMeasured = List<double?>.filled(count, null);
-    _headerMeasured = List<double?>.filled(count, null);
-    _starts = List<int>.filled(count + 1, 0);
-    for (var i = 0; i < count; i++) {
-      final id = itemId(i);
-      final start = isSectionStart?.call(i) ?? false;
-      _starts[i + 1] = _starts[i] + (start ? 1 : 0);
-      if (extentOf(id) case final extent?) {
-        _itemMeasured[i] = extent;
-        _itemSum.add(i, extent);
-        _itemCount.add(i, 1);
-      }
-      final header = start ? headerExtentOf?.call(id) : null;
-      if (header != null) {
-        _headerMeasured[i] = header;
-        _headerSum.add(i, header);
-        _headerCount.add(i, 1);
-      }
+    _ensureCapacity(count, preserve: false);
+    if (count == 0) {
+      _stale = false;
+      return;
+    }
+    _populateRange(
+      0,
+      count,
+      itemId: itemId,
+      extentOf: extentOf,
+      headerExtentOf: headerExtentOf,
+      isSectionStart: isSectionStart,
+      incremental: false,
+    );
+    if (_itemCount.total > 0) {
+      _itemSum.build(_capacity);
+      _itemCount.build(_capacity);
+    }
+    if (_headerCount.total > 0) {
+      _headerSum.build(_capacity);
+      _headerCount.build(_capacity);
     }
     _stale = false;
   }
 
-  /// Records a measured item extent. Returns whether it changed anything.
-  bool setItemExtent(int index, double extent) {
-    if (_stale || index < 0 || index >= _count) return false;
-    final before = _itemMeasured[index];
+  /// Incrementally appends items `[count, newCount)` when the prefix
+  /// `[0, count)` and spacings are unchanged.
+  void append({
+    required int newCount,
+    required Object Function(int index) itemId,
+    required double? Function(Object id) extentOf,
+    double? Function(Object id)? headerExtentOf,
+    bool Function(int index)? isSectionStart,
+  }) {
+    assert(!_stale, 'Cannot append to a stale TurnExtentEstimator.');
+    assert(newCount >= _count, 'newCount must be >= current count.');
+    if (newCount <= _count) return;
+    _ensureCapacity(newCount, preserve: true);
+    _populateRange(
+      _count,
+      newCount,
+      itemId: itemId,
+      extentOf: extentOf,
+      headerExtentOf: headerExtentOf,
+      isSectionStart: isSectionStart,
+      incremental: true,
+    );
+    _count = newCount;
+  }
+
+  void _populateRange(
+    int from,
+    int to, {
+    required Object Function(int index) itemId,
+    required double? Function(Object id) extentOf,
+    required double? Function(Object id)? headerExtentOf,
+    required bool Function(int index)? isSectionStart,
+    required bool incremental,
+  }) {
+    for (var i = from; i < to; i++) {
+      final id = itemId(i);
+      final start = isSectionStart?.call(i) ?? false;
+      _starts[i + 1] = _starts[i] + (start ? 1 : 0);
+      _recordSlot(
+        i,
+        extentOf(id),
+        _itemMeasured,
+        _itemSum,
+        _itemCount,
+        incremental: incremental,
+      );
+      _recordSlot(
+        i,
+        start ? headerExtentOf?.call(id) : null,
+        _headerMeasured,
+        _headerSum,
+        _headerCount,
+        incremental: incremental,
+      );
+    }
+  }
+
+  static void _recordSlot(
+    int index,
+    double? extent,
+    Float64List measured,
+    _Fenwick sumTree,
+    _Fenwick countTree, {
+    required bool incremental,
+  }) {
+    if (extent != null && !extent.isNaN) {
+      measured[index] = extent;
+      if (incremental) {
+        sumTree.add(index, extent);
+        countTree.add(index, 1);
+      } else {
+        sumTree.setLeaf(index, extent);
+        countTree.setLeaf(index, 1);
+      }
+    } else {
+      measured[index] = double.nan;
+    }
+  }
+
+  bool _setExtent(
+    int index,
+    double extent,
+    Float64List measured,
+    _Fenwick sumTree,
+    _Fenwick countTree,
+  ) {
+    if (_stale || index < 0 || index >= _count || extent.isNaN) return false;
+    final before = measured[index];
     if (before == extent) return false;
-    _itemMeasured[index] = extent;
-    _itemSum.add(index, extent - (before ?? 0));
-    if (before == null) _itemCount.add(index, 1);
+    measured[index] = extent;
+    final had = !before.isNaN;
+    sumTree.add(index, had ? extent - before : extent);
+    if (!had) countTree.add(index, 1);
     return true;
   }
 
+  /// Records a measured item extent. Returns whether it changed anything.
+  bool setItemExtent(int index, double extent) =>
+      _setExtent(index, extent, _itemMeasured, _itemSum, _itemCount);
+
   /// Records a measured section header extent. Returns whether it changed
   /// anything.
-  bool setHeaderExtent(int index, double extent) {
-    if (_stale || index < 0 || index >= _count) return false;
-    final before = _headerMeasured[index];
-    if (before == extent) return false;
-    _headerMeasured[index] = extent;
-    _headerSum.add(index, extent - (before ?? 0));
-    if (before == null) _headerCount.add(index, 1);
-    return true;
-  }
+  bool setHeaderExtent(int index, double extent) =>
+      _setExtent(index, extent, _headerMeasured, _headerSum, _headerCount);
 
   /// Mean of the measured item extents.
   double get meanItemExtent {
@@ -131,9 +256,13 @@ class TurnExtentEstimator {
   }
 
   /// The extent of the item at [index]: measured, or the mean.
-  double itemExtentAt(int index) =>
-      (index >= 0 && index < _count ? _itemMeasured[index] : null) ??
-      meanItemExtent;
+  double itemExtentAt(int index) {
+    if (index >= 0 && index < _count) {
+      final measured = _itemMeasured[index];
+      if (!measured.isNaN) return measured;
+    }
+    return meanItemExtent;
+  }
 
   /// What the section header above the item at [index] adds (header plus the
   /// gap below it), or `0` when the item starts no section.
@@ -141,7 +270,8 @@ class TurnExtentEstimator {
     if (index < 0 || index >= _count || _starts[index + 1] == _starts[index]) {
       return 0;
     }
-    return (_headerMeasured[index] ?? meanHeaderExtent) + _headerSpacing;
+    final measured = _headerMeasured[index];
+    return (measured.isNaN ? meanHeaderExtent : measured) + _headerSpacing;
   }
 
   /// The scroll extent of the items `[from, to)`: each item's header (if it
@@ -167,13 +297,45 @@ class TurnExtentEstimator {
   }
 }
 
-/// A Fenwick (binary indexed) tree over doubles: point updates and prefix
-/// sums in O(log n).
+/// A Fenwick (binary indexed) tree over unboxed doubles (exact for integer
+/// counts up to 2^53 as well): point updates and prefix sums in O(log n).
 class _Fenwick {
-  _Fenwick(int size) : _tree = List<double>.filled(size + 1, 0);
-
-  final List<double> _tree;
+  var _tree = Float64List(1);
   double total = 0;
+
+  void reset(int capacity, {required bool preserve}) {
+    if (!preserve) {
+      total = 0;
+      if (_tree.length == capacity + 1) {
+        _tree.fillRange(0, _tree.length, 0);
+      } else {
+        _tree = Float64List(capacity + 1);
+      }
+      return;
+    }
+    final oldCap = _tree.length - 1;
+    if (capacity <= oldCap) return;
+    final next = Float64List(capacity + 1);
+    if (oldCap > 0) {
+      next.setRange(0, oldCap + 1, _tree);
+      for (var bit = oldCap * 2; bit <= capacity; bit *= 2) {
+        next[bit] = total;
+      }
+    }
+    _tree = next;
+  }
+
+  void setLeaf(int index, double value) {
+    total += value;
+    _tree[index + 1] = value;
+  }
+
+  void build(int capacity) {
+    for (var i = 1; i <= capacity; i++) {
+      final parent = i + (i & -i);
+      if (parent <= capacity) _tree[parent] += _tree[i];
+    }
+  }
 
   void add(int index, double delta) {
     total += delta;

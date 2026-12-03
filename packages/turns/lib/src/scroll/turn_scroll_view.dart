@@ -559,6 +559,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void initState() {
     super.initState();
     _initCenter(initial: true);
+    _syncEstimator();
     initEngine();
     _syncStickyListener();
     _seedInitialStickyState();
@@ -706,14 +707,18 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _estimator.markStale();
   }
 
+  double? _extentOf(Object id) => extents[id];
+
+  double? _headerExtentOf(Object id) => _sectionHeaderExtents[id];
+
   TurnExtentEstimator get _extents {
     if (_estimator.isStale) {
       _estimator.rebuild(
         count: widget.itemCount,
         itemId: widget.itemId,
         spacing: widget.itemSpacing,
-        extentOf: (id) => extents[id],
-        headerExtentOf: (id) => _sectionHeaderExtents[id],
+        extentOf: _extentOf,
+        headerExtentOf: _headerExtentOf,
         isSectionStart: _isSectionStart,
         headerSpacing: widget.sectionHeaderSpacing,
       );
@@ -721,8 +726,16 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return _estimator;
   }
 
-  /// Marks the estimate stale when the item set (or what shapes an item's
-  /// slot) changed.
+  bool _centerMatchesEstimator(int prevCount) {
+    final id = _centerItemId;
+    if (id == null || _centerIndex < 0 || _centerIndex >= prevCount) {
+      return true;
+    }
+    return widget.itemId(_centerIndex) == id;
+  }
+
+  /// Updates or marks the estimate stale when the item set (or what shapes an
+  /// item's slot) changed.
   void _syncEstimator() {
     final count = widget.itemCount;
     final next = (
@@ -732,10 +745,28 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       spacing: widget.itemSpacing,
       header: widget._isSectioned ? widget.sectionHeaderSpacing : -1.0,
     );
-    if (_estimatorSignature != next) {
-      _estimatorSignature = next;
-      _estimator.markStale();
+    final prev = _estimatorSignature;
+    if (prev == next) return;
+    _estimatorSignature = next;
+    if (prev != null &&
+        !_estimator.isStale &&
+        prev.count > 0 &&
+        count > prev.count &&
+        prev.spacing == next.spacing &&
+        prev.header == next.header &&
+        prev.first == next.first &&
+        widget.itemId(prev.count - 1) == prev.last &&
+        _centerMatchesEstimator(prev.count)) {
+      _estimator.append(
+        newCount: count,
+        itemId: widget.itemId,
+        extentOf: _extentOf,
+        headerExtentOf: _headerExtentOf,
+        isSectionStart: _isSectionStart,
+      );
+      return;
     }
+    _estimator.markStale();
   }
 
   /// Records a measurement, or notices the item moved from where it was
@@ -760,6 +791,10 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     }
   }
 
+  @override
+  bool canClearEntryExtent(Object id) =>
+      !_mountedSectionHeaders.containsKey(id);
+
   void _onSectionHeaderLayout(Object itemId, double height, RenderBox box) {
     final moved =
         _sectionHeaderExtents[itemId] != height ||
@@ -776,6 +811,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   void _onSectionHeaderDetach(Object itemId, RenderBox box) {
     if (identical(_mountedSectionHeaders[itemId], box)) {
       _mountedSectionHeaders.remove(itemId);
+      if (!mountedBoxes.containsKey(itemId)) entryExtents.remove(itemId);
     }
   }
 

@@ -71,16 +71,17 @@ class _SliverTurnListState extends State<SliverTurnList>
     hint: _indexHints[id],
   );
 
+  double? _extentOf(Object id) => _scope?.extentOf?.call(id);
+
   @override
   double estimateExtent(int from, int to) {
     final estimator = _estimator;
     if (estimator.isStale) {
-      final extentOf = _scope?.extentOf;
       estimator.rebuild(
         count: widget.itemCount,
         itemId: widget.itemId,
         spacing: widget.itemSpacing,
-        extentOf: (id) => extentOf?.call(id),
+        extentOf: _extentOf,
       );
     }
     // Until this list has measured anything, borrow the view's mean.
@@ -108,10 +109,24 @@ class _SliverTurnListState extends State<SliverTurnList>
       last: count == 0 ? null : widget.itemId(count - 1),
       spacing: widget.itemSpacing,
     );
-    if (_signature != next) {
-      _signature = next;
-      _estimator.markStale();
+    final prev = _signature;
+    if (prev == next) return;
+    _signature = next;
+    if (prev != null &&
+        !_estimator.isStale &&
+        prev.count > 0 &&
+        count > prev.count &&
+        prev.spacing == next.spacing &&
+        prev.first == next.first &&
+        widget.itemId(prev.count - 1) == prev.last) {
+      _estimator.append(
+        newCount: count,
+        itemId: widget.itemId,
+        extentOf: _extentOf,
+      );
+      return;
     }
+    _estimator.markStale();
   }
 
   @override
