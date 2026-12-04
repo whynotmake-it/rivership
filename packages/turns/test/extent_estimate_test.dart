@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motor/motor.dart';
 import 'package:turns/scroll.dart';
+import 'package:turns/src/scroll/turn_extent_estimator.dart';
 
 const _viewport = Size(390, 800);
 
@@ -78,6 +79,161 @@ void main() {
         lessThan(0.02),
         reason: 'estimated $estimated left to scroll, actual $actual',
       );
+    },
+  );
+
+  test(
+    'incremental appends, updates, and rebuilds match a fresh rebuild',
+    () {
+      final ids = <String>[];
+      final sections = <int>[];
+      final itemExtents = <Object, double>{};
+      final headerExtents = <Object, double>{};
+
+      void growTo(int target) {
+        while (ids.length < target) {
+          final i = ids.length;
+          ids.add('id-$i');
+          sections.add(i ~/ 7 + (i % 13 == 0 ? 1 : 0));
+        }
+      }
+
+      Object itemIdAt(int i) => ids[i];
+      bool isSectionStartAt(int i) => i == 0 || sections[i] != sections[i - 1];
+      double? extentOf(Object id) => itemExtents[id];
+      double? headerExtentOf(Object id) => headerExtents[id];
+
+      final inc = TurnExtentEstimator();
+
+      void expectMatchesFreshRebuild(String stage) {
+        final ref = TurnExtentEstimator()
+          ..rebuild(
+            count: ids.length,
+            itemId: itemIdAt,
+            spacing: 12,
+            extentOf: extentOf,
+            headerExtentOf: headerExtentOf,
+            isSectionStart: isSectionStartAt,
+            headerSpacing: 6,
+          );
+
+        expect(inc.count, ref.count, reason: stage);
+        expect(inc.isStale, isFalse, reason: stage);
+        expect(
+          inc.meanItemExtent,
+          moreOrLessEquals(ref.meanItemExtent, epsilon: 1e-9),
+          reason: stage,
+        );
+        expect(
+          inc.meanHeaderExtent,
+          moreOrLessEquals(ref.meanHeaderExtent, epsilon: 1e-9),
+          reason: stage,
+        );
+        for (var i = 0; i < ids.length; i++) {
+          expect(
+            inc.itemExtentAt(i),
+            moreOrLessEquals(ref.itemExtentAt(i), epsilon: 1e-9),
+            reason: '$stage item $i',
+          );
+          expect(
+            inc.headerExtraAt(i),
+            moreOrLessEquals(ref.headerExtraAt(i), epsilon: 1e-9),
+            reason: '$stage header $i',
+          );
+        }
+        final bounds = <int>{
+          0,
+          if (inc.count > 16) 16,
+          if (inc.count > 32) 32,
+          if (inc.count > 64) 64,
+          if (inc.count > 128) 128,
+          inc.count ~/ 2,
+          inc.count,
+        }.toList()..sort();
+        for (final from in bounds) {
+          for (final to in bounds) {
+            expect(
+              inc.rangeExtent(from, to),
+              moreOrLessEquals(ref.rangeExtent(from, to), epsilon: 1e-9),
+              reason: '$stage range($from, $to)',
+            );
+          }
+        }
+      }
+
+      growTo(5);
+      itemExtents['id-0'] = 50;
+      itemExtents['id-2'] = 0;
+      headerExtents['id-0'] = 24;
+      inc.rebuild(
+        count: ids.length,
+        itemId: itemIdAt,
+        spacing: 12,
+        extentOf: extentOf,
+        headerExtentOf: headerExtentOf,
+        isSectionStart: isSectionStartAt,
+        headerSpacing: 6,
+      );
+      expectMatchesFreshRebuild('initial-5');
+
+      // Cross power-of-two capacity boundaries with pre-measured and
+      // post-append measurements.
+      for (final target in [16, 17, 32, 33, 64, 65, 130, 300]) {
+        final prevCount = ids.length;
+        growTo(target);
+        for (var i = prevCount; i < target; i += 3) {
+          itemExtents[ids[i]] = 44 + (i % 7) * 9.0;
+          if (isSectionStartAt(i)) {
+            headerExtents[ids[i]] = 20 + (i % 5) * 4.0;
+          }
+        }
+        inc.append(
+          newCount: ids.length,
+          itemId: itemIdAt,
+          extentOf: extentOf,
+          headerExtentOf: headerExtentOf,
+          isSectionStart: isSectionStartAt,
+        );
+        expectMatchesFreshRebuild('append-$target');
+
+        for (var i = 0; i < target; i += 19) {
+          final nextItem = i % 38 == 0 ? 0.0 : 58 + (i % 11) * 5.0;
+          itemExtents[ids[i]] = nextItem;
+          inc.setItemExtent(i, nextItem);
+          if (isSectionStartAt(i)) {
+            final nextHeader = 28 + (i % 3) * 6.0;
+            headerExtents[ids[i]] = nextHeader;
+            inc.setHeaderExtent(i, nextHeader);
+          }
+        }
+        expectMatchesFreshRebuild('update-$target');
+      }
+
+      // Shrink well below 1/4 capacity and regrow via append.
+      ids.removeRange(20, ids.length);
+      sections.removeRange(20, sections.length);
+      inc
+        ..markStale()
+        ..rebuild(
+          count: ids.length,
+          itemId: itemIdAt,
+          spacing: 12,
+          extentOf: extentOf,
+          headerExtentOf: headerExtentOf,
+          isSectionStart: isSectionStartAt,
+          headerSpacing: 6,
+        );
+      expectMatchesFreshRebuild('shrink-20');
+
+      growTo(100);
+      inc.append(
+        newCount: ids.length,
+        itemId: itemIdAt,
+        extentOf: extentOf,
+        headerExtentOf: headerExtentOf,
+        isSectionStart: isSectionStartAt,
+      );
+      expectMatchesFreshRebuild('regrow-100');
     },
   );
 }

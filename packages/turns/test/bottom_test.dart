@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motor/motor.dart';
@@ -149,4 +150,89 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'followBottom settles within a 1s append cadence with zero lingering ticks',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 3
+        ..physicalSize = const Size(390 * 3, 844 * 3);
+      addTearDown(tester.view.reset);
+
+      final controller = TurnScrollController();
+      addTearDown(controller.dispose);
+      final itemCount = ValueNotifier<int>(39);
+      addTearDown(itemCount.dispose);
+      final notifications = <TurnScrollNotification>[];
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData.fromView(tester.view),
+            child: NotificationListener<TurnScrollNotification>(
+              onNotification: (n) {
+                notifications.add(n);
+                return false;
+              },
+              child: ValueListenableBuilder<int>(
+                valueListenable: itemCount,
+                builder: (context, count, _) => TurnScrollView<int>.sectioned(
+                  controller: controller,
+                  itemCount: count,
+                  itemId: (i) => i,
+                  sectionId: (i) => i ~/ 10,
+                  followBottom: true,
+                  shiftWithBottomEdge: true,
+                  sectionHeaderBuilder: (context, section) => SizedBox(
+                    height: 28,
+                    child: Text('sec-$section'),
+                  ),
+                  itemBuilder: (context, index) => SizedBox(
+                    key: ValueKey('msg:$index'),
+                    height: 64,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final position = controller.position as TurnScrollPosition;
+
+      for (final nextCount in [40, 41, 42]) {
+        notifications.clear();
+        itemCount.value = nextCount;
+        await tester.pump();
+        expect(position.isTrackingTarget, isTrue);
+
+        var elapsedMs = 0;
+        while (elapsedMs < 750) {
+          if (!SchedulerBinding.instance.hasScheduledFrame &&
+              !position.isTrackingTarget &&
+              !controller.isAutoScrolling.value) {
+            break;
+          }
+          await tester.pump(const Duration(milliseconds: 16));
+          elapsedMs += 16;
+        }
+
+        expect(position.isTrackingTarget, isFalse);
+        expect(controller.isAutoScrolling.value, isFalse);
+        expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+        expect(position.maxScrollExtent - position.pixels, closeTo(0, 0.5));
+        expect(notifications, isNotEmpty);
+        expect(notifications.every((n) => n.isProgrammatic), isTrue);
+
+        // Ensure idle period up to the next 1s append runs zero scroll ticks.
+        final beforeIdle = notifications.length;
+        final settledPixels = position.pixels;
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(position.pixels, settledPixels);
+        expect(notifications.length, beforeIdle);
+      }
+    },
+  );
 }
