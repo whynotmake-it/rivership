@@ -33,6 +33,49 @@ import 'package:test_api/src/backend/invoker.dart';
 /// Tracks the number of recordings per test name for file naming.
 final Map<String, int> _videoCallCounts = {};
 
+(ui.ImageByteFormat, String)? _cachedOpaquePixelFormat;
+
+Future<(ui.ImageByteFormat, String)> _resolveOpaquePixelFormat() async {
+  final cached = _cachedOpaquePixelFormat;
+  if (cached != null) return cached;
+
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawRect(
+    const Rect.fromLTWH(0, 0, 1, 1),
+    Paint()..color = const Color(0xFFFF0000),
+  );
+  final picture = recorder.endRecording();
+  final ui.Image image;
+  try {
+    image = await picture.toImage(1, 1);
+  } finally {
+    picture.dispose();
+  }
+  final ByteData? data;
+  try {
+    data = await image.toByteData(format: ui.ImageByteFormat.rawUnmodified);
+  } finally {
+    image.dispose();
+  }
+  final (ui.ImageByteFormat, String) resolved;
+  if (data != null && data.lengthInBytes == 4) {
+    final r = data.getUint8(0);
+    final g = data.getUint8(1);
+    final b = data.getUint8(2);
+    final a = data.getUint8(3);
+    if (r == 255 && g == 0 && b == 0 && a == 255) {
+      resolved = (ui.ImageByteFormat.rawUnmodified, 'rgba');
+    } else if (r == 0 && g == 0 && b == 255 && a == 255) {
+      resolved = (ui.ImageByteFormat.rawUnmodified, 'bgra');
+    } else {
+      resolved = (ui.ImageByteFormat.rawRgba, 'rgba');
+    }
+  } else {
+    resolved = (ui.ImageByteFormat.rawRgba, 'rgba');
+  }
+  return _cachedOpaquePixelFormat = resolved;
+}
+
 enum _RecordingState { capturing, frozen, finalized }
 
 class _CapturedFrame {
@@ -240,6 +283,7 @@ class SnapRecording {
   /// composited over the last captured scene.
   final _pendingOverlayFrames = <({int timeUs, OverlayImage overlay})>[];
   final bool _previousDisableShadows = debugDisableShadows;
+  (ui.ImageByteFormat, String)? _resolvedPixelFormat;
   Object? _streamError;
   // ignore: use_late_for_private_fields_and_variables
   Future<Object?>? _finalizeFuture;
@@ -270,6 +314,24 @@ class SnapRecording {
   String? get truncationReason => _truncationReason;
 
   int get _clockNowUs => _binding.clock.now().microsecondsSinceEpoch;
+
+  bool get _isOpaqueOutput {
+    final background =
+        settings.backgroundColor ??
+        (settings.encoding.supportsAlpha
+            ? const Color(0x00000000)
+            : const Color(0xFFFFFFFF));
+    return background.a == 1.0;
+  }
+
+  Future<(ui.ImageByteFormat, String)> _ensurePixelFormat() async {
+    final existing = _resolvedPixelFormat;
+    if (existing != null) return existing;
+    final resolved = _isOpaqueOutput
+        ? await _resolveOpaquePixelFormat()
+        : (ui.ImageByteFormat.rawStraightRgba, 'rgba');
+    return _resolvedPixelFormat = resolved;
+  }
 
   void _repaintScene() {
     void mark(RenderObject object) {
@@ -443,6 +505,40 @@ class SnapRecording {
     final overlay = tracker == null
         ? null
         : _renderOverlay(timeUs, tracker.pointersAt(timeUs));
+
+    if (pending.isEmpty && _pendingPixels != null) {
+      final Element? element;
+      try {
+        element = _resolveSourceElement();
+      } catch (e) {
+        overlay?.dispose();
+        _captureError = e;
+        _truncate('Capture failed: $e');
+        return;
+      }
+      final device = activeDeviceVariant?.$1;
+      final orientation = activeDeviceVariant?.$2 ?? Orientation.portrait;
+      if (element != null &&
+          _frameCapture.isUnchanged(
+            element,
+            device: device,
+            orientation: orientation,
+            overlay: overlay,
+          )) {
+        overlay?.dispose();
+        _recordCapturedTimestamp(timeUs);
+        _checkCaptureLimits(timeUs);
+        if (isCapturing && _pendingTimeUs != null && timeUs > _pendingTimeUs!) {
+          final end =
+              ((timeUs - _originUs) * settings.frameRate + 999999) ~/ 1000000;
+          if (end - _nextOutputFrame >= settings.frameRate) {
+            await _flushPendingThrough(timeUs);
+          }
+        }
+        return;
+      }
+    }
+
     // binding.runAsync (not maybeRunAsync): the returned future is created
     // in the real zone, so code outside the test's fake zone — like the
     // addTearDown finalizer — can await it without stalling on the fake
@@ -471,6 +567,68 @@ class SnapRecording {
       }
     });
     await task;
+  }
+
+  Future<void> _flushPendingThrough(int timeUs) async {
+    if (_pendingPixels == null ||
+        _pendingTimeUs == null ||
+        timeUs <= _pendingTimeUs!) {
+      return;
+    }
+    final end = ((timeUs - _originUs) * settings.frameRate + 999999) ~/ 1000000;
+    final count = end - _nextOutputFrame;
+    if (count <= 0) return;
+    await _binding.runAsync(() async {
+      try {
+        await _pendingWrite;
+        if (_streamError != null) {
+          throw SnapVideoException('FFmpeg stream failed: $_streamError');
+        }
+        _pendingWrite = _encoder!
+            .writeFrames(_pendingPixels!, count)
+            .catchError((Object error) {
+              _streamError = error;
+            });
+        _nextOutputFrame = end;
+        if (_temporaryOutput.existsSync() &&
+            _temporaryOutput.lengthSync() > settings.maxSpoolBytes) {
+          _truncate(
+            'Temporary video size exceeded SnapVideoSettings.maxSpoolBytes '
+            '(${settings.maxSpoolBytes} bytes).',
+          );
+        }
+      } catch (e) {
+        _captureError = e;
+        _truncate('Capture failed: $e');
+      }
+    });
+  }
+
+  void _recordCapturedTimestamp(int timeUs) {
+    if (_frames.isNotEmpty && _frames.last.timeUs == timeUs) {
+      _frames.removeLast();
+    }
+    _frames.add(_CapturedFrame(timeUs));
+  }
+
+  void _checkCaptureLimits(int timeUs) {
+    if (isCapturing &&
+        timeUs - _frames.first.timeUs >
+            settings.maxSimulatedDuration.inMicroseconds) {
+      _truncate(
+        'Simulated duration exceeded '
+        'SnapVideoSettings.maxSimulatedDuration '
+        '(${settings.maxSimulatedDuration}).',
+      );
+    }
+
+    if (_frames.length > settings.maxCapturedFrames) {
+      _truncate(
+        'Captured frame count exceeded '
+        'SnapVideoSettings.maxCapturedFrames '
+        '(${settings.maxCapturedFrames}).',
+      );
+    }
   }
 
   Future<void> _captureFrame(
@@ -512,11 +670,10 @@ class SnapRecording {
         );
       }
 
+      final (byteFormat, _) = await _ensurePixelFormat();
       final ByteData? byteData;
       try {
-        byteData = await image.toByteData(
-          format: ui.ImageByteFormat.rawStraightRgba,
-        );
+        byteData = await image.toByteData(format: byteFormat);
       } finally {
         image.dispose();
       }
@@ -531,28 +688,10 @@ class SnapRecording {
       );
     }
     await _queueFrame(bytes, timeUs);
-    if (_frames.isNotEmpty && _frames.last.timeUs == timeUs) {
-      _frames.removeLast();
-    }
-    _frames.add(_CapturedFrame(timeUs));
-
+    _recordCapturedTimestamp(timeUs);
+    _checkCaptureLimits(timeUs);
     if (isCapturing &&
-        timeUs - _frames.first.timeUs >
-            settings.maxSimulatedDuration.inMicroseconds) {
-      _truncate(
-        'Simulated duration exceeded '
-        'SnapVideoSettings.maxSimulatedDuration '
-        '(${settings.maxSimulatedDuration}).',
-      );
-    }
-
-    if (_frames.length > settings.maxCapturedFrames) {
-      _truncate(
-        'Captured frame count exceeded '
-        'SnapVideoSettings.maxCapturedFrames '
-        '(${settings.maxCapturedFrames}).',
-      );
-    } else if (_temporaryOutput.existsSync() &&
+        _temporaryOutput.existsSync() &&
         _temporaryOutput.lengthSync() > settings.maxSpoolBytes) {
       _truncate(
         'Temporary video size exceeded SnapVideoSettings.maxSpoolBytes '
@@ -571,6 +710,7 @@ class SnapRecording {
       throw SnapVideoException('FFmpeg stream failed: $_streamError');
     }
     if (_encoder == null) {
+      final (_, pixelFormat) = await _ensurePixelFormat();
       await _spoolDir.create(recursive: true);
       _encoder = await RawVideoEncoder.start(
         executable: _ffmpegExecutable,
@@ -580,6 +720,7 @@ class SnapRecording {
         height: _outputSize!.height.toInt(),
         outputFile: _temporaryOutput,
         timeout: settings.encoderTimeout,
+        pixelFormat: pixelFormat,
       );
     }
     if (_pendingTimeUs == null) _originUs = timeUs;

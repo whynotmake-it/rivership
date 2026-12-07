@@ -46,7 +46,7 @@ sealed class VideoEncoding {
   ///
   /// [crf] controls quality (lower is better; sane range 0-51, default 20).
   /// [preset] trades encoding speed for compression efficiency; defaults to
-  /// `'medium'`.
+  /// `'veryfast'`.
   const factory VideoEncoding.h264({int crf, String preset}) = _H264Encoding;
 
   /// VP9 in a WebM container (`libvpx-vp9`, `yuva420p`).
@@ -102,7 +102,7 @@ sealed class VideoEncoding {
 }
 
 class _H264Encoding extends VideoEncoding {
-  const _H264Encoding({this.crf = 20, this.preset = 'medium'}) : super._();
+  const _H264Encoding({this.crf = 20, this.preset = 'veryfast'}) : super._();
 
   /// Constant-rate-factor quality for libx264 (0-51, lower is better).
   final int crf;
@@ -158,6 +158,12 @@ class _Vp9Encoding extends VideoEncoding {
     '-crf',
     '$crf',
     '-b:v',
+    '0',
+    '-cpu-used',
+    '4',
+    '-row-mt',
+    '1',
+    '-threads',
     '0',
     '-pix_fmt',
     'yuva420p',
