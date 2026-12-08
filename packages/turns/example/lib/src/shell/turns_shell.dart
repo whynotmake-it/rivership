@@ -11,19 +11,16 @@ import 'package:turns_example/src/shell/turns_environment.dart';
 /// mounted inside the aggregate example app.
 const turnsShellRouteName = 'turns:shell';
 const turnsOverviewRouteName = 'turns:overview';
-const turnsAiRouteName = 'turns:ai';
-const turnsWhatsAppRouteName = 'turns:whatsapp';
-const turnsSlackRouteName = 'turns:slack';
-const turnsIMessageRouteName = 'turns:imessage';
+const turnsBothEndsRouteName = 'turns:chapter-both-ends';
+const turnsHoldRouteName = 'turns:chapter-hold';
+const turnsJumpRouteName = 'turns:chapter-jump';
+const turnsPinRouteName = 'turns:chapter-pin';
+const turnsFollowRouteName = 'turns:chapter-follow';
+const turnsSectionsRouteName = 'turns:chapter-sections';
+const turnsMarkdownRouteName = 'turns:chapter-markdown';
+const turnsAssistantRouteName = 'turns:assistant';
+const turnsChannelRouteName = 'turns:channel';
 const turnsOnboardingRouteName = 'turns:onboarding';
-const turnsPinningRouteName = 'turns:concept-pinning';
-const turnsPrependRouteName = 'turns:concept-prepend';
-const turnsPaginationRouteName = 'turns:concept-pagination';
-const turnsJumpsRouteName = 'turns:concept-jumps';
-const turnsStreamingRouteName = 'turns:concept-streaming';
-const turnsFollowingRouteName = 'turns:concept-following';
-const turnsKeyboardRouteName = 'turns:concept-keyboard';
-const turnsSectionsRouteName = 'turns:concept-sections';
 
 /// A Lucide glyph paired across stroke weights so Coil controls can emphasize
 /// icons on hover and selection while remaining tree-shakeable.
@@ -88,6 +85,17 @@ class TurnsGlyph {
     LucideIcons300.keyboard,
     LucideIcons400.keyboard,
   );
+  static const unfoldVertical = TurnsGlyph(
+    LucideIcons300.unfoldVertical,
+    LucideIcons400.unfoldVertical,
+  );
+  static const image = TurnsGlyph(LucideIcons300.image, LucideIcons400.image);
+  static const locate = TurnsGlyph(
+    LucideIcons300.locateFixed,
+    LucideIcons400.locateFixed,
+  );
+  static const copy = TurnsGlyph(LucideIcons300.copy, LucideIcons400.copy);
+  static const check = TurnsGlyph(LucideIcons300.check, LucideIcons400.check);
   static const calendarDays = TurnsGlyph(
     LucideIcons300.calendarDays,
     LucideIcons400.calendarDays,
@@ -120,7 +128,7 @@ class TurnsGlyphIcon extends StatelessWidget {
   }
 }
 
-/// Metadata for one interactive demo in the turns gallery.
+/// One page of the gallery: a chapter of the course or a showcase app.
 @immutable
 class TurnsDemoEntry {
   const TurnsDemoEntry({
@@ -131,168 +139,183 @@ class TurnsDemoEntry {
     required this.description,
     required this.glyph,
     this.headline,
+    this.setup,
     this.group,
   });
 
   final String routeName;
   final String path;
+
+  /// The short name, in the sidebar.
   final String title;
+
+  /// The API the page is about, in the top bar.
   final String primitive;
 
-  /// One short line: what it shows, in a card or under a headline.
+  /// One short line: what it shows, on a card.
   final String description;
   final TurnsGlyph glyph;
 
-  /// A concept's claim, the heading of its page.
+  /// A chapter's claim, the heading of its page.
   final String? headline;
 
-  /// Which half of a chat a concept is about.
-  final TurnsConceptGroup? group;
+  /// What a chapter asks you to do, under its headline.
+  final String? setup;
+
+  /// The part of the course a chapter belongs to.
+  final TurnsChapterGroup? group;
 }
 
-/// The two halves of a chat the concepts walk through.
-enum TurnsConceptGroup {
-  liveEdge('The live edge', 'Where the conversation happens.'),
-  history('The history', 'Everything above it, however long.');
+/// The three parts of the course.
+enum TurnsChapterGroup {
+  anchor('The anchor', 'Where a list measures from, and why it matters.'),
+  liveEdge(
+    'The live edge',
+    'Pin the question for AI chats, or follow the newest message.',
+  ),
+  content('Inside the list', 'Sticky day headers and streamed markdown.');
 
-  const TurnsConceptGroup(this.label, this.description);
+  const TurnsChapterGroup(this.label, this.description);
 
   final String label;
   final String description;
 }
 
-/// All interactive demos shown in the sidebar and overview page.
-const turnsDemos = <TurnsDemoEntry>[
+/// The course, in reading order: one idea per chapter, shown live.
+const turnsChapters = <TurnsDemoEntry>[
   TurnsDemoEntry(
-    routeName: turnsAiRouteName,
-    path: '',
-    title: 'AI Assistant',
+    routeName: turnsBothEndsRouteName,
+    path: 'chapters/both-ends',
+    title: 'Both ends grow',
     primitive: 'TurnScrollView',
-    description: 'Pin a prompt, stream its reply, follow it.',
+    headline: 'Nothing jumps when either end grows',
+    description:
+        'Load history above or new messages below without losing your spot.',
+    setup:
+        'Load an older day above, then add a new message below. Watch which '
+        'lists push your outlined message around.',
+    glyph: TurnsGlyph.unfoldVertical,
+    group: TurnsChapterGroup.anchor,
+  ),
+  TurnsDemoEntry(
+    routeName: turnsHoldRouteName,
+    path: 'chapters/hold-your-place',
+    title: 'Hold your place',
+    primitive: 'holdReadingPosition',
+    headline: 'Stay put when messages resize',
+    description:
+        'Photos load and grow around you, while your message stays still.',
+    setup:
+        'Let the photos finish loading. Watch how far each list shifts your '
+        'outlined message.',
+    glyph: TurnsGlyph.image,
+    group: TurnsChapterGroup.anchor,
+  ),
+  TurnsDemoEntry(
+    routeName: turnsJumpRouteName,
+    path: 'chapters/jump-anywhere',
+    title: 'Jump anywhere',
+    primitive: 'scrollTo',
+    headline: 'Jump across 10,000 messages without freezing',
+    description: 'Land on message 4,812 of 10,000 by building just one screen.',
+    setup:
+        'Both lists hold 10,000 messages of varying heights. Jump to 4,812 in '
+        'TurnScrollView first, then try ListView and watch the frame time.',
+    glyph: TurnsGlyph.locate,
+    group: TurnsChapterGroup.anchor,
+  ),
+  TurnsDemoEntry(
+    routeName: turnsPinRouteName,
+    path: 'chapters/pin-the-prompt',
+    title: 'Pin the prompt',
+    primitive: 'pinnedId',
+    headline: 'Pin your question while the answer streams',
+    description: 'Keep your question at the top while a long reply streams in.',
+    setup:
+        'Send the question and watch where it goes as the answer streams in. '
+        'Try switching to Tall and dragging the two sliders.',
+    glyph: TurnsGlyph.pin,
+    group: TurnsChapterGroup.liveEdge,
+  ),
+  TurnsDemoEntry(
+    routeName: turnsFollowRouteName,
+    path: 'chapters/follow-the-bottom',
+    title: 'Follow the bottom',
+    primitive: 'followBottom',
+    headline: 'Follow new messages until you scroll up',
+    description:
+        'Track incoming messages at the bottom, and pause when you scroll up.',
+    setup:
+        'Press Start and watch the chat follow new messages. Scroll up to '
+        'read older ones, then head back to the bottom.',
+    glyph: TurnsGlyph.arrowDownToLine,
+    group: TurnsChapterGroup.liveEdge,
+  ),
+  TurnsDemoEntry(
+    routeName: turnsSectionsRouteName,
+    path: 'chapters/sticky-sections',
+    title: 'Sticky sections',
+    primitive: 'TurnSectionHeader',
+    headline: "Sticky headers that know they're floating",
+    description:
+        'One widget switches from inline divider to floating pill on scroll.',
+    setup:
+        'Scroll through the week and watch the day headers float at the top. '
+        'Toggle Show header state to see their live offsets.',
+    glyph: TurnsGlyph.calendarDays,
+    group: TurnsChapterGroup.content,
+  ),
+  TurnsDemoEntry(
+    routeName: turnsMarkdownRouteName,
+    path: 'chapters/streaming-markdown',
+    title: 'Streaming markdown',
+    primitive: 'MarkdownSession',
+    headline: 'Stream markdown without reparsing the reply',
+    description:
+        'Freeze finished blocks and close open syntax while tokens stream in.',
+    setup:
+        'Tap Stream or step token by token. Watch the tinted last block '
+        'reparse while finished blocks above stay frozen.',
+    glyph: TurnsGlyph.textCursor,
+    group: TurnsChapterGroup.content,
+  ),
+];
+
+/// Whole apps built on turns, after the course.
+const turnsShowcases = <TurnsDemoEntry>[
+  TurnsDemoEntry(
+    routeName: turnsAssistantRouteName,
+    path: 'assistant',
+    title: 'Assistant',
+    primitive: 'TurnScrollView',
+    description:
+        'An AI chat where you can tune pinning, following, and streaming live.',
     glyph: TurnsGlyph.sparkles,
   ),
   TurnsDemoEntry(
-    routeName: turnsWhatsAppRouteName,
-    path: 'whatsapp',
-    title: 'WhatsApp',
+    routeName: turnsChannelRouteName,
+    path: 'channel',
+    title: 'Channel',
     primitive: 'TurnScrollView.sectioned',
-    description: 'Opens at message #3,421, with sticky dates.',
-    glyph: TurnsGlyph.messagesSquare,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsSlackRouteName,
-    path: 'slack',
-    title: 'Slack',
-    primitive: 'TurnScrollView.sectioned',
-    description: '3,000 messages, date lines and unread jumps.',
+    description:
+        'A 5,000-message channel where search and quote taps jump straight '
+        'there.',
     glyph: TurnsGlyph.hash,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsIMessageRouteName,
-    path: 'imessage',
-    title: 'iMessage',
-    primitive: 'TurnScrollView.sectioned',
-    description: 'Find a message in two years of history.',
-    glyph: TurnsGlyph.messageCircle,
   ),
   TurnsDemoEntry(
     routeName: turnsOnboardingRouteName,
     path: 'onboarding',
     title: 'Onboarding',
     primitive: 'CustomTurnScrollView',
-    description: 'Any slivers, in one turn-aware scroll view.',
+    description:
+        'Combine custom slivers with a pinned chat in CustomTurnScrollView.',
     glyph: TurnsGlyph.compass,
   ),
 ];
 
-/// Concept pages, in reading order: one idea each, drawn live.
-const turnsConcepts = <TurnsDemoEntry>[
-  TurnsDemoEntry(
-    routeName: turnsPinningRouteName,
-    path: 'concepts/pinning',
-    title: 'Pinning',
-    primitive: 'pinnedId',
-    headline: 'Pin the prompt, make room for the reply',
-    description:
-        'The prompt rests at the top; space waits below for its reply.',
-    glyph: TurnsGlyph.pin,
-    group: TurnsConceptGroup.liveEdge,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsFollowingRouteName,
-    path: 'concepts/following',
-    title: 'Following',
-    primitive: 'followBottom',
-    headline: 'Follow a reply as it grows',
-    description: 'A spring keeps the newest line in view while you stay there.',
-    glyph: TurnsGlyph.arrowDownToLine,
-    group: TurnsConceptGroup.liveEdge,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsStreamingRouteName,
-    path: 'concepts/streaming-markdown',
-    title: 'Streaming markdown',
-    primitive: 'MarkdownSession',
-    headline: 'Parse only the tail',
-    description: 'Finished blocks freeze; only the last one is parsed again.',
-    glyph: TurnsGlyph.textCursor,
-    group: TurnsConceptGroup.liveEdge,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsKeyboardRouteName,
-    path: 'concepts/keyboard',
-    title: 'Keyboard',
-    primitive: 'shiftWithBottomEdge',
-    headline: 'Keep messages above the keyboard',
-    description: 'Opt in, and the content moves with the keyboard.',
-    glyph: TurnsGlyph.keyboard,
-    group: TurnsConceptGroup.liveEdge,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsPrependRouteName,
-    path: 'concepts/prepend',
-    title: 'Prepending',
-    primitive: 'Viewport(center:)',
-    headline: 'Load history without a jump',
-    description: 'Older messages appear above; what you read stays put.',
-    glyph: TurnsGlyph.arrowUpToLine,
-    group: TurnsConceptGroup.history,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsPaginationRouteName,
-    path: 'concepts/pagination',
-    title: 'Pagination',
-    primitive: 'TurnScrollNotification',
-    headline: 'Open anywhere, page both ways',
-    description: 'Start mid-history and load pages near either edge.',
-    glyph: TurnsGlyph.layers,
-    group: TurnsConceptGroup.history,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsJumpsRouteName,
-    path: 'concepts/jumps',
-    title: 'Long jumps',
-    primitive: 'scrollTo',
-    headline: 'Jump 10,000 messages, build a screenful',
-    description: 'Only what lands on screen is built, then it glides in.',
-    glyph: TurnsGlyph.zap,
-    group: TurnsConceptGroup.history,
-  ),
-  TurnsDemoEntry(
-    routeName: turnsSectionsRouteName,
-    path: 'concepts/sections',
-    title: 'Sticky sections',
-    primitive: 'TurnSectionHeader',
-    headline: 'Headers that know where they are',
-    description: 'A header reads from context whether it sticks, and where.',
-    glyph: TurnsGlyph.calendarDays,
-    group: TurnsConceptGroup.history,
-  ),
-];
-
-/// The concepts in [group], in reading order.
-Iterable<TurnsDemoEntry> turnsConceptsIn(TurnsConceptGroup group) =>
-    turnsConcepts.where((c) => c.group == group);
+/// The chapters in [group], in reading order.
+Iterable<TurnsDemoEntry> turnsChaptersIn(TurnsChapterGroup group) =>
+    turnsChapters.where((c) => c.group == group);
 
 /// Navigates to [routeName] inside the gallery shell without stacking pages.
 Future<void> openTurnsRoute(StackRouter router, String routeName) async {
@@ -383,7 +406,7 @@ class _TurnsNavigationState extends State<_TurnsNavigation> {
     listenable: widget.router,
     builder: (context, _) {
       final current =
-          widget.router.stackData.lastOrNull?.name ?? turnsAiRouteName;
+          widget.router.stackData.lastOrNull?.name ?? turnsOverviewRouteName;
       return CoilSidebarScaffold(
         controller: _sidebar,
         sidebar: _sidebarFor(context, current),
@@ -414,12 +437,12 @@ class _TurnsNavigationState extends State<_TurnsNavigation> {
       ],
     ),
     children: [
-      for (final group in TurnsConceptGroup.values)
+      for (final group in TurnsChapterGroup.values)
         CoilSidebarGroup(
           label: Text(group.label),
           child: CoilSidebarMenu(
             items: [
-              for (final concept in turnsConceptsIn(group))
+              for (final concept in turnsChaptersIn(group))
                 CoilSidebarItem(
                   label: Text(concept.title),
                   leading: TurnsGlyphIcon(concept.glyph),
@@ -432,10 +455,10 @@ class _TurnsNavigationState extends State<_TurnsNavigation> {
           ),
         ),
       CoilSidebarGroup(
-        label: const Text('Demos'),
+        label: const Text('Showcases'),
         child: CoilSidebarMenu(
           items: [
-            for (final demo in turnsDemos)
+            for (final demo in turnsShowcases)
               CoilSidebarItem(
                 label: Text(demo.title),
                 leading: TurnsGlyphIcon(demo.glyph),
@@ -451,8 +474,8 @@ class _TurnsNavigationState extends State<_TurnsNavigation> {
 
   Widget _bodyFor(BuildContext context, String current) {
     final demo = [
-      ...turnsDemos,
-      ...turnsConcepts,
+      ...turnsShowcases,
+      ...turnsChapters,
     ].where((d) => d.routeName == current).firstOrNull;
     final title = demo?.title ?? 'Overview';
     final primitive = demo?.primitive;

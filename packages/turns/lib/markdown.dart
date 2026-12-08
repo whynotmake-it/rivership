@@ -1,5 +1,4 @@
-/// Pure-Dart incremental streaming markdown parsing, unfinished inline syntax
-/// completion, and standardized math inline syntax presets.
+/// Pure-Dart streaming markdown parsing, inline repair, and math syntaxes.
 library;
 
 export 'src/markdown/markdown_complete.dart';

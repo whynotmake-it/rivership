@@ -1,11 +1,9 @@
 import 'package:motor/motor.dart';
 
-/// Default Motor spring motion used by `TurnScrollView` and
-/// `CustomTurnScrollView` for automatic and programmatic scroll flights
-/// (`pinnedId`, `scrollTo`, and `scrollToBottom`).
+/// Default Motor spring (360ms smooth spring) for programmatic scrolls.
 ///
-/// This controls only automatic scroll animations and never affects user drag
-/// `physics`.
+/// Used by `TurnScrollView` and `CustomTurnScrollView` for `pinnedId`,
+/// `scrollTo`, and `scrollToBottom`. Does not affect user drag `physics`.
 const Motion defaultTurnAutoScrollMotion = Motion.smoothSpring(
   duration: Duration(milliseconds: 360),
 );

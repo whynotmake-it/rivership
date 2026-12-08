@@ -550,21 +550,27 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       holdItem(arrivedAt);
       return;
     }
-    // The top item on screen: the first whose bottom is below the top
-    // clearance.
+    // The top item on screen: the first that starts below the top
+    // clearance. One cut off by it may be the one that resizes, a photo
+    // loading as it scrolls in, and held by its top it would push everything
+    // under it down. Only when none starts on screen, the one across it.
     final clearance = pos.pixels + effectiveTop + extraTopObstruction;
     Object? reading;
     var readingTop = double.infinity;
+    Object? across;
     for (final id in mountedBoxes.keys) {
       final item = laidOutItem(id);
-      if (item == null ||
-          item.top + item.extent <= clearance ||
-          item.top >= readingTop) {
+      if (item == null || item.top + item.extent <= clearance) continue;
+      if (item.top < clearance) {
+        across = id;
         continue;
       }
+      if (item.top >= readingTop) continue;
       reading = id;
       readingTop = item.top;
     }
+    final bottom = pos.pixels + pos.viewportDimension - effectiveBottom;
+    if (reading == null || readingTop >= bottom) reading = across;
     if (reading != null) holdItem(reading);
   }
 

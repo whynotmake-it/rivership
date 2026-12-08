@@ -35,9 +35,11 @@ abstract interface class TurnListRegistration {
   double estimateExtent(int from, int to);
 }
 
-/// Ambient layout clearances and item-registration callbacks provided by
-/// `TurnScrollView` and `CustomTurnScrollView` to descendant [SliverTurnStage],
-/// `SliverTurnList`, and [TurnScrollItem] widgets.
+/// Provides layout clearances and item-tracking callbacks to descendants of
+/// `TurnScrollView` and `CustomTurnScrollView`.
+///
+/// Used internally by [SliverTurnStage], `SliverTurnList`, and
+/// [TurnScrollItem].
 class TurnScrollScope extends InheritedWidget {
   /// Creates a turn scroll scope.
   const TurnScrollScope({
@@ -56,44 +58,42 @@ class TurnScrollScope extends InheritedWidget {
     super.key,
   });
 
-  /// Effective top clearance (safe area + top content padding).
+  /// Top clearance in logical pixels (safe area plus top padding).
   final double topClearance;
 
-  /// Effective bottom clearance (max(safe area, keyboard inset) + bottom
-  /// padding).
+  /// Bottom clearance in logical pixels (`max(safe area, keyboard)` plus
+  /// bottom padding).
   final double bottomClearance;
 
-  /// Registers a laid-out item's height and [RenderBox].
+  /// Registers a laid-out item's extent and [RenderBox].
   final void Function(Object id, double extent, RenderBox box) onItemLayout;
 
-  /// Registers the extent of a laid-out list entry an item is part of (the
-  /// item with what a list adds around it: a header, spacing), for lists
-  /// that wrap their items.
+  /// Registers the full entry extent (item plus header and spacing) for
+  /// wrapped items.
   final void Function(Object id, double extent, RenderBox box)? onEntryLayout;
 
   /// Unregisters a detached item's [RenderBox].
   final void Function(Object id, RenderBox box) onItemDetach;
 
-  /// Registers an active [RenderSliverTurnStage] with its enclosing view.
+  /// Registers an attached [RenderSliverTurnStage].
   final void Function(RenderSliverTurnStage stage) onTurnStageAttach;
 
   /// Unregisters a detached [RenderSliverTurnStage].
   final void Function(RenderSliverTurnStage stage) onTurnStageDetach;
 
-  /// Optional callback registering an indexed `SliverTurnList`.
+  /// Registers an indexed `SliverTurnList`.
   final void Function(TurnListRegistration list)? onListAttach;
 
-  /// Optional callback unregistering an indexed `SliverTurnList`.
+  /// Unregisters an indexed `SliverTurnList`.
   final void Function(TurnListRegistration list)? onListDetach;
 
-  /// The mean extent of every item measured so far, for estimating items
-  /// not yet built (stable while scrolling, unlike the built window's).
+  /// Returns the mean measured item extent for estimating unbuilt items.
   final double Function()? meanItemExtent;
 
-  /// The extent measured for an item id, or `null` if it was never measured.
+  /// Returns the last measured extent for an item ID, or `null` if unseen.
   final double? Function(Object id)? extentOf;
 
-  /// Returns the nearest [TurnScrollScope], if any.
+  /// Returns the nearest [TurnScrollScope], or `null` if none exists.
   static TurnScrollScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<TurnScrollScope>();
 
@@ -112,11 +112,12 @@ class TurnScrollScope extends InheritedWidget {
       extentOf != oldWidget.extentOf;
 }
 
-/// Marks an item inside any sliver of a `TurnScrollView` or
-/// `CustomTurnScrollView` with a stable [id] so
-/// `TurnScrollController.scrollTo`, `pinnedId`, and extent caching work across
-/// arbitrary slivers (`SliverList`, `SliverTurnList`, `SliverMainAxisGroup`,
-/// [SliverTurnStage], etc.).
+/// Tags a widget with a stable [id] inside a `TurnScrollView` or
+/// `CustomTurnScrollView`.
+///
+/// Wrap items in [TurnScrollItem] inside custom slivers (such as `SliverList`
+/// or [SliverTurnStage]) so `TurnScrollController.scrollTo`, `pinnedId`, and
+/// extent caching can locate them. `SliverTurnList` adds this automatically.
 class TurnScrollItem extends StatelessWidget {
   /// Creates an identifiable scroll item.
   const TurnScrollItem({
@@ -144,20 +145,17 @@ class TurnScrollItem extends StatelessWidget {
   }
 }
 
-/// Configures how [SliverTurnStage] positions a pinned anchor item within the
-/// usable viewport and how much trailing room it reserves below the anchor.
+/// Controls where a pinned turn's anchor rests and how much room is reserved
+/// below it.
 ///
-/// Let `V` be the usable viewport height
-/// (`viewportMainAxisExtent - topClearance - bottomClearance`) and `H_u` be the
-/// anchor item's height:
-/// - `base = V * (1.0 - alignment)` places the anchor's top edge at
+/// Given usable viewport height `V` and anchor height `H`:
+/// - `base = V * (1.0 - alignment)` places the anchor's top at
 ///   `topClearance + V * alignment`.
-/// - When [minTrailingFraction] is non-null, the reserved stage extent is
-///   `max(base, H_u + V * minTrailingFraction)`, so a tall anchor scrolls
-///   upward as needed to leave at least `V * minTrailingFraction` clear below
-///   its bottom edge for the reply.
+/// - When [minTrailingFraction] is set, the reserved extent is
+///   `max(base, H + V * minTrailingFraction)`, scrolling tall anchors up to
+///   keep room below them for a reply.
 /// - When [minTrailingFraction] is `null`, the reserved extent is always
-///   `base` so the anchor rests at [alignment] regardless of height.
+///   `base`, pinning the anchor at [alignment] regardless of its height.
 @immutable
 final class TurnAnchorConfig {
   /// Creates a turn anchor configuration.
@@ -174,31 +172,26 @@ final class TurnAnchorConfig {
          'minTrailingFraction must be null or in [0.0, 1.0]',
        );
 
-  /// Standard chat pinning: aligns short anchors to top clearance (`0.0`) and
-  /// scrolls tall anchors upward so at least 50% of the usable viewport
-  /// remains clear below the anchor for the reply.
+  /// Aligns short anchors to the top (`0.0`) and scrolls tall ones up to keep
+  /// at least 50% of the usable viewport clear below them.
   static const standard = TurnAnchorConfig(minTrailingFraction: 0.5);
 
-  /// Pins every anchor flush to top clearance (`0.0`) regardless of its
-  /// height, with no minimum trailing floor.
+  /// Pins every anchor flush to the top (`0.0`) with no trailing floor.
   static const top = TurnAnchorConfig();
 
   static const _keep = Object();
 
-  /// Target resting alignment of the anchor's top edge inside the usable
-  /// viewport (`0.0` = top clearance, `0.5` = middle, `1.0` = bottom).
+  /// Resting position of the anchor's top edge in the usable viewport, from
+  /// `0.0` (top) to `1.0` (bottom).
   final double alignment;
 
-  /// Optional minimum fraction of the usable viewport height kept clear below
-  /// the anchor's bottom edge (`[0.0, 1.0]`).
-  ///
-  /// When `null`, no trailing floor is enforced and the anchor always rests at
-  /// [alignment].
+  /// Minimum fraction (`0.0` to `1.0`) of the usable viewport kept clear below
+  /// the anchor, or `null` for no floor.
   final double? minTrailingFraction;
 
-  /// Returns a copy of this configuration with the given fields replaced.
+  /// Returns a copy with the given fields replaced.
   ///
-  /// Pass `minTrailingFraction: null` to explicitly clear the trailing floor.
+  /// Pass `minTrailingFraction: null` to clear the trailing floor.
   TurnAnchorConfig copyWith({
     double? alignment,
     Object? minTrailingFraction = _keep,
@@ -225,30 +218,20 @@ final class TurnAnchorConfig {
       'minTrailingFraction: $minTrailingFraction)';
 }
 
-/// A sliver that lays out the active turn's anchor item, the items following
-/// it, and an optional trailing sliver (such as a status row) in a single
-/// layout pass, while reserving enough trailing scroll extent to pin the anchor
-/// item cleanly inside the usable viewport.
+/// A sliver that groups an active turn's anchor, reply slivers, and optional
+/// tail sliver while reserving trailing scroll space.
 ///
-/// Let `V = viewportMainAxisExtent - topClearance - bottomClearance` and let
-/// `H_u` be the anchor item's height (`anchor.geometry.scrollExtent`). The
-/// reserved minimum extent is computed by
-/// [RenderSliverTurnStage.computeMinExtent] from [anchorConfig]:
-/// - `base = V * (1.0 - anchorConfig.alignment)`
-/// - If `anchorConfig.minTrailingFraction` is `null`: `minExtent = base`.
-/// - Otherwise:
-///   `minExtent = max(base, H_u + V * anchorConfig.minTrailingFraction)`.
+/// Computes its minimum scroll extent from [anchorConfig] via
+/// [RenderSliverTurnStage.computeMinExtent] and reports
+/// `max(minExtent, actualContentExtent)`. As a reply streams in,
+/// `maxScrollExtent` stays fixed until the content fills the reserved space,
+/// then grows normally.
 ///
-/// The reported `scrollExtent` is `max(minExtent, actualContentExtent)`, so
-/// `maxScrollExtent` stays completely constant while the reply grows inside
-/// the reserved space and grows monotonically once it overflows.
-///
-/// Inside a `TurnScrollView` or `CustomTurnScrollView`, [topClearance] and
-/// [bottomClearance] default to the ambient [TurnScrollScope] values and can be
-/// omitted.
+/// Inside `TurnScrollView` or `CustomTurnScrollView`, [topClearance] and
+/// [bottomClearance] default to the ambient [TurnScrollScope] values.
 class SliverTurnStage extends MultiChildRenderObjectWidget {
-  /// Creates a turn stage wrapping [anchorSliver], [afterSliver], and an
-  /// optional [tailSliver] painted directly after [afterSliver].
+  /// Creates a turn stage with [anchorSliver], [afterSliver], and an optional
+  /// [tailSliver] placed after [afterSliver].
   SliverTurnStage({
     required Widget anchorSliver,
     required Widget afterSliver,
@@ -259,17 +242,17 @@ class SliverTurnStage extends MultiChildRenderObjectWidget {
     super.key,
   }) : super(children: [anchorSliver, afterSliver, ?tailSliver]);
 
-  /// Viewport top clearance (safe area + content top padding) where a pinned
-  /// anchor at `alignment: 0.0` rests. Defaults to
-  /// [TurnScrollScope.topClearance].
+  /// Top clearance in logical pixels where a `0.0`-aligned anchor rests.
+  ///
+  /// Defaults to [TurnScrollScope.topClearance].
   final double? topClearance;
 
-  /// Viewport bottom clearance (safe area / keyboard + content bottom padding).
+  /// Bottom clearance in logical pixels.
+  ///
   /// Defaults to [TurnScrollScope.bottomClearance].
   final double? bottomClearance;
 
-  /// Controls where the pinned anchor rests within the usable viewport and how
-  /// much trailing space is preserved below tall anchors.
+  /// Resting position and trailing space rules for the pinned anchor.
   ///
   /// Defaults to [TurnAnchorConfig.standard].
   final TurnAnchorConfig anchorConfig;
@@ -301,12 +284,11 @@ class SliverTurnStage extends MultiChildRenderObjectWidget {
   }
 }
 
-/// Where the item with the given id is laid out in the given viewport: its
-/// top in the viewport's scroll offset and its extent, or `null` when it is
-/// not laid out there.
+/// Resolves an item's laid-out scroll offset (`top`) and `extent` in a
+/// [RenderViewport], or `null` if not currently laid out.
 ///
-/// Worked out from the offsets and extents the lists laid out, never from a
-/// size, because a box's size may not be read from another object's layout.
+/// Must compute values from sliver layout offsets and extents rather than
+/// reading another render box's `size` during layout.
 typedef TurnAnchorResolver =
     ({double top, double extent})? Function(Object id, RenderViewport viewport);
 
@@ -403,8 +385,8 @@ class RenderSliverTurnStage extends RenderSliver
        _anchorConfig = anchorConfig,
        _anchorId = anchorId;
 
-  /// Computes the minimum reserved scroll extent for a turn stage given
-  /// [usableExtent], [anchorExtent], and [anchorConfig].
+  /// Computes the minimum scroll extent for a turn stage from [usableExtent],
+  /// [anchorExtent], and [anchorConfig].
   static double computeMinExtent({
     required double usableExtent,
     required double anchorExtent,
@@ -417,15 +399,15 @@ class RenderSliverTurnStage extends RenderSliver
         : math.max(base, anchorExtent + usableExtent * minTrailing);
   }
 
-  /// Called when this stage attaches to the pipeline.
+  /// Called when this sliver attaches to the render pipeline.
   void Function(RenderSliverTurnStage stage)? onAttach;
 
-  /// Called when this stage detaches from the pipeline.
+  /// Called when this sliver detaches from the render pipeline.
   void Function(RenderSliverTurnStage stage)? onDetach;
 
   double _topClearance;
 
-  /// Viewport top clearance.
+  /// Top viewport clearance in logical pixels.
   double get topClearance => _topClearance;
 
   set topClearance(double value) {
@@ -436,7 +418,7 @@ class RenderSliverTurnStage extends RenderSliver
 
   double _bottomClearance;
 
-  /// Viewport bottom clearance.
+  /// Bottom viewport clearance in logical pixels.
   double get bottomClearance => _bottomClearance;
 
   set bottomClearance(double value) {
@@ -447,7 +429,7 @@ class RenderSliverTurnStage extends RenderSliver
 
   TurnAnchorConfig _anchorConfig;
 
-  /// Anchor positioning and trailing-room configuration for this turn stage.
+  /// Anchor positioning and trailing-room configuration.
   TurnAnchorConfig get anchorConfig => _anchorConfig;
 
   set anchorConfig(TurnAnchorConfig value) {
@@ -480,20 +462,19 @@ class RenderSliverTurnStage extends RenderSliver
 
   double _actualContentExtent = 0;
 
-  /// Last computed height of the turn: from the anchor's top to the end of
-  /// the content, before applying [minExtent].
+  /// Measured extent from the anchor's top to the end of content, before
+  /// applying [minExtent].
   double get actualContentExtent => _actualContentExtent;
 
   double _minExtent = 0;
 
-  /// Last computed reserved minimum extent for this turn.
+  /// Last computed minimum scroll extent for this turn.
   double get minExtent => _minExtent;
 
   double _anchorOffset = 0;
 
-  /// Where the anchor's top sits from the leading edge of this sliver, in
-  /// scroll offset terms: `0` for a [SliverTurnStage], whose first child is
-  /// the anchor.
+  /// Scroll offset of the anchor's top from this sliver's leading edge (`0`
+  /// for [SliverTurnStage]).
   double get anchorOffset => _anchorOffset;
 
   var _anchorMeasured = false;
@@ -505,10 +486,9 @@ class RenderSliverTurnStage extends RenderSliver
 
   double _reserved = 0;
 
-  /// Current trailing empty space reserved below the turn's content.
+  /// Trailing empty space currently reserved below the turn's content.
   ///
-  /// While the anchor is not mounted (scrolled far out of the cache) the last
-  /// value is kept.
+  /// Retains the last value while the anchor is scrolled out of cache.
   double get reservedTrailingSpace => _reserved;
 
   /// Measures the anchor item's top (from this sliver's leading edge) and

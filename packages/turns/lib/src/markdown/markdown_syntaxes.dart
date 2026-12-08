@@ -1,19 +1,18 @@
 import 'package:markdown/markdown.dart' as md;
 
-/// Pure-Dart LaTeX math inline syntaxes (`$$...$$` display math and `$...$`
-/// inline math) that produce `<math>` AST elements.
+/// LaTeX math inline syntaxes (`$$...$$` and `$...$`) emitting `<math>` nodes.
 ///
-/// Pass these to `parseMarkdown(source, inlineSyntaxes: latexMathSyntaxes)` or
-/// any `package:markdown`-based renderer. They run before emphasis, so
-/// `$a_i b_i$` parses as math rather than italics, while currency amounts such
-/// as `"$5 and $10"` stay plain text.
+/// Pass this to `parseMarkdown(source, inlineSyntaxes: latexMathSyntaxes)` or
+/// any `package:markdown` parser. They run before emphasis so `$a_i b_i$`
+/// parses as math instead of italics, while currency like `"$5 and $10"` stays
+/// plain text.
 final List<md.InlineSyntax> latexMathSyntaxes = List.unmodifiable([
   DisplayMathSyntax(),
   InlineMathSyntax(),
 ]);
 
-/// Matches `$$...$$` display math, possibly spanning multiple lines, and emits
-/// a `<math display="1">` element.
+/// Matches `$$...$$` display math (single or multi-line) and emits a
+/// `<math display="1">` element.
 class DisplayMathSyntax extends md.InlineSyntax {
   /// Creates a display math inline syntax.
   DisplayMathSyntax() : super(r'\$\$([\s\S]+?)\$\$', startCharacter: 0x24);

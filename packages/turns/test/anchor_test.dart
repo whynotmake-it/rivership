@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motor/motor.dart';
@@ -142,6 +143,35 @@ void main() {
       h.update((s) => s.heights.add(150));
       await tester.pump();
       expect(h.distanceFromBottom, closeTo(0, 1));
+    },
+  );
+
+  testWidgets(
+    'a mouse wheel scrolling up releases followBottom while the last message '
+    'keeps growing',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _Scene(heights: List.filled(30, 80), followBottom: true),
+      );
+      expect(h.distanceFromBottom, closeTo(0, 1));
+
+      final pointer = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(
+        pointer.hover(tester.getCenter(find.byType(TurnScrollView))),
+      );
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, -300)));
+      await tester.pump();
+      final reading = h.controller.position.pixels;
+      expect(h.distanceFromBottom, greaterThan(100));
+
+      // A reply streams in below: the wheel let go, so the view stays put.
+      for (var i = 0; i < 10; i++) {
+        h.update((s) => s.heights[s.heights.length - 1] += 40);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      expect(h.controller.position.pixels, closeTo(reading, 1));
     },
   );
 

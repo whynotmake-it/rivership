@@ -1,23 +1,18 @@
 /// @docImport 'package:turns/markdown.dart';
 library;
 
-/// [source] with its unfinished inline syntax completed, for text that is
-/// still streaming, so "the **key ide" shows as **key ide** rather than
-/// raw asterisks that turn bold a moment later.
+/// Returns a copy of [source] with unfinished inline markdown closed.
 ///
-/// It repairs a copy to display and never changes the source. Like Pierre's
-/// Words renderer, it looks only at the last block, and it writes no closer
-/// that might not pair:
+/// Use this while text is streaming so `"the **key ide"` renders bold instead
+/// of flashing raw asterisks. Only the last block (after the last blank line)
+/// is repaired, and open code fences are left unchanged:
 ///
-/// - `**`, `~~` and `*` (when it opens emphasis, not a list item or a
-///   spaced-out star) are closed in the order they opened, before any
-///   trailing spaces, so the closer can pair;
-/// - an inline code span is closed with `` ` ``;
-/// - a link whose URL is still arriving, `[text](http`, is closed with `)`;
-/// - a marker with nothing after it yet is dropped instead, so "the **"
-///   shows as "the".
-///
-/// An open code fence is left alone: it already runs to the end.
+/// - Unclosed `**`, `~~`, and `*` (excluding list markers and spaced stars)
+///   close innermost first, before any trailing spaces.
+/// - Unclosed inline code spans close with matching backticks.
+/// - Incomplete links such as `[text](http` close with `)`.
+/// - Trailing markers with no content after them yet are dropped, so
+///   `"the **"` becomes `"the"`.
 String completeMarkdown(String source) {
   if (_fenceCount(source).isOdd) return source;
   final blockStart = _lastBlockStart(source);

@@ -8,38 +8,35 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
-/// What [TurnScrollController.scrollTo] and
-/// [TurnScrollController.scrollToBottom] return: a [Future] of whether the
-/// scroll arrived cleanly, which completes once the motion has settled, and
-/// [ended], which completes as soon as the motion's duration has passed.
+/// A [Future] returned by [TurnScrollController.scrollTo] and
+/// [TurnScrollController.scrollToBottom].
 ///
-/// A spring keeps settling for a while after it looks done. Await [ended] to
-/// follow up when the scroll *looks* finished (highlight the target, open a
-/// keyboard), and the future itself when it must have come to rest.
+/// Completes with `true` when the scroll arrives cleanly and the motion
+/// settles, or `false` if interrupted or cancelled. Because springs keep
+/// settling after they visually finish, await [ended] to run follow-up work
+/// (like highlighting a message) as soon as the motion looks done:
 ///
 /// ```dart
 /// final flight = controller.scrollTo(messageId);
 /// if (await flight.ended) highlight(messageId);
 /// ```
 class TurnScrollFuture implements Future<bool> {
-  /// Wraps `settled`, which completes when the flight comes to rest, with the
-  /// [ended] future of the same flight.
+  /// Creates a scroll future from a settled future and an [ended] future.
   TurnScrollFuture(this._settled, {required this.ended});
 
-  /// A flight that is already over, as when nothing could be scrolled.
+  /// Creates an already-completed scroll future with [arrived].
   TurnScrollFuture.value({required bool arrived})
     : _settled = Future.value(arrived),
       ended = Future.value(arrived);
 
   final Future<bool> _settled;
 
-  /// Completes with `true` once the motion's perceived duration has passed
-  /// (the motor [MotionFuture.ended] of the flight), even while a spring is
-  /// still settling, or with `false` if the flight was interrupted or
-  /// superseded before then.
+  /// Completes when the scroll's perceived duration has passed.
   ///
-  /// Jumps and instant motions end when they land. A flight that retargets
-  /// on the way (offscreen rows measuring in) ends with its last motion.
+  /// Resolves to `true` at the flight's [MotionFuture.ended] even while a
+  /// spring is still settling, or `false` if interrupted or superseded. Jumps
+  /// and instant motions complete on landing; retargeted flights complete
+  /// with their final motion.
   final Future<bool> ended;
 
   @override
@@ -148,18 +145,19 @@ abstract interface class TurnScrollDelegate {
   void updateVisibleItems();
 }
 
-/// The first and last items at least partly visible in the usable viewport:
-/// below the top clearance and above the bottom one (a composer, the
-/// keyboard), top to bottom.
+/// The first and last item IDs visible in the usable viewport.
+///
+/// Counts items at least partly visible between the top and bottom clearances
+/// (such as an app bar, composer, or keyboard), ordered top to bottom.
 @immutable
 class TurnVisibleItems {
-  /// Creates the visible range from [first] to [last].
+  /// Creates a visible range from [first] to [last].
   const TurnVisibleItems({required this.first, required this.last});
 
-  /// The id of the top item on screen.
+  /// The ID of the topmost visible item.
   final Object first;
 
-  /// The id of the bottom item on screen: the newest one read, in a chat.
+  /// The ID of the bottommost visible item (newest seen in a chat).
   final Object last;
 
   @override
@@ -190,9 +188,10 @@ class _ListenedNotifier<T> extends ValueNotifier<T> {
   }
 }
 
-/// Controls a `TurnScrollView` or `CustomTurnScrollView`, extending
-/// [ScrollController] so the same instance can be passed to scrollbars or
-/// scroll-area wrappers.
+/// Controls a `TurnScrollView` or `CustomTurnScrollView`.
+///
+/// Extends [ScrollController], so you can pass it to scrollbars and standard
+/// Flutter scroll wrappers as well.
 class TurnScrollController extends ScrollController {
   /// Creates a turn scroll controller.
   TurnScrollController({
@@ -219,33 +218,30 @@ class TurnScrollController extends ScrollController {
 
   /// Whether the viewport is more than `jumpThreshold` above the bottom.
   ///
-  /// Always reflects the true distance (`distanceFromBottom > jumpThreshold`),
-  /// including during programmatic scroll flights. Compose with
-  /// [isAutoScrolling] (`isAwayFromBottom.value && !isAutoScrolling.value`) to
-  /// hide scroll-to-bottom controls while an automatic scroll is in flight.
+  /// Always reflects the true distance, including during auto-scrolls. Combine
+  /// with [isAutoScrolling] to hide scroll-to-bottom buttons while a flight
+  /// is in progress.
   ValueListenable<bool> get isAwayFromBottom => _isAwayFromBottom;
 
-  /// Distance in logical pixels from the current scroll offset to
-  /// `maxScrollExtent`.
+  /// Logical pixels between the current scroll offset and `maxScrollExtent`.
   ValueListenable<double> get distanceFromBottom => _distanceFromBottom;
 
-  /// Whether the attached view's `pinnedId` currently owns auto-pinning
-  /// (cleared immediately on any user scroll or when `pinnedId` is cleared).
+  /// Whether the view's `pinnedId` currently owns auto-pinning.
+  ///
+  /// Clears immediately on any user scroll or when `pinnedId` is cleared.
   ValueListenable<bool> get isPinActive => _isPinActive;
 
-  /// Whether the attached view is currently executing a programmatic scroll
-  /// flight (`scrollTo`, `scrollToBottom`, active `pinnedId` scroll, or
-  /// initial bottom positioning).
+  /// Whether a programmatic scroll flight is currently running.
   ///
-  /// Clears immediately upon arrival or any user scroll gesture.
+  /// True during [scrollTo], [scrollToBottom], active `pinnedId` pinning, and
+  /// initial positioning. Clears immediately on arrival or any user scroll.
   ValueListenable<bool> get isAutoScrolling => _isAutoScrolling;
 
-  /// The first and last items at least partly visible in the usable
-  /// viewport, or `null` before the view has laid any out: what a read
-  /// receipt marks as seen.
+  /// The first and last item IDs visible in the usable viewport, or `null`
+  /// before layout.
   ///
-  /// Worked out after each frame that scrolled or changed the content, and
-  /// only while something listens.
+  /// Useful for read receipts. Updated after frames that scroll or change
+  /// content, and computed only while at least one listener is attached.
   ValueListenable<TurnVisibleItems?> get visibleItems => _visibleItems;
 
   /// Whether anything listens to [visibleItems]. Internal to turn scroll
@@ -345,53 +341,37 @@ class TurnScrollController extends ScrollController {
     }
   }
 
-  /// Smoothly scrolls to where the bottom was when called.
+  /// Scrolls to the bottom of the list.
   ///
-  /// When the last item is virtualized/offscreen, the spring converges across
-  /// unmeasured items as they lay out and freezes as soon as the last item
-  /// lays out, so newly streaming tokens never cause jittery chasing.
+  /// By default, freezes the target once the last item lays out so streaming
+  /// tokens do not cause jitter. If `followBottom` is enabled on the view,
+  /// the flight tracks growing content and keeps following after landing.
   ///
-  /// In a view that follows the bottom (`followBottom`), the flight follows it
-  /// instead: it lands wherever the content has grown to by then, and the
-  /// view keeps following from there.
+  /// Set [animate] to `false` to jump immediately, or pass [motion] to
+  /// override the view's `autoScrollMotion`. Always jumps when
+  /// `MediaQuery.disableAnimationsOf(context)` is `true`.
   ///
-  /// Pass [motion] to override the scroll view's `autoScrollMotion` for this
-  /// flight. Under `MediaQuery.disableAnimationsOf(context)`, the transition
-  /// always jumps instantaneously.
-  ///
-  /// The returned [TurnScrollFuture] completes once the motion has settled,
-  /// with `true` if the scroll arrived cleanly at the bottom, or `false` if
-  /// interrupted by a user scroll, superseded by another navigation call, or
-  /// the list is empty / unattached.
-  ///
-  /// Its [TurnScrollFuture.ended] completes earlier, as soon as the motion's
-  /// perceived duration has passed: await it to follow up when the scroll
-  /// looks finished rather than when the spring comes to rest.
+  /// The returned [TurnScrollFuture] resolves to `true` once settled at the
+  /// bottom, or `false` if interrupted, superseded, empty, or unattached.
+  /// Await [TurnScrollFuture.ended] to react as soon as the motion looks
+  /// finished rather than waiting for the spring to settle.
   TurnScrollFuture scrollToBottom({bool animate = true, Motion? motion}) =>
       _fly(() => _delegate?.scrollToBottom(animate: animate, motion: motion));
 
-  /// Scrolls to the item identified by [itemId], even if it is currently
-  /// offscreen/virtualized.
+  /// Scrolls to the item with [itemId], even if it is currently offscreen.
   ///
-  /// [alignment] `0.0` aligns the item's top to the usable top edge (below
-  /// `padding.top` + safe area and any pinned/sticky header); `1.0` aligns its
-  /// bottom to the usable bottom edge; `0.5` centers it.
-  /// An item taller than the usable viewport shows its top whatever the
-  /// alignment.
+  /// [alignment] places the item within the usable viewport (below top
+  /// padding, safe area, and sticky headers): `0.0` aligns its top, `0.5`
+  /// centers it, and `1.0` aligns its bottom. Items taller than the usable
+  /// viewport always show their top.
   ///
-  /// Pass [motion] to override the scroll view's `autoScrollMotion` for this
-  /// flight. Under `MediaQuery.disableAnimationsOf(context)`, the transition
-  /// always jumps instantaneously.
+  /// Set [animate] to `false` to jump immediately, or pass [motion] to
+  /// override `autoScrollMotion`. Always jumps when
+  /// `MediaQuery.disableAnimationsOf(context)` is `true`.
   ///
-  /// The returned [TurnScrollFuture] completes once the motion has settled,
-  /// with `true` if the scroll arrived cleanly on [itemId], or `false` if
-  /// interrupted by a user scroll, superseded by another navigation call, or
-  /// [itemId] was not found.
-  ///
-  /// Its [TurnScrollFuture.ended] completes earlier, as soon as the motion's
-  /// perceived duration has passed: await it to follow up (highlight the
-  /// item, focus a field) when the scroll looks finished rather than when the
-  /// spring comes to rest.
+  /// Resolves to `true` once settled on [itemId], or `false` if interrupted,
+  /// superseded, or not found. Await [TurnScrollFuture.ended] to follow up as
+  /// soon as the scroll looks finished:
   ///
   /// ```dart
   /// final flight = controller.scrollTo(messageId, alignment: 0.25);
@@ -441,7 +421,7 @@ class TurnScrollController extends ScrollController {
     return TurnScrollFuture(result, ended: ended.future);
   }
 
-  /// Cancels any active pin or programmatic scroll animation immediately.
+  /// Immediately cancels any active pin or programmatic scroll flight.
   void cancelAutoScroll() {
     _delegate?.onUserScroll();
     for (final pos in positions) {
@@ -502,14 +482,13 @@ class TurnScrollController extends ScrollController {
   }
 }
 
-/// Custom [ScrollPosition] backing [TurnScrollController].
+/// A [ScrollPosition] backing [TurnScrollController].
 ///
-/// Intercepts all user-initiated scroll gestures (including desktop/web mouse
-/// wheel & trackpad via [pointerScroll]), applies synchronous pixel adjustments
-/// during [applyContentDimensions] without 1-frame flashes, and hosts
-/// [TargetTrackingScrollActivity] for live-target Motor spring scrolling.
+/// Intercepts user scroll gestures (including mouse wheel and trackpad via
+/// [pointerScroll]), applies pixel adjustments synchronously during
+/// [applyContentDimensions], and drives [TargetTrackingScrollActivity].
 class TurnScrollPosition extends ScrollPositionWithSingleContext {
-  /// Creates the scroll position.
+  /// Creates a turn scroll position.
   TurnScrollPosition({
     required super.physics,
     required super.context,
@@ -537,15 +516,11 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   @internal
   bool get hasProgrammaticMetrics => _programmaticMetrics;
 
-  /// Runs a live-target Motor spring activity toward [resolveTarget].
+  /// Drives a live-target Motor spring toward the offset from [resolveTarget].
   ///
-  /// Automatically cancels if the user starts dragging, wheeling, or scrolling.
-  /// Returns `true` if the spring settled cleanly on the target, or `false` if
-  /// interrupted or unresolvable.
-  ///
-  /// When a [TurnScrollController] navigation is underway ([endedSink] is
-  /// set), the activity's [TargetTrackingScrollActivity.ended] completes that
-  /// navigation's [TurnScrollFuture.ended].
+  /// Cancels on any user scroll and returns `true` if settled cleanly, or
+  /// `false` if interrupted or unresolvable. If a [TurnScrollController]
+  /// navigation is underway, completes its [TurnScrollFuture.ended] too.
   Future<bool> animateToTarget({
     required double? Function() resolveTarget,
     required Motion motion,
@@ -585,8 +560,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   @internal
   bool get isAtRest => activity is IdleScrollActivity;
 
-  /// Whether a [TargetTrackingScrollActivity] is currently driving this
-  /// position.
+  /// Whether a [TargetTrackingScrollActivity] is active on this position.
   bool get isTrackingTarget => activity is TargetTrackingScrollActivity;
 
   /// Stops a fling that is still running, so a scroll the app asks for starts
@@ -596,7 +570,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     if (activity is BallisticScrollActivity) goIdle();
   }
 
-  /// Stops an active [TargetTrackingScrollActivity] without moving pixels.
+  /// Stops any active [TargetTrackingScrollActivity] without moving pixels.
   void cancelTargetTracking() {
     if (isTrackingTarget) {
       goIdle();
@@ -629,6 +603,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     }
     if (!_applyingDimensions &&
         !_inJump &&
+        !_inPointerScroll &&
         newActivity is IdleScrollActivity &&
         hasPixels &&
         hasContentDimensions) {
@@ -651,12 +626,26 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     return super.drag(details, dragCancelCallback);
   }
 
+  /// Whether [pointerScroll] is moving the position.
+  ///
+  /// It goes idle before it moves the pixels, so coming to rest is only
+  /// reported once it has moved: reported where it started, a wheel
+  /// scrolling up from the bottom would re-arm following the bottom.
+  var _inPointerScroll = false;
+
   @override
   void pointerScroll(double delta) {
     if (delta != 0) _onUserInterruption();
-    super.pointerScroll(delta);
-    if (hasPixels && hasContentDimensions) {
-      delegate?.onMetricsChanged(pixels, maxScrollExtent);
+    _inPointerScroll = true;
+    try {
+      super.pointerScroll(delta);
+    } finally {
+      _inPointerScroll = false;
+    }
+    if (!hasPixels || !hasContentDimensions) return;
+    delegate?.onMetricsChanged(pixels, maxScrollExtent);
+    if (activity is IdleScrollActivity && !_applyingDimensions && !_inJump) {
+      delegate?.onScrollIdle();
     }
   }
 
@@ -805,11 +794,13 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   }
 }
 
-/// A [ScrollActivity] driven by a Motor [SingleMotionController] that smoothly
-/// tracks a live [resolveTarget] callback (retargeting with preserved velocity
-/// when virtualized extents refine) and disposes cleanly on any user scroll.
+/// A [ScrollActivity] driven by a Motor [SingleMotionController] that tracks
+/// a live [resolveTarget] offset.
+///
+/// Retargets with preserved velocity as offscreen extents resolve, and
+/// disposes on any user scroll.
 class TargetTrackingScrollActivity extends ScrollActivity {
-  /// Creates the activity.
+  /// Creates a target-tracking scroll activity.
   TargetTrackingScrollActivity(
     TurnScrollPosition super.delegate, {
     required double initialPixels,
@@ -852,7 +843,7 @@ class TargetTrackingScrollActivity extends ScrollActivity {
 
   final TurnScrollPosition _position;
 
-  /// Callback queried each tick to resolve the live scroll offset target.
+  /// Returns the current target scroll offset, queried on each tick.
   final double? Function() resolveTarget;
 
   late final SingleMotionController _controller;
@@ -865,13 +856,11 @@ class TargetTrackingScrollActivity extends ScrollActivity {
   var _disposed = false;
   var _retargeting = false;
 
-  /// Completes with `true` when the scroll arrives cleanly, or `false` when
-  /// interrupted or unresolvable.
+  /// Completes with `true` on clean arrival, or `false` if interrupted.
   Future<bool> get done => _completer.future;
 
-  /// Completes with `true` once the motion's perceived duration has passed
-  /// (the latest retarget's [MotionFuture.ended]), even while it is still
-  /// settling, or `false` if interrupted before then.
+  /// Completes with `true` when the latest motion's [MotionFuture.ended]
+  /// fires, or `false` if interrupted first.
   Future<bool> get ended => _ended.future;
 
   @override
@@ -883,8 +872,7 @@ class TargetTrackingScrollActivity extends ScrollActivity {
   @override
   double get velocity => _disposed ? 0 : _controller.velocity;
 
-  /// Begins driving the spring after [ScrollPosition.beginActivity] has
-  /// installed this activity.
+  /// Starts the spring after [ScrollPosition.beginActivity] installs it.
   void start() {
     if (_disposed) return;
     _retarget(_target);
@@ -904,8 +892,7 @@ class TargetTrackingScrollActivity extends ScrollActivity {
     }
   }
 
-  /// Shifts both the active spring value and target into a new coordinate frame
-  /// when layout emits a `scrollOffsetCorrection` or center shift mid-scroll.
+  /// Shifts the current value and target by [delta] after a coordinate shift.
   void shiftBy(double delta) {
     if (_disposed || delta == 0) return;
     final velocity = _controller.velocity;

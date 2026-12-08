@@ -101,6 +101,35 @@ void main() {
   );
 
   testWidgets(
+    'scrolled up so a photo is cut off at the top, the photo loading does '
+    'not push what is under it down',
+    (tester) async {
+      final thread = _Thread(tester);
+      await thread.pump([for (var i = 0; i < 30; i++) 'm$i']);
+
+      // Scroll up and stop with a message cut off by the top edge.
+      await tester.drag(find.byType(TurnScrollView), const Offset(0, 470));
+      await tester.pumpAndSettle();
+      final cutOff =
+          [
+            for (var i = 0; i < 30; i++) 'm$i',
+          ].where((id) {
+            final box = find.byKey(ValueKey('box:$id'));
+            if (box.evaluate().isEmpty) return false;
+            final rect = tester.getRect(box);
+            return rect.top < 0 && rect.bottom > 0;
+          }).single;
+      final below = 'm${int.parse(cutOff.substring(1)) + 4}';
+      final reading = thread.topOf(below);
+
+      // Its photo loads and it grows.
+      thread.resize(cutOff, 300);
+      await tester.pumpAndSettle();
+      expect(thread.topOf(below), closeTo(reading, 1));
+    },
+  );
+
+  testWidgets(
     'initialItemId waits for the page that has it, opens on it, and holds it '
     'while what is around it settles',
     (tester) async {
