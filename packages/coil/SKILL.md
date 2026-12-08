@@ -34,7 +34,6 @@ CoilHoverHighlight(
       for (final item in items)
         CoilHoverItem(
           enabled: item.enabled,
-          selected: item == current,
           builder: (context, active, _) => CoilInteraction(
             onPressed: item.enabled ? () => onSelect(item) : null,
             builder: (context, states, _) => MyRow(
@@ -49,8 +48,18 @@ CoilHoverHighlight(
 ```
 
 - **Standalone by default:** `CoilHoverHighlight` creates its own `CoilHoverRegion` when none is above it, and `CoilHoverItem` allocates a unique ID automatically when `index` is omitted — so items across separate widgets or sections share one gliding highlight with no index bookkeeping. Read the active state via `builder` or `CoilHoverItem.isActiveOf(context)` for targeted rebuilds.
-- **Dead-space reduction is on by default (`nearest: true`):** gaps, disabled `CoilHoverItem`s (`enabled: false`), and purely decorative widgets (separators, static headers, padding) split their space equally from edge to edge so hover glides to the next available item. `CoilSidebar` shares one hover across all its `CoilSidebarGroup`s and `CoilSidebarMenu`s automatically.
-- **Exclude independent controls:** wrap interactive non-item controls inside a region (like a custom toggle or panel body) in `CoilHoverExclude` so hovering them does not light a neighbor (`CoilButton`, `CoilInput`, `CoilSidebarAction`, collapsible `CoilSidebarGroup` headers, and nested `CoilHoverRegion`s already do this). Pass `nearest: false` for strict hit testing, and `axis: CoilHoverAxis.x` / `.xy` for strips and grids.
+- **Defaults (`nearest: false`, `gapClick: true` everywhere):** following Fluid Functionalism's rule ("what is lit is what a click hits"), every hover region and built-in component (including `CoilSidebar`) defaults to direct hits plus a 4 px seam hold across hairline gaps between adjacent items, and routes pointer clicks in any lit seam or dead space to the lit item's outermost `CoilInteraction` / `CoilHoverItem.onActivate`.
+- **Opt in to dead-space splitting with `CoilHoverScope`:** wrap a built-in component (like `CoilSidebar` or `CoilCardGroup`), a subtree, or an entire app in `CoilHoverScope` to enable edge-to-edge splitting across wider gaps, disabled items, and decorative dividers — or to tune `gapClick` / `gapClickMaxDistance` without ejecting:
+
+```dart
+CoilHoverScope(
+  nearest: true,
+  child: CoilSidebar(children: groups),
+)
+```
+
+  An explicit parameter on `CoilHoverRegion` or `CoilHoverHighlight` always wins over an enclosing `CoilHoverScope`; nested `CoilHoverScope`s merge unset fields and propagate into overlays (`InheritedTheme`).
+- **Exclude independent controls:** when `nearest: true` is active, wrap interactive non-item controls inside a region (like a custom toggle or panel body) in `CoilHoverExclude` so hovering them does not light a neighbor (`CoilButton`, `CoilInput`, `CoilSidebarAction`, collapsible `CoilSidebarGroup` headers, and nested `CoilHoverRegion`s already do this). Pass `axis: CoilHoverAxis.x` / `.xy` for strips and grids.
 - **Scroll views and custom layers:** put `CoilHoverHighlight` inside scrolled content so it moves with the rows. Wrap explicitly with `CoilHoverRegion` only when you need `CoilHoverRegion.maybeOf`, `activeItem`, `onActiveIndexChanged`, `hold`, or a custom `CoilMotionLayer`. See `doc/hover.md`.
 
 ## Theme

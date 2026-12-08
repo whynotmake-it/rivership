@@ -358,11 +358,13 @@ void main() {
   );
 
   testWidgets(
-    'CoilSidebar shares one gliding hover across groups, separators, static '
-    'labels, and disabled rows while excluding collapsible headers, header '
+    'CoilSidebar defaults to nearest: false and shares one gliding hover '
+    'across groups, separators, static labels, and disabled rows when opted '
+    'in via CoilHoverScope while excluding collapsible headers, header '
     'actions, and collapsed groups',
     (tester) async {
       var archiveOpen = true;
+      var scopeNearest = false;
       late StateSetter setOuterState;
 
       await tester.pumpWidget(
@@ -370,76 +372,76 @@ void main() {
           StatefulBuilder(
             builder: (context, setState) {
               setOuterState = setState;
-              return SizedBox(
-                width: 256,
-                height: 520,
-                child: CoilSidebar(
-                  children: [
-                    CoilSidebarGroup(
-                      label: const Text('Workspace'),
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Chat'),
-                            selected: true,
-                            onPressed: () {},
-                          ),
-                          const CoilSidebarItem(label: Text('Archived')),
-                          CoilSidebarItem(
-                            label: const Text('Agents'),
-                            onPressed: () {},
-                          ),
-                        ],
-                      ),
-                    ),
-                    const CoilSidebarSeparator(),
-                    CoilSidebarGroup(
-                      label: const Text('Projects'),
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Rivership'),
-                            actions: [
-                              CoilAction(
-                                label: const Text('Pin'),
-                                searchText: 'Pin',
-                                leading: const TestIcon(TestGlyph.plus),
-                                onPressed: () {},
-                              ),
-                            ],
-                            onPressed: () {},
-                          ),
-                          CoilSidebarItem(
-                            label: const Text('Motor'),
-                            onPressed: () {},
-                          ),
-                        ],
-                      ),
-                    ),
-                    CoilSidebarGroup(
-                      label: const Text('Archive'),
-                      expanded: archiveOpen,
-                      onExpandedChanged: (open) =>
-                          setState(() => archiveOpen = open),
-                      actions: [
-                        CoilSidebarAction(
-                          icon: const TestIcon(TestGlyph.plus),
-                          semanticLabel: 'New archive',
+              Widget sidebar = CoilSidebar(
+                children: [
+                  CoilSidebarGroup(
+                    label: const Text('Workspace'),
+                    child: CoilSidebarMenu(
+                      items: [
+                        CoilSidebarItem(
+                          label: const Text('Chat'),
+                          selected: true,
+                          onPressed: () {},
+                        ),
+                        const CoilSidebarItem(label: Text('Archived')),
+                        CoilSidebarItem(
+                          label: const Text('Agents'),
                           onPressed: () {},
                         ),
                       ],
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Old thread'),
-                            onPressed: () {},
-                          ),
-                        ],
-                      ),
                     ),
-                  ],
-                ),
+                  ),
+                  const CoilSidebarSeparator(),
+                  CoilSidebarGroup(
+                    label: const Text('Projects'),
+                    child: CoilSidebarMenu(
+                      items: [
+                        CoilSidebarItem(
+                          label: const Text('Rivership'),
+                          actions: [
+                            CoilAction(
+                              label: const Text('Pin'),
+                              searchText: 'Pin',
+                              leading: const TestIcon(TestGlyph.plus),
+                              onPressed: () {},
+                            ),
+                          ],
+                          onPressed: () {},
+                        ),
+                        CoilSidebarItem(
+                          label: const Text('Motor'),
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                  CoilSidebarGroup(
+                    label: const Text('Archive'),
+                    expanded: archiveOpen,
+                    onExpandedChanged: (open) =>
+                        setState(() => archiveOpen = open),
+                    actions: [
+                      CoilSidebarAction(
+                        icon: const TestIcon(TestGlyph.plus),
+                        semanticLabel: 'New archive',
+                        onPressed: () {},
+                      ),
+                    ],
+                    child: CoilSidebarMenu(
+                      items: [
+                        CoilSidebarItem(
+                          label: const Text('Old thread'),
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               );
+              if (scopeNearest) {
+                sidebar = CoilHoverScope(nearest: true, child: sidebar);
+              }
+              return SizedBox(width: 256, height: 520, child: sidebar);
             },
           ),
         ),
@@ -480,14 +482,33 @@ void main() {
             .first,
       );
 
-      // Hover Chat, then sweep across the disabled Archived row to Agents:
-      // upper half keeps Chat lit, lower half glides to Agents in one session.
+      // Without CoilHoverScope, CoilSidebar defaults to nearest: false — the
+      // disabled row and cross-group separator stay unlit.
+      final disabledMid = (chatRect.bottom + agentsRect.top) / 2;
+      final groupMid = (agentsRect.bottom + rivershipRect.top) / 2;
+      await mouse.moveTo(chatRect.center);
+      await tester.pump();
+      expect(isLit('Chat'), isTrue);
+      await mouse.moveTo(Offset(chatRect.center.dx, disabledMid));
+      await tester.pump();
+      expect(isLit('Chat'), isFalse);
+      expect(isLit('Agents'), isFalse);
+      await mouse.moveTo(Offset(agentsRect.center.dx, groupMid));
+      await tester.pump();
+      expect(isLit('Agents'), isFalse);
+      expect(isLit('Rivership'), isFalse);
+
+      // Opt in via CoilHoverScope(nearest: true): hovering Chat then sweeping
+      // across the disabled Archived row glides straight to Agents in one
+      // session.
+      setOuterState(() => scopeNearest = true);
+      await tester.pumpAndSettle();
+
       await mouse.moveTo(chatRect.center);
       await tester.pump();
       expect(isLit('Chat'), isTrue);
       final session = sessionOf('Chat');
 
-      final disabledMid = (chatRect.bottom + agentsRect.top) / 2;
       await mouse.moveTo(Offset(chatRect.center.dx, disabledMid - 2));
       await tester.pump();
       expect(isLit('Chat'), isTrue);
@@ -498,7 +519,6 @@ void main() {
 
       // Sweep across the separator and static "Projects" heading into group 2:
       // shared hover glides directly from Agents to Rivership without reset.
-      final groupMid = (agentsRect.bottom + rivershipRect.top) / 2;
       await mouse.moveTo(Offset(agentsRect.center.dx, groupMid - 2));
       await tester.pump();
       expect(isLit('Agents'), isTrue);
@@ -997,62 +1017,187 @@ void main() {
       await mouseClick(Offset(rectB.center.dx, rectB.bottom + 2));
       expect(hits, isEmpty);
 
-      // CoilSidebar defaults to nearest: true + gapClick: true, so clicking
-      // across a separator/static heading between groups selects the lit row.
+      // CoilHoverScope propagates into standalone CoilHoverHighlight, nested
+      // scopes merge unset fields, and explicit region parameters win.
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 240,
+            child: CoilHoverScope(
+              nearest: true,
+              child: CoilHoverScope(
+                gapClick: false,
+                child: CoilHoverHighlight(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CoilHoverItem(
+                        child: CoilInteraction(
+                          onPressed: () => hits.add('S1'),
+                          builder: (context, states, _) => const SizedBox(
+                            key: ValueKey('scope-1'),
+                            height: 32,
+                            child: Text('S1'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      CoilHoverItem(
+                        child: CoilInteraction(
+                          onPressed: () => hits.add('S2'),
+                          builder: (context, states, _) => const SizedBox(
+                            key: ValueKey('scope-2'),
+                            height: 32,
+                            child: Text('S2'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final rectS1 = rectOf('scope-1');
+      final scopeGap = Offset(rectS1.center.dx, rectS1.bottom + 4);
+      hits.clear();
+      await mouse.moveTo(scopeGap);
+      await tester.pump();
+      expect(
+        isLit('S1'),
+        isTrue,
+        reason: 'inner CoilHoverScope inherits outer nearest: true',
+      );
+      await mouseClick(scopeGap);
+      expect(
+        hits,
+        isEmpty,
+        reason: 'inner CoilHoverScope overrides gapClick: false',
+      );
+
+      // Explicit nearest: false on CoilHoverHighlight overrides an enclosing
+      // CoilHoverScope(nearest: true).
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 240,
+            child: CoilHoverScope(
+              nearest: true,
+              child: CoilHoverHighlight(
+                nearest: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CoilHoverItem(
+                      child: CoilInteraction(
+                        onPressed: () => hits.add('S1'),
+                        builder: (context, states, _) => const SizedBox(
+                          key: ValueKey('scope-1'),
+                          height: 32,
+                          child: Text('S1'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    CoilHoverItem(
+                      child: CoilInteraction(
+                        onPressed: () => hits.add('S2'),
+                        builder: (context, states, _) => const SizedBox(
+                          key: ValueKey('scope-2'),
+                          height: 32,
+                          child: Text('S2'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await mouse.moveTo(scopeGap);
+      await tester.pump();
+      expect(isLit('S1'), isFalse);
+      expect(isLit('S2'), isFalse);
+
+      // CoilSidebar defaults to nearest: false; wrapping in
+      // CoilHoverScope(nearest: true) opts into cross-group gap clicks.
       var picked = 'First';
       var actionHits = 0;
+      var sidebarNearest = false;
+      late StateSetter setSidebarState;
       await tester.pumpWidget(
         _app(
           SizedBox(
             width: 240,
             height: 300,
             child: StatefulBuilder(
-              builder: (context, setState) => CoilSidebar(
-                children: [
-                  CoilSidebarGroup(
-                    label: const Text('Group One'),
-                    child: CoilSidebarMenu(
-                      items: [
-                        CoilSidebarItem(
-                          label: const Text('First'),
-                          selected: picked == 'First',
-                          actions: [
-                            CoilAction(
-                              label: const Text('Pin'),
-                              searchText: 'Pin',
-                              leading: const TestIcon(TestGlyph.plus),
-                              onPressed: () => actionHits++,
-                            ),
-                          ],
-                          onPressed: () => setState(() => picked = 'First'),
-                        ),
-                      ],
+              builder: (context, setState) {
+                setSidebarState = setState;
+                Widget sidebar = CoilSidebar(
+                  children: [
+                    CoilSidebarGroup(
+                      label: const Text('Group One'),
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('First'),
+                            selected: picked == 'First',
+                            actions: [
+                              CoilAction(
+                                label: const Text('Pin'),
+                                searchText: 'Pin',
+                                leading: const TestIcon(TestGlyph.plus),
+                                onPressed: () => actionHits++,
+                              ),
+                            ],
+                            onPressed: () => setState(() => picked = 'First'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const CoilSidebarSeparator(),
-                  CoilSidebarGroup(
-                    label: const Text('Group Two'),
-                    child: CoilSidebarMenu(
-                      items: [
-                        CoilSidebarItem(
-                          label: const Text('Second'),
-                          selected: picked == 'Second',
-                          onPressed: () => setState(() => picked = 'Second'),
-                        ),
-                      ],
+                    const CoilSidebarSeparator(),
+                    CoilSidebarGroup(
+                      label: const Text('Group Two'),
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('Second'),
+                            selected: picked == 'Second',
+                            onPressed: () => setState(() => picked = 'Second'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                );
+                if (sidebarNearest) {
+                  sidebar = CoilHoverScope(nearest: true, child: sidebar);
+                }
+                return sidebar;
+              },
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Hovering Group Two's static label lights Second, and clicking it picks
-      // Second.
+      // Without CoilHoverScope, clicking Group Two's static label does nothing.
       final groupTwoLabel = tester.getCenter(find.text('Group Two'));
+      await mouseClick(groupTwoLabel);
+      expect(picked, 'First');
+
+      // Opt in via CoilHoverScope(nearest: true): clicking Group Two's static
+      // label now lights and picks Second.
+      setSidebarState(() => sidebarNearest = true);
+      await tester.pumpAndSettle();
       await mouseClick(groupTwoLabel);
       expect(picked, 'Second');
 

@@ -60,6 +60,120 @@ class CoilHoverState {
   int get hashCode => Object.hash(activeIndex, session, pointerInside);
 }
 
+/// Configures default hover dead-space and gap-click behavior for descendant
+/// [CoilHoverRegion]s and [CoilHoverHighlight]s.
+///
+/// Unset values inherit from any enclosing [CoilHoverScope]; without one, every
+/// region defaults to [nearest] = false (direct hits plus a 4 px seam hold) and
+/// [gapClick] = true (clicking a lit seam or dead space activates the lit item)
+/// with an unbounded [gapClickMaxDistance].
+///
+/// Wrap a single Coil component (such as `CoilSidebar` or `CoilCardGroup`), a
+/// subtree, or an entire app to opt into edge-to-edge dead-space splitting or
+/// customize gap clicks without modifying component internals:
+///
+/// ```dart
+/// CoilHoverScope(
+///   nearest: true,
+///   child: CoilSidebar(children: groups),
+/// )
+/// ```
+///
+/// Or cap gap-click reach on a spaced card grid:
+///
+/// ```dart
+/// CoilHoverScope(
+///   nearest: true,
+///   gapClickMaxDistance: 16,
+///   child: CoilCardGroup(children: cards),
+/// )
+/// ```
+///
+/// An explicit parameter on a descendant [CoilHoverRegion] or
+/// [CoilHoverHighlight] always wins over the enclosing scope. Like
+/// `CoilAdaptiveScope`, this uses an [InheritedTheme], so overlays (dropdowns,
+/// selects, popovers) opened below it inherit its settings.
+class CoilHoverScope extends StatelessWidget {
+  /// Creates a hover scope.
+  const CoilHoverScope({
+    required this.child,
+    super.key,
+    this.nearest,
+    this.gapClick,
+    this.gapClickMaxDistance,
+  });
+
+  /// Whether gaps, disabled items and decorative widgets between items light
+  /// the nearest enabled item, or null to inherit from an ancestor
+  /// [CoilHoverScope] (defaulting to false).
+  final bool? nearest;
+
+  /// Whether a pointer click in a lit seam or dead space routes to the lit
+  /// item's primary activator, or null to inherit from an ancestor
+  /// [CoilHoverScope] (defaulting to true).
+  final bool? gapClick;
+
+  /// Maximum Euclidean distance from the lit item's edges at which a gap click
+  /// is routed, or null to inherit from an ancestor [CoilHoverScope]
+  /// (defaulting to unbounded within the lit span).
+  final double? gapClickMaxDistance;
+
+  /// The subtree.
+  final Widget child;
+
+  /// The nearest scoped [nearest] setting, if any.
+  static bool? maybeNearestOf(BuildContext context) => _of(context)?.nearest;
+
+  /// The nearest scoped [gapClick] setting, if any.
+  static bool? maybeGapClickOf(BuildContext context) => _of(context)?.gapClick;
+
+  /// The nearest scoped [gapClickMaxDistance] setting, if any.
+  static double? maybeGapClickMaxDistanceOf(BuildContext context) =>
+      _of(context)?.gapClickMaxDistance;
+
+  static _CoilHoverOptions? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_CoilHoverOptions>();
+
+  @override
+  Widget build(BuildContext context) {
+    final parent = _of(context);
+    return _CoilHoverOptions(
+      nearest: nearest ?? parent?.nearest,
+      gapClick: gapClick ?? parent?.gapClick,
+      gapClickMaxDistance: gapClickMaxDistance ?? parent?.gapClickMaxDistance,
+      child: child,
+    );
+  }
+}
+
+class _CoilHoverOptions extends InheritedTheme {
+  const _CoilHoverOptions({
+    required this.nearest,
+    required this.gapClick,
+    required this.gapClickMaxDistance,
+    required super.child,
+  });
+
+  final bool? nearest;
+  final bool? gapClick;
+  final double? gapClickMaxDistance;
+
+  // Overlays (popovers, menus, dialogs) carry the opener's hover scope.
+  @override
+  Widget wrap(BuildContext context, Widget child) => CoilHoverScope(
+    nearest: nearest,
+    gapClick: gapClick,
+    gapClickMaxDistance: gapClickMaxDistance,
+    child: child,
+  );
+
+  @override
+  bool updateShouldNotify(_CoilHoverOptions oldWidget) =>
+      nearest != oldWidget.nearest ||
+      gapClick != oldWidget.gapClick ||
+      gapClickMaxDistance != oldWidget.gapClickMaxDistance;
+}
+
 /// Tracks which of its [CoilHoverItem]s is lit, for a list, sidebar, tab
 /// strip or grid.
 ///
@@ -90,12 +204,14 @@ class CoilHoverState {
 /// listen to [onActiveIndexChanged], use [hold], or place the region outside a
 /// scroll view while [CoilHoverHighlight] sits inside the scrolled content.
 ///
-/// By default ([nearest] is false), only direct hits light an item, plus a
-/// 4 px seam hold across hairline gaps between adjacent items so gliding never
-/// blinks off. Set [nearest] to true (as `CoilSidebar` does) to split wider
-/// gaps, disabled [CoilHoverItem]s and purely decorative elements equally from
-/// edge to edge. Wrap independent interactive controls inside the region in
-/// [CoilHoverExclude] so hovering them does not light a neighbor.
+/// By default ([nearest] resolves to false), only direct hits light an item,
+/// plus a 4 px seam hold across hairline gaps between adjacent items so gliding
+/// never blinks off. Set [nearest] to true — or wrap a subtree or built-in Coil
+/// component (such as `CoilSidebar`) in [CoilHoverScope] with `nearest: true` —
+/// to split wider gaps, disabled [CoilHoverItem]s and purely decorative
+/// elements equally from edge to edge. Wrap independent interactive controls
+/// inside the region in [CoilHoverExclude] so hovering them does not light a
+/// neighbor.
 ///
 /// With [gapClick] enabled (the default), a pointer click that lands in a seam
 /// or dead space while an item is lit routes to that item's activator —
@@ -106,8 +222,8 @@ class CoilHoverRegion extends StatefulWidget {
     required this.child,
     super.key,
     this.axis = CoilHoverAxis.y,
-    this.nearest = false,
-    this.gapClick = true,
+    this.nearest,
+    this.gapClick,
     this.gapClickMaxDistance,
     this.followFocus = true,
     this.activeItem,
@@ -125,23 +241,28 @@ class CoilHoverRegion extends StatefulWidget {
   /// the nearest enabled item, splitting their space equally from edge to
   /// edge.
   ///
-  /// Off by default: direct hits light items, and a 4 px seam between adjacent
-  /// items holds the highlight so crossing hairline gaps never blinks off.
-  /// Set to true (as `CoilSidebar` does) to eliminate dead space across wider
-  /// gaps, disabled items and decorative labels. Empty space outside the span
-  /// of the region's items, and areas marked with [CoilHoverExclude] (or
+  /// When null, inherits from the nearest [CoilHoverScope] and defaults to
+  /// false: direct hits light items, and a 4 px seam between adjacent items
+  /// holds the highlight so crossing hairline gaps never blinks off. Set to
+  /// true (directly or via [CoilHoverScope]) to eliminate dead space across
+  /// wider gaps, disabled items and decorative labels. Empty space outside the
+  /// span of the region's items, and areas marked with [CoilHoverExclude] (or
   /// nested [CoilHoverRegion]s), always remain unlit.
-  final bool nearest;
+  final bool? nearest;
 
   /// Whether a pointer click in a seam or dead space routes to the currently
   /// lit item's primary activator.
   ///
-  /// On by default: wherever the hover highlight promises a target, clicking
-  /// keeps that promise. Touch taps never route through gap clicks.
-  final bool gapClick;
+  /// When null, inherits from the nearest [CoilHoverScope] and defaults to
+  /// true: wherever the hover highlight promises a target, clicking keeps that
+  /// promise. Touch taps never route through gap clicks.
+  final bool? gapClick;
 
   /// Maximum Euclidean distance from the lit item's edges at which a gap click
-  /// is routed, or null for unbounded (within the lit span).
+  /// is routed.
+  ///
+  /// When null, inherits from the nearest [CoilHoverScope] and defaults to
+  /// unbounded (within the lit span).
   final double? gapClickMaxDistance;
 
   /// Whether an item that gets keyboard focus lights.
@@ -198,6 +319,12 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   bool _reevaluateScheduled = false;
 
   _CoilHoverRegionState? _parentRegion;
+  _CoilHoverOptions? _options;
+
+  bool get _nearest => widget.nearest ?? _options?.nearest ?? false;
+  bool get _gapClick => widget.gapClick ?? _options?.gapClick ?? true;
+  double? get _gapClickMaxDistance =>
+      widget.gapClickMaxDistance ?? _options?.gapClickMaxDistance;
 
   CoilHoverState get _state => CoilHoverState(
     activeIndex: _activeIndex,
@@ -300,12 +427,12 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   }
 
   bool _computeGapCursor(int? index) {
-    if (!widget.gapClick || !_pointerInside || index == null) return false;
+    if (!_gapClick || !_pointerInside || index == null) return false;
     final item = _items[index];
     if (item == null || !item.widget.enabled || !item._hasActivator) {
       return false;
     }
-    final maxDist = widget.gapClickMaxDistance;
+    final maxDist = _gapClickMaxDistance;
     final pos = _lastLocalPosition;
     if (maxDist != null && pos != null) {
       final rect = _rectOf(item);
@@ -386,7 +513,7 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
       if (rect.contains(position)) return null;
     }
 
-    if (!widget.nearest) return _seamHold(position, enabledRects);
+    if (!_nearest) return _seamHold(position, enabledRects);
 
     // Only fill dead space within the span of the region's registered items,
     // so empty whitespace past the ends (e.g. a ListView tail or a full-width
@@ -455,7 +582,7 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
     if (item == null || !item.widget.enabled || !item._hasActivator) {
       return null;
     }
-    final maxDist = widget.gapClickMaxDistance;
+    final maxDist = _gapClickMaxDistance;
     if (maxDist != null) {
       final rect = _rectOf(item);
       if (rect == null || _distanceToRect(rect, position) > maxDist) {
@@ -466,7 +593,7 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   }
 
   void _onPointerDown(PointerDownEvent event) {
-    if (!widget.gapClick ||
+    if (!_gapClick ||
         !CoilInputModality.canHover(event.kind) ||
         event.buttons != kPrimaryButton) {
       return;
@@ -492,6 +619,7 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
     final down = _gapDown;
     if (down == null || down.pointer != event.pointer) return;
     _gapDown = null;
+    if (!_gapClick) return;
     if ((event.localPosition - down.position).distance > kTouchSlop) return;
     final index = _gapHitTest(event.localPosition);
     if (index == null || index != down.index) return;
@@ -564,6 +692,18 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final prevNearest = _nearest;
+    final prevGapClick = _gapClick;
+    final prevMaxDist = _gapClickMaxDistance;
+    _options = context.dependOnInheritedWidgetOfExactType<_CoilHoverOptions>();
+    if (prevNearest != _nearest && _pointerInside) {
+      _scheduleReevaluate();
+    }
+    if (prevGapClick != _gapClick || prevMaxDist != _gapClickMaxDistance) {
+      if (!_gapClick) _gapDown = null;
+      _gapCursor = _computeGapCursor(_activeIndex);
+    }
+
     // Register as an exclusion in any enclosing hover region so nested hover
     // regions don't leak into an outer region's dead-space snapping.
     final suspended = CoilHoverSuspend._of(context);
@@ -584,8 +724,15 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
       widget.activeItem?.addListener(_onController);
       _activeIndex = widget.activeItem?.index ?? _activeIndex;
     }
-    if (oldWidget.gapClick != widget.gapClick ||
-        oldWidget.gapClickMaxDistance != widget.gapClickMaxDistance) {
+    final oldNearest = oldWidget.nearest ?? _options?.nearest ?? false;
+    final oldGapClick = oldWidget.gapClick ?? _options?.gapClick ?? true;
+    final oldMaxDist =
+        oldWidget.gapClickMaxDistance ?? _options?.gapClickMaxDistance;
+    if (oldNearest != _nearest && _pointerInside) {
+      _scheduleReevaluate();
+    }
+    if (oldGapClick != _gapClick || oldMaxDist != _gapClickMaxDistance) {
+      if (!_gapClick) _gapDown = null;
       _gapCursor = _computeGapCursor(_activeIndex);
     }
   }
@@ -624,10 +771,10 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
       onExit: _onExit,
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: widget.gapClick ? _onPointerDown : null,
-        onPointerMove: widget.gapClick ? _onPointerMove : null,
-        onPointerUp: widget.gapClick ? _onPointerUp : null,
-        onPointerCancel: widget.gapClick ? _onPointerCancel : null,
+        onPointerDown: _gapClick ? _onPointerDown : null,
+        onPointerMove: _gapClick ? _onPointerMove : null,
+        onPointerUp: _gapClick ? _onPointerUp : null,
+        onPointerCancel: _gapClick ? _onPointerCancel : null,
         child: widget.child,
       ),
     ),
@@ -657,11 +804,12 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
 /// ```
 ///
 /// When placed inside an explicit [CoilHoverRegion] (without specifying
-/// region options), it pairs with that region instead. It hosts the region's
-/// [CoilMotionLayer], so pass any other decorations that share the layer
-/// (selection blocks, a focus ring) as [background] and [foreground]. Inside
-/// a scroll view, put it in the scrolled content so the highlight moves with
-/// the rows.
+/// region options), it pairs with that region instead. Unset [nearest],
+/// [gapClick], and [gapClickMaxDistance] inherit from any enclosing
+/// [CoilHoverScope]. It hosts the region's [CoilMotionLayer], so pass any other
+/// decorations that share the layer (selection blocks, a focus ring) as
+/// [background] and [foreground]. Inside a scroll view, put it in the scrolled
+/// content so the highlight moves with the rows.
 class CoilHoverHighlight extends StatelessWidget {
   /// Creates the highlight.
   const CoilHoverHighlight({
@@ -695,18 +843,20 @@ class CoilHoverHighlight extends StatelessWidget {
   /// Whether dead space between items lights the nearest enabled item when
   /// this widget creates its own [CoilHoverRegion].
   ///
-  /// Defaults to false when creating a region (direct hits plus a 4 px seam
-  /// hold between adjacent items).
+  /// When null, inherits from [CoilHoverScope] and defaults to false (direct
+  /// hits plus a 4 px seam hold between adjacent items).
   final bool? nearest;
 
   /// Whether a pointer click in a seam or dead space routes to the currently
   /// lit item's activator when this widget creates its own [CoilHoverRegion].
   ///
-  /// Defaults to true when creating a region.
+  /// When null, inherits from [CoilHoverScope] and defaults to true.
   final bool? gapClick;
 
   /// Maximum distance from the lit item's edges at which a gap click is
   /// routed when this widget creates its own [CoilHoverRegion].
+  ///
+  /// When null, inherits from [CoilHoverScope] and defaults to unbounded.
   final double? gapClickMaxDistance;
 
   /// Whether keyboard focus lights items when this widget creates its own
@@ -774,8 +924,8 @@ class CoilHoverHighlight extends StatelessWidget {
     if (wantsOwnRegion) {
       return CoilHoverRegion(
         axis: axis ?? CoilHoverAxis.y,
-        nearest: nearest ?? false,
-        gapClick: gapClick ?? true,
+        nearest: nearest,
+        gapClick: gapClick,
         gapClickMaxDistance: gapClickMaxDistance,
         followFocus: followFocus ?? true,
         child: Builder(builder: _buildLayer),

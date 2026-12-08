@@ -1,4 +1,5 @@
 /// @docImport 'package:coil/kbd.dart';
+/// @docImport 'package:coil/src/components/sidebar/sidebar_menu.dart';
 library;
 
 import 'dart:async';
@@ -43,6 +44,19 @@ CoilSidebarStyle _styleOf(BuildContext context, CoilSidebarStyle? style) =>
 /// fades. Stack the header's or footer's parts in a [Column] (each on its
 /// own row, actions as menu rows) or a [CoilSidebarBar] (the primary part
 /// with icon actions beside it).
+///
+/// Sibling [CoilSidebarGroup]s and [CoilSidebarMenu]s share one gliding hover
+/// highlight and cross-group selection. By default, only direct hits (plus a
+/// 4 px seam hold between adjacent rows) light a row; wrap in [CoilHoverScope]
+/// to opt into edge-to-edge dead-space splitting and gap clicks across static
+/// group headings, [CoilSidebarSeparator]s, and disabled rows:
+///
+/// ```dart
+/// CoilHoverScope(
+///   nearest: true,
+///   child: CoilSidebar(children: groups),
+/// )
+/// ```
 class CoilSidebar extends StatelessWidget {
   /// Creates a sidebar panel.
   const CoilSidebar({
@@ -321,7 +335,6 @@ class _SidebarRegionState extends State<_SidebarRegion>
     return _SidebarRegionScope(
       host: this,
       child: CoilHoverRegion(
-        nearest: true,
         followFocus: false,
         child: CoilHoverHighlight(
           radius: widget.radius,

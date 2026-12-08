@@ -64,21 +64,23 @@ CoilHoverHighlight(
 
 ## Dead space and gap clicks
 
-By default (`nearest: false`, `gapClick: true`), `CoilHoverRegion` and
-standalone `CoilHoverHighlight` match Fluid Functionalism's rule: **what is lit
-is what a click hits**:
+By default (`nearest: false`, `gapClick: true`), every `CoilHoverRegion`,
+standalone `CoilHoverHighlight`, and built-in component (including
+`CoilSidebar`) follows Fluid Functionalism's rule: **what is lit is what a
+click hits**:
 
 - **Direct hits + 4 px seam hold:** only the item under the pointer lights;
   crossing a hairline gap (up to 4 px) between two adjacent enabled items holds
   the active item so gliding never blinks off, and a click in that seam routes
   to the lit item's primary activator. Wider empty space, disabled items, and
   dividers clear the highlight and stay inert.
-- **Opt-in `nearest: true` (default on `CoilSidebar`):** pass `nearest: true`
-  when gaps, padding, disabled `CoilHoverItem`s (`enabled: false`), and purely
-  decorative widgets (separators, static section headings) should split their
-  space equally from edge to edge between adjacent enabled items — regardless
-  of each item's size. Empty space outside the bounding span of the registered
-  items stays unlit.
+- **Opt-in `nearest: true`:** enable `nearest: true` (directly on
+  `CoilHoverHighlight` / `CoilHoverRegion`, or via `CoilHoverScope` for
+  built-in components and subtrees) when gaps, padding, disabled
+  `CoilHoverItem`s (`enabled: false`), and purely decorative widgets
+  (separators, static section headings) should split their space equally from
+  edge to edge between adjacent enabled items — regardless of each item's size.
+  Empty space outside the bounding span of the registered items stays unlit.
 - **Automatic gap clicks:** with `gapClick: true` (default), clicking anywhere
   a seam or `nearest: true` lights an enabled item automatically invokes the
   outermost `CoilInteraction` / `CoilInteractionDetector` inside that item (or
@@ -89,6 +91,36 @@ is what a click hits**:
 - **Axis:** pass `axis: CoilHoverAxis.x` for horizontal strips (tabs,
   breadcrumbs, toolbars), `CoilHoverAxis.y` (default) for vertical lists, and
   `axis: CoilHoverAxis.xy` for 2-D grids.
+
+### Scoping hover options with `CoilHoverScope`
+
+Wrap a built-in Coil component, a subtree, or your entire app in
+`CoilHoverScope` to configure `nearest`, `gapClick`, and `gapClickMaxDistance`
+for descendant regions without modifying component internals:
+
+```dart
+CoilHoverScope(
+  nearest: true,
+  child: CoilSidebar(children: groups),
+)
+```
+
+Or cap gap-click reach on a spaced card grid:
+
+```dart
+CoilHoverScope(
+  nearest: true,
+  gapClickMaxDistance: 16,
+  child: CoilCardGroup(children: cards),
+)
+```
+
+- Unset parameters inherit from any enclosing `CoilHoverScope` (so an inner
+  `CoilHoverScope(gapClick: false, ...)` keeps an outer `nearest: true`).
+- An explicit parameter on `CoilHoverRegion` or `CoilHoverHighlight` always
+  wins over an enclosing `CoilHoverScope`.
+- Like `CoilAdaptiveScope`, `CoilHoverScope` uses an `InheritedTheme`, so
+  popovers and menus opened below it inherit its settings.
 
 ### Excluding independent interactive controls
 
@@ -119,12 +151,13 @@ CoilHoverExclude(
 
 ## Sharing one hover across sections
 
-`CoilSidebar` wraps its scrolling content in one shared `CoilHoverRegion`
-(`nearest: true`, `gapClick: true`) and `CoilHoverHighlight`, so every
-`CoilSidebarGroup` and `CoilSidebarMenu` inside it shares both the gliding
-hover and cross-group selection automatically — moving or clicking across
-static group labels, `CoilSidebarSeparator`s, padding, and disabled items lands
-smoothly on the nearest available row.
+`CoilSidebar` wraps its scrolling content in one shared `CoilHoverRegion` and
+`CoilHoverHighlight`, so every `CoilSidebarGroup` and `CoilSidebarMenu` inside
+it shares both the gliding hover and cross-group selection automatically. By
+default, only direct hits (and 4 px seams between adjacent rows) light a row;
+wrap `CoilSidebar` in `CoilHoverScope(nearest: true, child: ...)` when you want
+moving or clicking across static group labels, `CoilSidebarSeparator`s, padding,
+and disabled items to land smoothly on the nearest available row.
 
 You can do the same in any custom multi-section layout: put one
 `CoilHoverHighlight` around all sections and use index-free `CoilHoverItem`s in

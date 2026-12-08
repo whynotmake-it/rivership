@@ -36,6 +36,12 @@ CoilHoverHighlight(
   ),
 )''';
 
+const _scopeSnippet = '''
+CoilHoverScope(
+  nearest: true,
+  child: CoilSidebar(children: groups),
+)''';
+
 const _excludeSnippet = '''
 CoilHoverExclude(
   excluding: enabled,
@@ -49,10 +55,10 @@ class HoverPage extends StatelessWidget {
   Widget build(BuildContext context) => const CatalogPage(
     title: 'Hover',
     summary:
-        'A single gliding highlight replaces per-item hover fills. Gaps, '
-        'disabled rows and decorative dividers split their space equally from '
-        'edge to edge so the highlight glides straight to the next available '
-        'item.',
+        'A single gliding highlight replaces per-item hover fills. Every '
+        'component defaults to direct hits with a 4 px seam hold; opt into '
+        'nearest: true directly or via CoilHoverScope to split gaps, disabled '
+        'rows and dividers 50/50 from edge to edge.',
     hero: _DeadSpaceComparison(),
     usage: _usageSnippet,
     notes: [
@@ -65,11 +71,19 @@ class HoverPage extends StatelessWidget {
       ),
       CatalogNote(
         'Default vs nearest',
-        'By default (nearest: false), direct hits light items and a 4 px seam '
-            'hold bridges hairline gaps without blinking. Opt into '
-            'nearest: true (as CoilSidebar does) to split wider gaps, disabled '
-            'rows and decorative dividers 50/50 from item edge to edge, '
-            'bounded to the items’ span.',
+        'Every component — including CoilSidebar — defaults to nearest: false: '
+            'direct hits light items and a 4 px seam hold bridges hairline '
+            'gaps without blinking. Enable nearest: true to split wider gaps, '
+            'disabled rows and decorative dividers 50/50 from item edge to '
+            'edge, bounded to the items’ span.',
+      ),
+      CatalogNote(
+        'CoilHoverScope',
+        'Wrap a built-in component (such as CoilSidebar or CoilCardGroup), a '
+            'subtree, or your app in CoilHoverScope(nearest: true, ...) to '
+            'configure nearest, gapClick, and gapClickMaxDistance without '
+            'editing component internals. Nested scopes merge unset fields and '
+            'propagate into overlays; explicit parameters on a region win.',
       ),
       CatalogNote(
         'Exclusions',
@@ -354,120 +368,141 @@ class _SidebarHoverSection extends StatefulWidget {
 class _SidebarHoverSectionState extends State<_SidebarHoverSection> {
   var _selected = 'Chat';
   var _archiveOpen = true;
+  var _nearest = true;
 
   @override
   Widget build(BuildContext context) {
     final colors = CoilTheme.of(context).colors;
     final radii = CoilTheme.radiiOf(context);
     return DemoSection(
-      title: 'Shared hover and selection in a sidebar',
+      title: 'Shared hover and CoilHoverScope',
       description:
-          'Hover across the disabled row, separator and static group label '
-          'without dead space, or click rows in different groups to watch the '
-          'selection pill glide between sections. The collapsible header and '
-          'its action button exclude themselves from row hover.',
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: colors.surface(1),
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(radii.container),
-                side: BorderSide(color: colors.border),
-              ),
-            ),
-            child: ClipRSuperellipse(
-              borderRadius: BorderRadius.circular(radii.container),
-              child: SizedBox(
-                height: 380,
-                child: CoilSidebar(
-                  children: [
-                    CoilSidebarGroup(
-                      label: const Text('Workspace'),
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Chat'),
-                            leading: const CatalogIcon(Glyph.message),
-                            selected: _selected == 'Chat',
-                            onPressed: () => setState(() => _selected = 'Chat'),
+          'Sibling CoilSidebarGroups share one gliding hover and selection '
+          'pill. Every Coil component defaults to nearest: false; wrap '
+          'CoilSidebar in CoilHoverScope(nearest: true, ...) to glide and '
+          'click across disabled rows, separators and static group labels '
+          'while collapsible headers and header actions stay excluded.',
+      controls: DemoControls(
+        children: [
+          DemoControl.toggle(
+            label: 'CoilHoverScope(nearest: true)',
+            value: _nearest,
+            onChanged: (v) => setState(() => _nearest = v),
+          ),
+        ],
+      ),
+      child: DemoColumn(
+        spacing: 16,
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 280),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.surface(1),
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(radii.container),
+                    side: BorderSide(color: colors.border),
+                  ),
+                ),
+                child: ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(radii.container),
+                  child: SizedBox(
+                    height: 380,
+                    child: CoilHoverScope(
+                      nearest: _nearest,
+                      child: CoilSidebar(
+                        children: [
+                          CoilSidebarGroup(
+                            label: const Text('Workspace'),
+                            child: CoilSidebarMenu(
+                              items: [
+                                CoilSidebarItem(
+                                  label: const Text('Chat'),
+                                  leading: const CatalogIcon(Glyph.message),
+                                  selected: _selected == 'Chat',
+                                  onPressed: () =>
+                                      setState(() => _selected = 'Chat'),
+                                ),
+                                const CoilSidebarItem(
+                                  label: Text('Archived (disabled)'),
+                                  leading: CatalogIcon(Glyph.lock),
+                                ),
+                                CoilSidebarItem(
+                                  label: const Text('Agents'),
+                                  leading: const CatalogIcon(Glyph.bot),
+                                  selected: _selected == 'Agents',
+                                  onPressed: () =>
+                                      setState(() => _selected = 'Agents'),
+                                ),
+                              ],
+                            ),
                           ),
-                          const CoilSidebarItem(
-                            label: Text('Archived (disabled)'),
-                            leading: CatalogIcon(Glyph.lock),
+                          const CoilSidebarSeparator(),
+                          CoilSidebarGroup(
+                            label: const Text('Projects'),
+                            child: CoilSidebarMenu(
+                              items: [
+                                CoilSidebarItem(
+                                  label: const Text('Rivership'),
+                                  leading: const CatalogIcon(Glyph.folder),
+                                  selected: _selected == 'Rivership',
+                                  actions: [
+                                    CoilAction(
+                                      label: const Text('New item'),
+                                      searchText: 'New item',
+                                      leading: const CatalogIcon(Glyph.plus),
+                                      onPressed: () {},
+                                    ),
+                                  ],
+                                  onPressed: () =>
+                                      setState(() => _selected = 'Rivership'),
+                                ),
+                                CoilSidebarItem(
+                                  label: const Text('Motor'),
+                                  leading: const CatalogIcon(Glyph.flask),
+                                  selected: _selected == 'Motor',
+                                  onPressed: () =>
+                                      setState(() => _selected = 'Motor'),
+                                ),
+                              ],
+                            ),
                           ),
-                          CoilSidebarItem(
-                            label: const Text('Agents'),
-                            leading: const CatalogIcon(Glyph.bot),
-                            selected: _selected == 'Agents',
-                            onPressed: () =>
-                                setState(() => _selected = 'Agents'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const CoilSidebarSeparator(),
-                    CoilSidebarGroup(
-                      label: const Text('Projects'),
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Rivership'),
-                            leading: const CatalogIcon(Glyph.folder),
-                            selected: _selected == 'Rivership',
+                          CoilSidebarGroup(
+                            label: const Text('Archive (collapsible)'),
+                            expanded: _archiveOpen,
+                            onExpandedChanged: (open) =>
+                                setState(() => _archiveOpen = open),
                             actions: [
-                              CoilAction(
-                                label: const Text('New item'),
-                                searchText: 'New item',
-                                leading: const CatalogIcon(Glyph.plus),
+                              CoilSidebarAction(
+                                icon: const CatalogIcon(Glyph.plus),
+                                semanticLabel: 'New archive',
+                                tooltip: const Text('New archive'),
                                 onPressed: () {},
                               ),
                             ],
-                            onPressed: () =>
-                                setState(() => _selected = 'Rivership'),
-                          ),
-                          CoilSidebarItem(
-                            label: const Text('Motor'),
-                            leading: const CatalogIcon(Glyph.flask),
-                            selected: _selected == 'Motor',
-                            onPressed: () =>
-                                setState(() => _selected = 'Motor'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    CoilSidebarGroup(
-                      label: const Text('Archive (collapsible)'),
-                      expanded: _archiveOpen,
-                      onExpandedChanged: (open) =>
-                          setState(() => _archiveOpen = open),
-                      actions: [
-                        CoilSidebarAction(
-                          icon: const CatalogIcon(Glyph.plus),
-                          semanticLabel: 'New archive',
-                          tooltip: const Text('New archive'),
-                          onPressed: () {},
-                        ),
-                      ],
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Old thread'),
-                            leading: const CatalogIcon(Glyph.inbox),
-                            selected: _selected == 'Old thread',
-                            onPressed: () =>
-                                setState(() => _selected = 'Old thread'),
+                            child: CoilSidebarMenu(
+                              items: [
+                                CoilSidebarItem(
+                                  label: const Text('Old thread'),
+                                  leading: const CatalogIcon(Glyph.inbox),
+                                  selected: _selected == 'Old thread',
+                                  onPressed: () =>
+                                      setState(() => _selected = 'Old thread'),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+          const UsageSnippet(code: _scopeSnippet),
+        ],
       ),
     );
   }

@@ -182,6 +182,10 @@ class CoilSidebarItem {
 /// or enters it, Left closes it or returns to the parent, Enter and Space
 /// pick. The selected row is the tab stop. In a phone drawer, a pick closes
 /// the drawer.
+///
+/// Hover defaults to direct hits plus a 4 px seam hold (`nearest: false`).
+/// Wrap in [CoilHoverScope] with `nearest: true` to split wider gaps and
+/// disabled rows between adjacent items and route gap clicks to the lit row.
 class CoilSidebarMenu extends StatefulWidget {
   /// Creates a sidebar menu.
   const CoilSidebarMenu({
@@ -446,7 +450,6 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
                 child: rows,
               )
             : CoilHoverRegion(
-                nearest: true,
                 followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
                 child: CoilHoverHighlight(
                   radius: radii.item,
