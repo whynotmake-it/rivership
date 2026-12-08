@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:coil/src/foundation/input_modality.dart';
 import 'package:coil/src/foundation/metrics.dart';
 import 'package:coil/src/foundation/theme.dart';
+import 'package:coil/src/primitives/hover.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -115,16 +116,42 @@ class _CoilInteractionDetectorState extends State<CoilInteractionDetector> {
   final _modality = CoilInputModality.instance;
   final _pressWatch = Stopwatch();
   Timer? _pressRelease;
+  CoilHoverItemHost? _hoverHost;
 
   // Read in [didChangeDependencies], never from a gesture callback: a
   // recognizer disposed with the control cancels its press while the
   // element is already deactivated, when a lookup through context throws.
   late Duration _minPressDuration;
 
+  void _invokeTap() {
+    if (widget.enabled) widget.onTap?.call();
+  }
+
+  void _syncHoverHost() {
+    final host = CoilHoverItemHost.maybeOf(context);
+    final ancestorHost = context
+        .getInheritedWidgetOfExactType<_CoilInteractionHoverScope>()
+        ?.host;
+    // Nested sub-controls inside a hover item (such as a row action button)
+    // must not overwrite the row's own primary activator.
+    final ownedHost = host != null && ancestorHost != host ? host : null;
+    if (ownedHost != _hoverHost) {
+      _hoverHost?.unregisterActivator(this);
+      _hoverHost = ownedHost;
+    }
+    _hoverHost?.registerActivator(
+      this,
+      widget.trackPress && widget.enabled && widget.onTap != null
+          ? _invokeTap
+          : null,
+    );
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _minPressDuration = CoilTheme.motionOf(context).minPressDuration;
+    _syncHoverHost();
   }
 
   @override
@@ -137,6 +164,19 @@ class _CoilInteractionDetectorState extends State<CoilInteractionDetector> {
   @override
   void didUpdateWidget(CoilInteractionDetector oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled && !widget.enabled) {
+      _setPressed(false);
+    }
+    if (oldWidget.enabled != widget.enabled ||
+        oldWidget.trackPress != widget.trackPress ||
+        (oldWidget.onTap == null) != (widget.onTap == null)) {
+      _hoverHost?.registerActivator(
+        this,
+        widget.trackPress && widget.enabled && widget.onTap != null
+            ? _invokeTap
+            : null,
+      );
+    }
     if (oldWidget.focusNode != widget.focusNode) {
       oldWidget.focusNode?.removeListener(_syncFocus);
       widget.focusNode?.addListener(_syncFocus);
@@ -150,6 +190,7 @@ class _CoilInteractionDetectorState extends State<CoilInteractionDetector> {
 
   @override
   void dispose() {
+    _hoverHost?.unregisterActivator(this);
     _pressRelease?.cancel();
     _modality.removeListener(_syncFocus);
     widget.focusNode?.removeListener(_syncFocus);
@@ -198,17 +239,20 @@ class _CoilInteractionDetectorState extends State<CoilInteractionDetector> {
   @override
   Widget build(BuildContext context) {
     var child = widget.child;
-    if (widget.trackPress) {
+    if (_hoverHost case final host?) {
+      child = _CoilInteractionHoverScope(host: host, child: child);
+    }
+    if (widget.trackPress && widget.enabled) {
       child = GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: widget.excludeFromSemantics,
         onTapDown: (details) {
           _setPressed(true);
-          if (widget.enabled) widget.onPressDown?.call(details);
+          widget.onPressDown?.call(details);
         },
         onTapUp: (_) => _setPressed(false, completed: true),
         onTapCancel: () => _setPressed(false),
-        onTap: widget.enabled ? widget.onTap : null,
+        onTap: widget.onTap,
         child: child,
       );
     }
@@ -224,6 +268,19 @@ class _CoilInteractionDetectorState extends State<CoilInteractionDetector> {
       child: child,
     );
   }
+}
+
+class _CoilInteractionHoverScope extends InheritedWidget {
+  const _CoilInteractionHoverScope({
+    required this.host,
+    required super.child,
+  });
+
+  final CoilHoverItemHost host;
+
+  @override
+  bool updateShouldNotify(_CoilInteractionHoverScope oldWidget) =>
+      oldWidget.host != host;
 }
 
 /// A pressable control: focus, keyboard activation and interaction states

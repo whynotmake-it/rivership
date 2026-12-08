@@ -57,11 +57,19 @@ class HoverPage extends StatelessWidget {
     usage: _usageSnippet,
     notes: [
       CatalogNote(
-        'Dead space',
-        'nearest is on by default: gaps, disabled CoilHoverItems and '
-            'decorative elements split their space 50/50 from item edge to '
-            'edge, bounded to the span of registered items so trailing empty '
-            'space stays unlit.',
+        'Gap clicks',
+        'What is lit is what a click hits. With gapClick on (the default), a '
+            'pointer click in a seam or dead space routes directly to the '
+            'currently lit item’s CoilInteraction, and the cursor stays '
+            'clickable across it.',
+      ),
+      CatalogNote(
+        'Default vs nearest',
+        'By default (nearest: false), direct hits light items and a 4 px seam '
+            'hold bridges hairline gaps without blinking. Opt into '
+            'nearest: true (as CoilSidebar does) to split wider gaps, disabled '
+            'rows and decorative dividers 50/50 from item edge to edge, '
+            'bounded to the items’ span.',
       ),
       CatalogNote(
         'Exclusions',
@@ -72,17 +80,10 @@ class HoverPage extends StatelessWidget {
             'CoilHoverExclude.',
       ),
       CatalogNote(
-        'Sharing',
-        'Omit index on CoilHoverItem to share one CoilHoverHighlight across '
-            'separate widgets or sections with no index bookkeeping. '
-            'CoilSidebar shares both its hover highlight and selection pill '
-            'across all groups automatically.',
-      ),
-      CatalogNote(
         'Touch',
-        'Touch pointers never light a hover highlight. Pair CoilHoverItem '
-            'with CoilInteraction so taps still get press feedback and '
-            'keyboard focus.',
+        'Touch pointers never light a hover highlight and never route through '
+            'gap clicks. Pair CoilHoverItem with CoilInteraction so taps still '
+            'get press feedback and keyboard focus.',
       ),
     ],
     children: [
@@ -93,7 +94,7 @@ class HoverPage extends StatelessWidget {
   );
 }
 
-/// Side-by-side comparison of `nearest: true` (default) vs `nearest: false`.
+/// Side-by-side comparison of `nearest: true` vs `nearest: false` (default).
 class _DeadSpaceComparison extends StatefulWidget {
   const _DeadSpaceComparison();
 
@@ -109,15 +110,15 @@ class _DeadSpaceComparisonState extends State<_DeadSpaceComparison> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final left = _ComparisonCard(
-        title: 'nearest: true (default)',
-        subtitle: 'Dead space splits 50/50 edge to edge',
+        title: 'nearest: true',
+        subtitle: 'Dead space splits 50/50; clicks land on the lit row',
         nearest: true,
         selected: _selectedLeft,
         onSelect: (id) => setState(() => _selectedLeft = id),
       );
       final right = _ComparisonCard(
-        title: 'nearest: false',
-        subtitle: 'Strict hit testing drops in gaps',
+        title: 'nearest: false (default)',
+        subtitle: 'Direct hits + 4 px seam hold; wider gaps stay inert',
         nearest: false,
         selected: _selectedRight,
         onSelect: (id) => setState(() => _selectedRight = id),
@@ -524,6 +525,7 @@ class _AxesSectionState extends State<_AxesSection> {
                     scrollDirection: Axis.horizontal,
                     child: CoilHoverHighlight(
                       axis: CoilHoverAxis.x,
+                      nearest: true,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -576,6 +578,7 @@ class _AxesSectionState extends State<_AxesSection> {
                   padding: const EdgeInsets.all(8),
                   child: CoilHoverHighlight(
                     axis: CoilHoverAxis.xy,
+                    nearest: true,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final columns = constraints.maxWidth >= 420 ? 3 : 2;
@@ -775,6 +778,7 @@ class _NestedExclusionSectionState extends State<_NestedExclusionSection> {
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: CoilHoverHighlight(
+                    nearest: true,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,

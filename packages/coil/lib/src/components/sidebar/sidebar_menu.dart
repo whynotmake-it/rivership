@@ -446,6 +446,7 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
                 child: rows,
               )
             : CoilHoverRegion(
+                nearest: true,
                 followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
                 child: CoilHoverHighlight(
                   radius: radii.item,

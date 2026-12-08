@@ -321,6 +321,7 @@ class _SidebarRegionState extends State<_SidebarRegion>
     return _SidebarRegionScope(
       host: this,
       child: CoilHoverRegion(
+        nearest: true,
         followFocus: false,
         child: CoilHoverHighlight(
           radius: widget.radius,
