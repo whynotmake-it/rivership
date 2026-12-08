@@ -1357,14 +1357,19 @@ void main() {
   });
 
   group('two nested sidebar scaffolds', () {
-    Widget app() => const CoilSidebarScaffold(
+    Widget app({
+      ValueChanged<bool>? onStartChanged,
+      ValueChanged<bool>? onEndChanged,
+    }) => CoilSidebarScaffold(
       drawerLabel: 'Navigation',
-      sidebar: CoilSidebar(children: [Text('Left nav')]),
+      onDrawerOpenChanged: onStartChanged,
+      sidebar: const CoilSidebar(children: [Text('Left nav')]),
       body: CoilSidebarScaffold(
         side: CoilSidebarSide.end,
         drawerLabel: 'Details',
-        sidebar: CoilSidebar(children: [Text('Right details')]),
-        body: Column(
+        onDrawerOpenChanged: onEndChanged,
+        sidebar: const CoilSidebar(children: [Text('Right details')]),
+        body: const Column(
           children: [
             Row(
               children: [
@@ -1389,6 +1394,43 @@ void main() {
 
     double pageLeft(WidgetTester tester) =>
         tester.getTopLeft(find.byKey(const ValueKey('page'))).dx;
+
+    testWidgets('both sides report opening and closing alike', (
+      tester,
+    ) async {
+      useScreen(tester, TestScreen.phone);
+      final reports = <String>[];
+      await tester.pumpWidget(
+        testApp(
+          tier: CoilTier.touch,
+          home: app(
+            onStartChanged: (open) => reports.add('start $open'),
+            onEndChanged: (open) => reports.add('end $open'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.bySemanticsLabel('Open navigation'));
+      await tester.pumpAndSettle();
+      expect(reports, ['start true']);
+
+      reports.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Open details'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(reports, ['start false', 'end true', 'end false']);
+
+      reports.clear();
+      await _drag(tester, const Offset(200, 500), 220);
+      await _drag(tester, const Offset(360, 500), -220);
+      await _drag(tester, const Offset(200, 500), -220);
+      await _drag(tester, const Offset(20, 500), 220);
+      expect(reports, ['start true', 'start false', 'end true', 'end false']);
+    });
 
     testWidgets('a drag opens the side it heads for', (tester) async {
       useScreen(tester, TestScreen.phone);

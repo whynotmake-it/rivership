@@ -137,6 +137,7 @@ class CoilSidebarScaffold extends StatefulWidget {
     this.drawerDrag,
     this.drawerWidth,
     this.drawerTransition = const CoilDrawerTransition(),
+    this.onDrawerOpenChanged,
     this.drawerLabel = 'Sidebar',
     this.peekLabel = 'Peek sidebar',
     this.style,
@@ -227,6 +228,18 @@ class CoilSidebarScaffold extends StatefulWidget {
   /// By default the page keeps its size and the sidebar fades in from 40%
   /// and grows from 0.95 at the page's edge.
   final CoilDrawerTransition drawerTransition;
+
+  /// Called with whether the drawer is open whenever it opens or closes.
+  ///
+  /// Every way in or out reports here: a [CoilSidebarTrigger], the
+  /// [controller]'s [CoilSidebarController.toggle], a drag, a press on the
+  /// page, Escape, system back, a pick in a sidebar menu, and the other
+  /// side's drawer opening in a nested scaffold. It is only ever called from
+  /// those events, never during build, so it may update app state directly.
+  ///
+  /// The sidebar beside the page reports through [controller] instead: a
+  /// drawer is transient and never changes [CoilSidebarController.open].
+  final ValueChanged<bool>? onDrawerOpenChanged;
 
   /// The drawer's name for screen readers.
   final String drawerLabel;
@@ -347,10 +360,14 @@ class _CoilSidebarScaffoldState extends State<CoilSidebarScaffold> {
 
   // Drawer -----------------------------------------------------------------
 
-  void _openDrawer() => setState(() => _drawerOpen = true);
+  void _openDrawer() => _setDrawerOpen(true);
 
-  void _closeDrawer() {
-    if (_drawerOpen) setState(() => _drawerOpen = false);
+  void _closeDrawer() => _setDrawerOpen(false);
+
+  void _setDrawerOpen(bool open) {
+    if (open == _drawerOpen) return;
+    setState(() => _drawerOpen = open);
+    widget.onDrawerOpenChanged?.call(open);
   }
 
   // Peek -------------------------------------------------------------------
