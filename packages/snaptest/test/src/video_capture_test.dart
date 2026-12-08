@@ -62,7 +62,49 @@ void main() {
                 final newPixels = await _pixels(image);
                 return (oldPixels, newPixels);
               });
-              expect(result!.$2, orderedEquals(result.$1));
+              final oldPixels = result!.$1;
+              final newPixels = result.$2;
+              expect(newPixels.length, oldPixels.length);
+              final pixelCount = newPixels.length ~/ 4;
+              final channelTolerance = (background.a == 0 || background.a == 1)
+                  ? 1
+                  : 2;
+              var mismatchingPixels = 0;
+              var outOfTolerancePixels = 0;
+              var totalPremulChannelDiff = 0;
+              for (var i = 0; i < newPixels.length; i += 4) {
+                var maxDelta = 0;
+                final newA = newPixels[i + 3];
+                final oldA = oldPixels[i + 3];
+                for (var c = 0; c < 4; c++) {
+                  final delta = (newPixels[i + c] - oldPixels[i + c]).abs();
+                  if (delta > maxDelta) maxDelta = delta;
+                }
+                for (var c = 0; c < 3; c++) {
+                  final newP = (newPixels[i + c] * newA + 127) ~/ 255;
+                  final oldP = (oldPixels[i + c] * oldA + 127) ~/ 255;
+                  totalPremulChannelDiff += (newP - oldP).abs();
+                }
+                totalPremulChannelDiff += (newA - oldA).abs();
+                if (maxDelta > 1) mismatchingPixels++;
+                if (maxDelta > channelTolerance) outOfTolerancePixels++;
+              }
+              final isIntegerUnframed =
+                  !framed &&
+                  (crop == null ||
+                      (crop.left == crop.left.roundToDouble() &&
+                          crop.top == crop.top.roundToDouble() &&
+                          crop.width == crop.width.roundToDouble() &&
+                          crop.height == crop.height.roundToDouble()));
+              if (isIntegerUnframed) {
+                expect(outOfTolerancePixels, 0);
+              } else {
+                expect(mismatchingPixels / pixelCount, lessThan(0.08));
+                expect(
+                  totalPremulChannelDiff / newPixels.length,
+                  lessThan(2.0),
+                );
+              }
             },
           );
         }

@@ -345,6 +345,7 @@ class VideoFrameCapture {
 
   /// The optional logical capture rectangle.
   final Rect? crop;
+
   OffsetLayer? _lastLayer;
   ui.EngineLayer? _lastEngineLayer;
   Rect? _lastBounds;
@@ -352,13 +353,53 @@ class VideoFrameCapture {
   DeviceInfo? _device;
   Orientation? _orientation;
   late bool _deviceFrameDirty = true;
-  bool _lastHadOverlay = false;
-  ui.Picture? _devicePicture;
-  CapturedImage? _scene;
+  bool _lastHadVisibleOverlay = false;
+
+  ui.Image? _deviceImage;
+  ui.Picture? _deviceImagePicture;
   late Path _screenPath;
   late Size _deviceSize;
 
-  /// Returns null only when the complete captured scene is unchanged.
+  ui.EngineLayer? _savedAppLayer;
+  late Rect _savedPaintBounds;
+  late Offset _savedLayerOffset;
+  late Rect _savedLogicalBounds;
+  ui.Image? _cachedAppImage;
+  ui.Picture? _cachedAppPicture;
+  Size? _cachedAppContentSize;
+
+  ui.Picture? _bgPicture;
+  Color? _bgColor;
+  int? _bgWidth;
+  int? _bgHeight;
+
+  /// Returns `true` when neither the captured app subtree nor [overlay] has
+  /// changed since the last captured frame.
+  bool isUnchanged(
+    Element element, {
+    required DeviceInfo? device,
+    required Orientation orientation,
+    OverlayImage? overlay,
+  }) {
+    final (renderObject, layer, bounds) = _resolveTarget(element);
+    final framedDevice = settings.includeDeviceFrame ? device : null;
+    layer.updateSubtreeNeedsAddToScene();
+    final appUnchanged = _isAppUnchanged(
+      layer,
+      bounds,
+      renderObject.paintBounds,
+      framedDevice,
+      orientation,
+    );
+    if (!appUnchanged) return false;
+    final hasVisibleOverlay = overlay != null && !overlay.isEmpty;
+    final overlayChanged = overlay == null
+        ? _lastHadVisibleOverlay
+        : (overlay.hasChanged || hasVisibleOverlay != _lastHadVisibleOverlay);
+    return !overlayChanged;
+  }
+
+  /// Returns `null` when the complete captured scene is unchanged.
   ///
   /// [overlay] is drawn over the app content; it is not disposed.
   Future<ui.Image?> capture(
@@ -367,10 +408,101 @@ class VideoFrameCapture {
     required Orientation orientation,
     OverlayImage? overlay,
   }) async {
+    final (renderObject, layer, bounds) = _resolveTarget(element);
+    final framedDevice = settings.includeDeviceFrame ? device : null;
+    layer.updateSubtreeNeedsAddToScene();
+    final appUnchanged = _isAppUnchanged(
+      layer,
+      bounds,
+      renderObject.paintBounds,
+      framedDevice,
+      orientation,
+    );
+    final hasVisibleOverlay = overlay != null && !overlay.isEmpty;
+    final overlayChanged = overlay == null
+        ? _lastHadVisibleOverlay
+        : (overlay.hasChanged || hasVisibleOverlay != _lastHadVisibleOverlay);
+    if (appUnchanged && !overlayChanged) {
+      return null;
+    }
+
+    if (_deviceFrameDirty ||
+        framedDevice != _device ||
+        orientation != _orientation) {
+      await _rebuildDeviceFrame(framedDevice, orientation);
+    }
+
+    if (appUnchanged) {
+      _lastHadVisibleOverlay = hasVisibleOverlay;
+      if (_savedAppLayer == null) {
+        _saveAppSnapshot(
+          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+          layer.engineLayer!,
+          renderObject.paintBounds,
+          layer.offset,
+          bounds,
+        );
+      }
+      return _renderCachedApp(overlay);
+    }
+
+    // Ensure the layer has an up-to-date EngineLayer (e.g. after a paint-only
+    // repaint that skipped compositeFrame).
+    if (
+    // ignore: invalid_use_of_visible_for_testing_member
+    (layer.debugSubtreeNeedsAddToScene ?? true) ||
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        layer.engineLayer == null) {
+      layer.buildScene(ui.SceneBuilder()).dispose();
+    }
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    final appEngineLayer = layer.engineLayer!;
+
+    _disposeSavedApp();
+    if (settings.overlay != null || overlay != null) {
+      _saveAppSnapshot(
+        appEngineLayer,
+        renderObject.paintBounds,
+        layer.offset,
+        bounds,
+      );
+    }
+
+    _lastLayer = layer;
+    _lastEngineLayer = appEngineLayer;
+    _lastBounds = bounds;
+    _lastPaintBounds = renderObject.paintBounds;
+    _lastHadVisibleOverlay = hasVisibleOverlay;
+
+    return _renderScene(
+      appEngineLayer: appEngineLayer,
+      paintBounds: renderObject.paintBounds,
+      layerOffset: layer.offset,
+      logicalBounds: bounds,
+      overlay: overlay,
+      useCachedApp: false,
+    );
+  }
+
+  /// Draws [overlay] on the previous painted scene, not a future scene.
+  ///
+  /// [overlay] is not disposed.
+  Future<ui.Image> captureOverlay(OverlayImage overlay) {
+    _lastHadVisibleOverlay = !overlay.isEmpty;
+    return _renderCachedApp(overlay);
+  }
+
+  (RenderObject, OffsetLayer, Rect) _resolveTarget(Element element) {
+    assert(
+      element.renderObject != null,
+      'The given element $element does not have a RenderObject',
+    );
     var renderObject = element.renderObject!;
     while (!renderObject.isRepaintBoundary) {
       renderObject = renderObject.parent!;
     }
+    assert(!renderObject.debugNeedsPaint, 'The RenderObject needs painting');
+    // RepaintBoundary is guaranteed to have an OffsetLayer.
     // ignore: invalid_use_of_protected_member
     final layer = renderObject.layer! as OffsetLayer;
     final bounds = element.widget is View
@@ -379,80 +511,164 @@ class VideoFrameCapture {
             renderObject.getTransformTo(null),
             renderObject.paintBounds,
           );
-    final framedDevice = settings.includeDeviceFrame ? device : null;
-    layer.updateSubtreeNeedsAddToScene();
-    if (identical(layer, _lastLayer) &&
-        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-        identical(layer.engineLayer, _lastEngineLayer) &&
-        // ignore: invalid_use_of_visible_for_testing_member
-        layer.debugSubtreeNeedsAddToScene == false &&
-        bounds == _lastBounds &&
-        renderObject.paintBounds == _lastPaintBounds &&
-        framedDevice == _device &&
-        orientation == _orientation &&
-        !_deviceFrameDirty &&
-        overlay == null &&
-        !_lastHadOverlay &&
-        !_hasExternalContent(layer)) {
-      return null;
-    }
-    if (_deviceFrameDirty ||
-        framedDevice != _device ||
-        orientation != _orientation) {
-      _device?.framePainter.removeListener(_markDeviceFrameDirty);
-      _devicePicture?.dispose();
-      _devicePicture = null;
-      _device = framedDevice;
-      _orientation = orientation;
-      _deviceFrameDirty = false;
-      if (framedDevice != null) {
-        framedDevice.framePainter.addListener(_markDeviceFrameDirty);
-        final recorder = ui.PictureRecorder();
-        final (Size, Path) geometry;
-        try {
-          geometry = _paintDeviceFrame(
-            Canvas(recorder),
-            framedDevice,
-            orientation,
-          );
-        } catch (_) {
-          recorder.endRecording().dispose();
-          rethrow;
-        }
-        _devicePicture = recorder.endRecording();
-        _deviceSize = geometry.$1;
-        _screenPath = geometry.$2;
-      }
-    }
-    final captured = await captureElementImage(element);
-    if (settings.overlay != null) {
-      _scene?.image.dispose();
-      _scene = CapturedImage(
-        image: captured.image.clone(),
-        logicalBounds: captured.logicalBounds,
-        imageContentBounds: captured.imageContentBounds,
-      );
-    }
-    _lastLayer = layer;
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    _lastEngineLayer = layer.engineLayer;
-    _lastBounds = bounds;
-    _lastPaintBounds = renderObject.paintBounds;
-    _lastHadOverlay = overlay != null;
-    return _compose(captured, overlay);
+    return (renderObject, layer, bounds);
   }
 
-  /// Draws [overlay] on the previous painted scene, not a future scene.
-  ///
-  /// [overlay] is not disposed.
-  Future<ui.Image> captureOverlay(OverlayImage overlay) => _compose(
-    CapturedImage(
-      image: _scene!.image.clone(),
-      logicalBounds: _scene!.logicalBounds,
-      imageContentBounds: _scene!.imageContentBounds,
-    ),
-    overlay,
-  );
+  bool _isAppUnchanged(
+    OffsetLayer layer,
+    Rect bounds,
+    Rect paintBounds,
+    DeviceInfo? framedDevice,
+    Orientation orientation,
+  ) =>
+      identical(layer, _lastLayer) &&
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      identical(layer.engineLayer, _lastEngineLayer) &&
+      // ignore: invalid_use_of_visible_for_testing_member
+      layer.debugSubtreeNeedsAddToScene == false &&
+      bounds == _lastBounds &&
+      paintBounds == _lastPaintBounds &&
+      framedDevice == _device &&
+      orientation == _orientation &&
+      !_deviceFrameDirty &&
+      !_hasExternalContent(layer);
+
+  Future<void> _rebuildDeviceFrame(
+    DeviceInfo? framedDevice,
+    Orientation orientation,
+  ) async {
+    _device?.framePainter.removeListener(_markDeviceFrameDirty);
+    _deviceImage?.dispose();
+    _deviceImage = null;
+    _deviceImagePicture?.dispose();
+    _deviceImagePicture = null;
+    _device = framedDevice;
+    _orientation = orientation;
+    _deviceFrameDirty = false;
+    if (framedDevice == null) return;
+
+    framedDevice.framePainter.addListener(_markDeviceFrameDirty);
+    final recorder = ui.PictureRecorder();
+    final (Size, Path) geometry;
+    try {
+      geometry = _paintDeviceFrame(
+        Canvas(recorder),
+        framedDevice,
+        orientation,
+      );
+    } catch (_) {
+      recorder.endRecording().dispose();
+      rethrow;
+    }
+    final tempPicture = recorder.endRecording();
+    try {
+      _deviceSize = geometry.$1;
+      _screenPath = geometry.$2;
+      _deviceImage = await tempPicture.toImage(
+        _deviceSize.width.round(),
+        _deviceSize.height.round(),
+      );
+    } catch (_) {
+      _deviceFrameDirty = true;
+      rethrow;
+    } finally {
+      tempPicture.dispose();
+    }
+    final imageRecorder = ui.PictureRecorder();
+    Canvas(imageRecorder).drawImage(_deviceImage!, Offset.zero, Paint());
+    _deviceImagePicture = imageRecorder.endRecording();
+  }
+
+  void _saveAppSnapshot(
+    ui.EngineLayer appEngineLayer,
+    Rect paintBounds,
+    Offset layerOffset,
+    Rect logicalBounds,
+  ) {
+    _disposeSavedApp();
+    final builder = ui.SceneBuilder();
+    final ownedLayer = builder.pushOffset(0, 0);
+    builder
+      ..addRetained(appEngineLayer)
+      ..pop();
+    builder.build().dispose();
+    _savedAppLayer = ownedLayer;
+    _savedPaintBounds = paintBounds;
+    _savedLayerOffset = layerOffset;
+    _savedLogicalBounds = logicalBounds;
+  }
+
+  void _disposeSavedApp() {
+    _savedAppLayer?.dispose();
+    _savedAppLayer = null;
+    _cachedAppImage?.dispose();
+    _cachedAppImage = null;
+    _cachedAppPicture?.dispose();
+    _cachedAppPicture = null;
+    _cachedAppContentSize = null;
+  }
+
+  Future<ui.Image> _renderCachedApp(OverlayImage? overlay) async {
+    final framed = _deviceImage != null;
+    final paintBounds = _savedPaintBounds;
+    final baseWidth = framed
+        ? _deviceSize.width.round()
+        : paintBounds.width.ceil();
+    final baseHeight = framed
+        ? _deviceSize.height.round()
+        : paintBounds.height.ceil();
+    final contentRect = framed
+        ? _screenPath.getBounds()
+        : Rect.fromLTWH(0, 0, baseWidth.toDouble(), baseHeight.toDouble());
+
+    if (_cachedAppImage == null || _cachedAppContentSize != contentRect.size) {
+      _cachedAppImage?.dispose();
+      _cachedAppImage = null;
+      _cachedAppPicture?.dispose();
+      _cachedAppPicture = null;
+
+      final cacheW = contentRect.width.ceil();
+      final cacheH = contentRect.height.ceil();
+      final scaleX = framed ? contentRect.width / paintBounds.width : 1.0;
+      final scaleY = framed ? contentRect.height / paintBounds.height : 1.0;
+      final transform = Matrix4.identity()
+        ..scaleByDouble(scaleX, scaleY, 1, 1)
+        ..translateByDouble(
+          -(paintBounds.left + _savedLayerOffset.dx),
+          -(paintBounds.top + _savedLayerOffset.dy),
+          0,
+          1,
+        );
+      final builder = ui.SceneBuilder()
+        ..pushTransform(transform.storage)
+        ..addRetained(_savedAppLayer!)
+        ..pop();
+      final scene = builder.build();
+      try {
+        _cachedAppImage = await scene.toImage(cacheW, cacheH);
+      } finally {
+        scene.dispose();
+      }
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawImageRect(
+        _cachedAppImage!,
+        Rect.fromLTWH(0, 0, contentRect.width, contentRect.height),
+        contentRect,
+        Paint(),
+      );
+      _cachedAppPicture = recorder.endRecording();
+      _cachedAppContentSize = contentRect.size;
+    }
+
+    return _renderScene(
+      appEngineLayer: _savedAppLayer!,
+      paintBounds: paintBounds,
+      layerOffset: _savedLayerOffset,
+      logicalBounds: _savedLogicalBounds,
+      overlay: overlay,
+      useCachedApp: true,
+    );
+  }
 
   void _markDeviceFrameDirty() => _deviceFrameDirty = true;
 
@@ -472,116 +688,206 @@ class VideoFrameCapture {
     return false;
   }
 
-  Future<ui.Image> _compose(
-    CapturedImage captured,
-    OverlayImage? overlay,
-  ) async {
-    final image = captured.image;
-    final framed = _devicePicture != null;
-    final content = framed ? _screenPath.getBounds() : imageBounds(image);
-    final size = framed ? _deviceSize : imageBounds(image).size;
-    final mapping = CapturedImage(
-      image: image,
-      logicalBounds: captured.logicalBounds,
-      imageContentBounds: content,
+  ui.Picture _backgroundPicture(Color color, int width, int height) {
+    if (_bgPicture != null &&
+        _bgColor == color &&
+        _bgWidth == width &&
+        _bgHeight == height) {
+      return _bgPicture!;
+    }
+    _bgPicture?.dispose();
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawRect(
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Paint()..color = color,
     );
+    _bgColor = color;
+    _bgWidth = width;
+    _bgHeight = height;
+    return _bgPicture = recorder.endRecording();
+  }
+
+  Future<ui.Image> _renderScene({
+    required ui.EngineLayer appEngineLayer,
+    required Rect paintBounds,
+    required Offset layerOffset,
+    required Rect logicalBounds,
+    required OverlayImage? overlay,
+    required bool useCachedApp,
+  }) async {
+    final framed = _deviceImage != null;
+    final baseWidth = framed
+        ? _deviceSize.width.round()
+        : paintBounds.width.ceil();
+    final baseHeight = framed
+        ? _deviceSize.height.round()
+        : paintBounds.height.ceil();
+    final contentRect = framed
+        ? _screenPath.getBounds()
+        : Rect.fromLTWH(0, 0, baseWidth.toDouble(), baseHeight.toDouble());
     final background =
         settings.backgroundColor ??
         (settings.encoding.supportsAlpha
             ? const Color(0x00000000)
             : const Color(0xFFFFFFFF));
-    if (!framed &&
-        overlay == null &&
-        crop == null &&
-        background.a == 0 &&
-        image.width.isEven &&
-        image.height.isEven) {
-      return image;
-    }
-    var width = size.width.round();
-    var height = size.height.round();
-    final recorder = ui.PictureRecorder();
-    ui.Picture? picture;
-    final ui.Image output;
-    try {
-      final canvas = Canvas(recorder)
-        ..save()
-        ..clipRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()))
-        ..save();
-      if (framed) {
-        canvas
-          ..drawPicture(_devicePicture!)
-          ..clipPath(_screenPath);
-      }
-      canvas.drawImageRect(image, imageBounds(image), content, Paint());
-      if (overlay != null) {
-        // Over the app content and inside the device's screen clip, so the
-        // overlay never covers the bezel.
-        canvas.drawImageRect(
-          overlay.image,
-          imageBounds(overlay.image),
-          _mapLogicalRect(overlay.logicalBounds, mapping),
-          Paint(),
-        );
-      }
-      canvas
-        ..restore()
-        ..restore();
-      if (crop == null) {
-        width += width & 1;
-        height += height & 1;
-      }
-      if (crop == null && background.a > 0) {
-        canvas.drawRect(
-          Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-          Paint()
-            ..color = background
-            ..blendMode = BlendMode.dstOver,
-        );
-      }
-      picture = recorder.endRecording();
-      output = await picture.toImage(width, height);
-    } finally {
-      (picture ?? recorder.endRecording()).dispose();
-      image.dispose();
-    }
-    // Crop the rasterized overlays, not their vector commands: scaling
-    // vectors first would change antialiasing and overlay edge pixels.
+
+    final int unpaddedW;
+    final int unpaddedH;
+    final Matrix4? cropMatrix;
     if (crop != null) {
-      final cropped = await cropCapturedImage(output, crop!, mapping);
-      final paddedWidth = cropped.width + (cropped.width & 1);
-      final paddedHeight = cropped.height + (cropped.height & 1);
-      final recorder = ui.PictureRecorder();
-      Canvas(recorder)
-        ..drawImage(cropped, Offset.zero, Paint())
-        ..drawRect(
-          Rect.fromLTWH(0, 0, paddedWidth.toDouble(), paddedHeight.toDouble()),
-          Paint()
-            ..color = background
-            ..blendMode = BlendMode.dstOver,
+      final croppedBounds = crop!.intersect(logicalBounds);
+      if (croppedBounds.isEmpty) {
+        throw ArgumentError.value(
+          crop,
+          'crop',
+          'Crop rect must intersect the snapped bounds.',
         );
-      final picture = recorder.endRecording();
-      try {
-        return await picture.toImage(paddedWidth, paddedHeight);
-      } finally {
-        picture.dispose();
-        cropped.dispose();
       }
+      final cropRectInBounds = croppedBounds.translate(
+        -logicalBounds.left,
+        -logicalBounds.top,
+      );
+      final scaleX = contentRect.width / logicalBounds.width;
+      final scaleY = contentRect.height / logicalBounds.height;
+      final sourceRect = Rect.fromLTWH(
+        contentRect.left + cropRectInBounds.left * scaleX,
+        contentRect.top + cropRectInBounds.top * scaleY,
+        cropRectInBounds.width * scaleX,
+        cropRectInBounds.height * scaleY,
+      );
+      unpaddedW = croppedBounds.width.ceil();
+      unpaddedH = croppedBounds.height.ceil();
+      cropMatrix =
+          Matrix4.diagonal3Values(
+            unpaddedW / sourceRect.width,
+            unpaddedH / sourceRect.height,
+            1,
+          )..translateByDouble(
+            -sourceRect.left,
+            -sourceRect.top,
+            0,
+            1,
+          );
+    } else {
+      unpaddedW = baseWidth;
+      unpaddedH = baseHeight;
+      cropMatrix = null;
     }
-    return output;
+
+    final outW = unpaddedW + (unpaddedW & 1);
+    final outH = unpaddedH + (unpaddedH & 1);
+
+    final builder = ui.SceneBuilder();
+    ui.Picture? tempOverlayPicture;
+    ui.Scene? scene;
+
+    try {
+      if (background.a > 0) {
+        builder.addPicture(
+          Offset.zero,
+          _backgroundPicture(background, outW, outH),
+        );
+      }
+      builder.pushClipRect(
+        Rect.fromLTWH(0, 0, unpaddedW.toDouble(), unpaddedH.toDouble()),
+        clipBehavior: ui.Clip.hardEdge,
+      );
+      if (cropMatrix != null) {
+        builder.pushTransform(cropMatrix.storage);
+      }
+      builder.pushClipRect(
+        Rect.fromLTWH(0, 0, baseWidth.toDouble(), baseHeight.toDouble()),
+        clipBehavior: ui.Clip.hardEdge,
+      );
+      if (framed) {
+        builder
+          ..addPicture(Offset.zero, _deviceImagePicture!)
+          ..pushClipPath(_screenPath);
+      }
+
+      if (useCachedApp) {
+        builder.addPicture(Offset.zero, _cachedAppPicture!);
+      } else {
+        final appScaleX = framed ? contentRect.width / paintBounds.width : 1.0;
+        final appScaleY = framed
+            ? contentRect.height / paintBounds.height
+            : 1.0;
+        final appTransform = Matrix4.identity()
+          ..translateByDouble(contentRect.left, contentRect.top, 0, 1)
+          ..scaleByDouble(appScaleX, appScaleY, 1, 1)
+          ..translateByDouble(
+            -(paintBounds.left + layerOffset.dx),
+            -(paintBounds.top + layerOffset.dy),
+            0,
+            1,
+          );
+        builder
+          ..pushTransform(appTransform.storage)
+          ..addRetained(appEngineLayer)
+          ..pop();
+      }
+
+      if (overlay != null && !overlay.isEmpty) {
+        final mapped = _mapLogicalRect(
+          overlay.logicalBounds,
+          logicalBounds,
+          contentRect,
+        );
+        if (overlay.engineLayer != null) {
+          final ovScaleX = mapped.width / overlay.logicalBounds.width;
+          final ovScaleY = mapped.height / overlay.logicalBounds.height;
+          final ovTransform = Matrix4.identity()
+            ..translateByDouble(mapped.left, mapped.top, 0, 1)
+            ..scaleByDouble(ovScaleX, ovScaleY, 1, 1)
+            ..translateByDouble(
+              -overlay.logicalBounds.left,
+              -overlay.logicalBounds.top,
+              0,
+              1,
+            );
+          builder
+            ..pushTransform(ovTransform.storage)
+            ..addRetained(overlay.engineLayer!)
+            ..pop();
+        } else if (overlay.image != null) {
+          final overlayImage = overlay.image!;
+          final recorder = ui.PictureRecorder();
+          Canvas(recorder).drawImageRect(
+            overlayImage,
+            imageBounds(overlayImage),
+            mapped,
+            Paint(),
+          );
+          tempOverlayPicture = recorder.endRecording();
+          builder.addPicture(Offset.zero, tempOverlayPicture);
+        }
+      }
+
+      if (framed) {
+        builder.pop();
+      }
+      builder.pop();
+      if (cropMatrix != null) {
+        builder.pop();
+      }
+      builder.pop();
+
+      scene = builder.build();
+      return await scene.toImage(outW, outH);
+    } finally {
+      scene?.dispose();
+      tempOverlayPicture?.dispose();
+    }
   }
 
-  /// Maps [rect] from logical view coordinates into [mapping]'s image.
-  Rect _mapLogicalRect(Rect rect, CapturedImage mapping) {
-    final scaleX =
-        mapping.imageContentBounds.width / mapping.logicalBounds.width;
-    final scaleY =
-        mapping.imageContentBounds.height / mapping.logicalBounds.height;
+  /// Maps [rect] from logical view coordinates into [contentRect] using
+  /// [logicalBounds].
+  Rect _mapLogicalRect(Rect rect, Rect logicalBounds, Rect contentRect) {
+    final scaleX = contentRect.width / logicalBounds.width;
+    final scaleY = contentRect.height / logicalBounds.height;
     return Rect.fromLTWH(
-      mapping.imageContentBounds.left +
-          (rect.left - mapping.logicalBounds.left) * scaleX,
-      mapping.imageContentBounds.top +
-          (rect.top - mapping.logicalBounds.top) * scaleY,
+      contentRect.left + (rect.left - logicalBounds.left) * scaleX,
+      contentRect.top + (rect.top - logicalBounds.top) * scaleY,
       rect.width * scaleX,
       rect.height * scaleY,
     );
@@ -589,11 +895,14 @@ class VideoFrameCapture {
 
   /// Releases cached engine resources when recording ends.
   void dispose() {
-    _scene?.image.dispose();
-    _scene = null;
+    _disposeSavedApp();
     _device?.framePainter.removeListener(_markDeviceFrameDirty);
-    _devicePicture?.dispose();
-    _devicePicture = null;
+    _deviceImage?.dispose();
+    _deviceImage = null;
+    _deviceImagePicture?.dispose();
+    _deviceImagePicture = null;
+    _bgPicture?.dispose();
+    _bgPicture = null;
     _lastLayer = null;
     _lastEngineLayer = null;
   }

@@ -136,7 +136,7 @@ class RawVideoEncoder {
     );
   }
 
-  /// Starts encoding straight-alpha RGBA at the declared dimensions and FPS.
+  /// Starts encoding raw pixels at the declared dimensions and FPS.
   static Future<RawVideoEncoder> start({
     required String executable,
     required VideoEncoding encoding,
@@ -145,6 +145,7 @@ class RawVideoEncoder {
     required int height,
     required File outputFile,
     required Duration timeout,
+    String pixelFormat = 'rgba',
   }) async {
     final process = await Process.start(executable, [
       '-hide_banner',
@@ -154,7 +155,7 @@ class RawVideoEncoder {
       '-f',
       'rawvideo',
       '-pixel_format',
-      'rgba',
+      pixelFormat,
       '-video_size',
       '${width}x$height',
       '-framerate',
@@ -180,10 +181,17 @@ class RawVideoEncoder {
 
   /// Writes [count] copies of an immutable frame, without dropping samples.
   Future<void> writeFrames(List<int> rgba, int count) async {
+    if (count <= 0) return;
     try {
       await (() async {
+        const flushInterval = 8;
         for (var i = 0; i < count; i++) {
           _process.stdin.add(rgba);
+          if ((i + 1) % flushInterval == 0) {
+            await _process.stdin.flush();
+          }
+        }
+        if (count % flushInterval != 0) {
           await _process.stdin.flush();
         }
       })().timeout(_timeout);
