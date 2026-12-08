@@ -14,11 +14,13 @@ class _App extends StatefulWidget {
     this.controller,
     this.side = CoilSidebarSide.start,
     this.peek = CoilSidebarPeek.none,
+    this.onDrawerOpenChanged,
   });
 
   final CoilSidebarController? controller;
   final CoilSidebarSide side;
   final CoilSidebarPeek peek;
+  final ValueChanged<bool>? onDrawerOpenChanged;
 
   @override
   State<_App> createState() => _AppState();
@@ -33,6 +35,7 @@ class _AppState extends State<_App> {
     controller: widget.controller,
     side: widget.side,
     peek: widget.peek,
+    onDrawerOpenChanged: widget.onDrawerOpenChanged,
     sidebar: CoilSidebar(
       children: [
         CoilSidebarGroup(
@@ -563,6 +566,54 @@ void main() {
       await tester.fling(find.text('Mail'), const Offset(-200, 0), 1000);
       await tester.pumpAndSettle();
       expect(_rowShown('Inbox'), isFalse);
+    });
+
+    testWidgets('every way in and out reports once', (tester) async {
+      useScreen(tester, TestScreen.phone);
+      final reports = <bool>[];
+      final controller = CoilSidebarController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        testApp(
+          tier: CoilTier.touch,
+          home: _App(controller: controller, onDrawerOpenChanged: reports.add),
+        ),
+      );
+      Future<void> open() async {
+        await tester.tap(find.byType(CoilSidebarTrigger));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tester.tapAt(const Offset(380, 400));
+      await tester.pumpAndSettle();
+      expect(reports, [true, false], reason: 'trigger, then the page');
+
+      await open();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await open();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await open();
+      await tester.tap(find.text('Sent'));
+      await tester.pumpAndSettle();
+      expect(reports, [true, false, true, false, true, false, true, false]);
+
+      reports.clear();
+      await tester.fling(find.text('Page Sent'), const Offset(250, 0), 1000);
+      await tester.pumpAndSettle();
+      await tester.fling(find.text('Mail'), const Offset(-200, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(reports, [true, false], reason: 'drags');
+
+      reports.clear();
+      controller.toggle();
+      await tester.pumpAndSettle();
+      controller.toggle();
+      await tester.pumpAndSettle();
+      expect(reports, [true, false], reason: 'the controller');
+      expect(controller.open, isTrue, reason: 'a drawer never changes open');
     });
 
     testWidgets('a short drag lets it settle back open', (tester) async {
