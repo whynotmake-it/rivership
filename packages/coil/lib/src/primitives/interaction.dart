@@ -242,17 +242,21 @@ class _CoilInteractionDetectorState extends State<CoilInteractionDetector> {
     if (_hoverHost case final host?) {
       child = _CoilInteractionHoverScope(host: host, child: child);
     }
-    if (widget.trackPress && widget.enabled) {
+    if (widget.trackPress) {
       child = GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: widget.excludeFromSemantics,
-        onTapDown: (details) {
-          _setPressed(true);
-          widget.onPressDown?.call(details);
-        },
-        onTapUp: (_) => _setPressed(false, completed: true),
-        onTapCancel: () => _setPressed(false),
-        onTap: widget.onTap,
+        onTapDown: widget.enabled
+            ? (details) {
+                _setPressed(true);
+                widget.onPressDown?.call(details);
+              }
+            : null,
+        onTapUp: widget.enabled
+            ? (_) => _setPressed(false, completed: true)
+            : null,
+        onTapCancel: widget.enabled ? () => _setPressed(false) : null,
+        onTap: widget.enabled ? widget.onTap : null,
         child: child,
       );
     }
