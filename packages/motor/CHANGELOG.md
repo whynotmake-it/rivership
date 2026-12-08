@@ -1,3 +1,7 @@
+## 2.0.0-dev.2
+
+ - **FIX**(motor): start unseeded tracks at first concrete target instead of zeros (#446).
+
 ## 2.0.0-dev.1
 
  - **FEAT**: Add `TrackStep.loop(from: ...)` to loop a trailing suffix of steps (#436).

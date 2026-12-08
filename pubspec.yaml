@@ -41,8 +41,7 @@ melos:
       updateGitTagRefs: true
       workspaceChangelog: false
       changelogCommitBodies:
-        include: true
-        onlyBreaking: false
+        include: false
       hooks:
         preCommit: |
           melos run generate

@@ -23,7 +23,7 @@ dependencies:
     path: ../../example_design
   flutter:
     sdk: flutter
-  motor: ^2.0.0-dev.1
+  motor: ^2.0.0-dev.2
   # Only for the monospace font the code blocks are set in.
   motor_example:
     path: ../../motor/example
@@ -33,7 +33,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  snaptest: ^1.0.0-dev.9
+  snaptest: ^1.0.0-dev.10
 
 flutter:
   uses-material-design: false

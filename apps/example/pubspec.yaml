@@ -29,7 +29,7 @@ dependencies:
     path: ../../packages/turns/example
 
 
-  rivership: ^1.0.0-dev.1
+  rivership: ^1.0.0-dev.2
   auto_route: ^10.0.1
   url_launcher: ^6.3.3
 
