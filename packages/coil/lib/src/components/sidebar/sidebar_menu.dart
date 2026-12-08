@@ -242,6 +242,7 @@ class _Entry {
 
 class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
   final _nodes = <FocusNode>[];
+  final _rowIds = <int>[];
 
   /// The row the keyboard focused, for the ring.
   int? _focused;
@@ -284,9 +285,11 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
   void _syncNodes(int count) {
     while (_nodes.length < count) {
       _nodes.add(FocusNode(debugLabel: 'CoilSidebarMenu.row'));
+      _rowIds.add(CoilHoverRegion.allocateId());
     }
     while (_nodes.length > count) {
       _nodes.removeLast().dispose();
+      _rowIds.removeLast();
     }
   }
 
@@ -362,66 +365,90 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
         fade: motion.fade,
         decoration: fill(colors.selection.fill),
       );
+      final shared = CoilHoverHighlight.hasAncestor(context);
+      int targetId(int i) => shared ? _rowIds[i] : i;
+      final selectedTop = selectedAt(nested: false);
+      final selectedNested = selectedAt(nested: true);
+      final focusedTarget = keyboard && _focused != null
+          ? targetId(_focused!)
+          : null;
+      final background = [
+        selection(
+          'CoilSidebarMenu.selected',
+          selectedTop == null ? null : targetId(selectedTop),
+        ),
+        // Its own fill, so a section and the page inside it can both
+        // be lit.
+        selection(
+          'CoilSidebarMenu.selectedNested',
+          selectedNested == null ? null : targetId(selectedNested),
+        ),
+      ];
+      final foreground = [
+        if (widget.focus == CoilSidebarMenuFocus.ring)
+          CoilHighlight(
+            debugLabel: 'CoilSidebarMenu.ring',
+            target: focusedTarget,
+            fadeIn: false,
+            motion: motion.quick,
+            exitMotion: motion.fadeExit,
+            exitTravelMotion: motion.quick,
+            fade: motion.fade,
+            inflate: theme.focusRing.extent,
+            decoration: theme.focusRing.decorationAround(
+              colors,
+              radius: radii.item,
+            ),
+          ),
+      ];
+      final rows = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final entry in entries.where((e) => !e.nested))
+            _group(context, entry, entries, shared: shared),
+        ],
+      );
       return CoilRovingFocus(
         nodes: _nodes,
         tabStop: tabStop,
         axis: Axis.vertical,
-        child: CoilHoverRegion(
-          followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
-          child: CoilHoverHighlight(
-            radius: radii.item,
-            selected: {
-              ?selectedAt(nested: false),
-              ?selectedAt(nested: true),
-            },
-            motion: widget.motion,
-            glideMotion: _motionFor(CoilSidebarTrack.highlight, motion.quick),
-            background: [
-              selection(
-                'CoilSidebarMenu.selected',
-                selectedAt(nested: false),
-              ),
-              // Its own fill, so a section and the page inside it can both
-              // be lit.
-              selection(
-                'CoilSidebarMenu.selectedNested',
-                selectedAt(nested: true),
-              ),
-            ],
-            foreground: [
-              if (widget.focus == CoilSidebarMenuFocus.ring)
-                CoilHighlight(
-                  debugLabel: 'CoilSidebarMenu.ring',
-                  target: keyboard ? _focused : null,
-                  fadeIn: false,
-                  motion: motion.quick,
-                  exitMotion: motion.fadeExit,
-                  exitTravelMotion: motion.quick,
-                  fade: motion.fade,
-                  inflate: theme.focusRing.extent,
-                  decoration: theme.focusRing.decorationAround(
-                    colors,
-                    radius: radii.item,
+        child: shared
+            ? CoilLayerContribution(
+                background: background,
+                foreground: foreground,
+                child: rows,
+              )
+            : CoilHoverRegion(
+                followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
+                child: CoilHoverHighlight(
+                  radius: radii.item,
+                  selected: {
+                    ?selectedTop,
+                    ?selectedNested,
+                  },
+                  motion: widget.motion,
+                  glideMotion: _motionFor(
+                    CoilSidebarTrack.highlight,
+                    motion.quick,
                   ),
+                  background: background,
+                  foreground: foreground,
+                  child: rows,
                 ),
-            ],
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final entry in entries.where((e) => !e.nested))
-                  _group(context, entry, entries),
-              ],
-            ),
-          ),
-        ),
+              ),
       );
     },
   );
 
   /// A top-level row and, when it has children, its collapsible sub-tree.
-  Widget _group(BuildContext context, _Entry entry, List<_Entry> entries) {
-    final row = _row(context, entry);
+  Widget _group(
+    BuildContext context,
+    _Entry entry,
+    List<_Entry> entries, {
+    required bool shared,
+  }) {
+    final row = _row(context, entry, shared: shared);
     if (!entry.item._hasChildren) return row;
     final motion = CoilTheme.motionOf(context, override: widget.motion);
     final children = entries.where((e) => e.parent == entry).toList();
@@ -438,14 +465,17 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
             entry.item.expanded ? motion.standard : motion.standardExit,
           ),
           child: _SubTree(
-            children: [for (final child in children) _row(context, child)],
+            children: [
+              for (final child in children)
+                _row(context, child, shared: shared),
+            ],
           ),
         ),
       ],
     );
   }
 
-  Widget _row(BuildContext context, _Entry entry) {
+  Widget _row(BuildContext context, _Entry entry, {required bool shared}) {
     final item = entry.item;
     final i = entry.index;
     final node = _nodes[i];
@@ -454,8 +484,10 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
         ? '$label, ${widget.unreadLabel}'
         : label;
     final row = CoilHoverItem(
-      index: i,
+      index: shared ? _rowIds[i] : i,
       enabled: item._enabled && entry.visible,
+      selected: item._selected,
+      followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
       child: Semantics(
         container: true,
         button: true,
@@ -476,7 +508,7 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
           }),
           builder: (context, states, _) {
             final active =
-                CoilHoverItem.isActive(context, i) ||
+                CoilHoverItem.isActiveOf(context) ||
                 states.contains(WidgetState.focused);
             return _PressedFill(
               pressed: states.contains(WidgetState.pressed),

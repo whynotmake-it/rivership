@@ -300,133 +300,136 @@ class _CoilButtonState extends State<CoilButton> {
     style = style.merge(widget.style);
     final iconSize = style.iconSize!;
 
-    return Semantics(
-      container: true,
-      button: true,
-      enabled: widget.onPressed != null,
-      label: widget.semanticLabel,
-      value: widget.loading ? widget.loadingLabel : null,
-      child: CoilInteraction(
-        onPressed: _enabled ? widget.onPressed : null,
-        focusNode: widget.focusNode,
-        autofocus: widget.autofocus,
-        statesController: widget.statesController,
-        minHitTarget: slot == null ? sizes.minHitTarget : 0,
-        builder: (context, states, _) {
-          final look = _look(style, states);
-          final pressing = states.contains(WidgetState.pressed);
-          final radius = style.radius!;
-          final disabled = widget.onPressed == null && !widget.loading;
+    return CoilHoverExclude(
+      excluding: _enabled,
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: widget.onPressed != null,
+        label: widget.semanticLabel,
+        value: widget.loading ? widget.loadingLabel : null,
+        child: CoilInteraction(
+          onPressed: _enabled ? widget.onPressed : null,
+          focusNode: widget.focusNode,
+          autofocus: widget.autofocus,
+          statesController: widget.statesController,
+          minHitTarget: slot == null ? sizes.minHitTarget : 0,
+          builder: (context, states, _) {
+            final look = _look(style, states);
+            final pressing = states.contains(WidgetState.pressed);
+            final radius = style.radius!;
+            final disabled = widget.onPressed == null && !widget.loading;
 
-          return Opacity(
-            opacity: disabled ? sizes.disabledOpacity : 1,
-            child: CoilFocusRing(
-              visible: states.contains(WidgetState.focused),
-              borderRadius: BorderRadius.circular(radius),
-              child: TrackBuilder(
-                initialValues: [
-                  CoilButtonTrack.fill.value(look.fill),
-                  CoilButtonTrack.label.value(look.label),
-                  CoilButtonTrack.collapse.value(look.spread),
-                  CoilButtonTrack.weight.value(look.iconWeight),
-                  CoilButtonTrack.light.value(look.light),
-                ],
-                animations: [
-                  CoilButtonTrack.fill([
-                    .to(
-                      look.fill,
-                      motion: _motionFor(
-                        CoilButtonTrack.fill,
-                        _motion.fade,
-                        spatial: false,
+            return Opacity(
+              opacity: disabled ? sizes.disabledOpacity : 1,
+              child: CoilFocusRing(
+                visible: states.contains(WidgetState.focused),
+                borderRadius: BorderRadius.circular(radius),
+                child: TrackBuilder(
+                  initialValues: [
+                    CoilButtonTrack.fill.value(look.fill),
+                    CoilButtonTrack.label.value(look.label),
+                    CoilButtonTrack.collapse.value(look.spread),
+                    CoilButtonTrack.weight.value(look.iconWeight),
+                    CoilButtonTrack.light.value(look.light),
+                  ],
+                  animations: [
+                    CoilButtonTrack.fill([
+                      .to(
+                        look.fill,
+                        motion: _motionFor(
+                          CoilButtonTrack.fill,
+                          _motion.fade,
+                          spatial: false,
+                        ),
                       ),
-                    ),
-                  ]),
-                  CoilButtonTrack.label([
-                    .to(
-                      look.label,
-                      motion: _motionFor(
-                        CoilButtonTrack.label,
-                        _motion.fade,
-                        spatial: false,
+                    ]),
+                    CoilButtonTrack.label([
+                      .to(
+                        look.label,
+                        motion: _motionFor(
+                          CoilButtonTrack.label,
+                          _motion.fade,
+                          spatial: false,
+                        ),
                       ),
-                    ),
-                  ]),
-                  CoilButtonTrack.collapse([
-                    .to(
-                      look.spread,
-                      motion: _motionFor(
-                        CoilButtonTrack.collapse,
-                        pressing ? _motion.quick : _motion.standard,
+                    ]),
+                    CoilButtonTrack.collapse([
+                      .to(
+                        look.spread,
+                        motion: _motionFor(
+                          CoilButtonTrack.collapse,
+                          pressing ? _motion.quick : _motion.standard,
+                        ),
                       ),
-                    ),
-                  ]),
-                  CoilButtonTrack.light([
-                    .to(
-                      look.light,
-                      motion: _motionFor(
-                        CoilButtonTrack.light,
-                        _motion.fade,
-                        spatial: false,
+                    ]),
+                    CoilButtonTrack.light([
+                      .to(
+                        look.light,
+                        motion: _motionFor(
+                          CoilButtonTrack.light,
+                          _motion.fade,
+                          spatial: false,
+                        ),
                       ),
-                    ),
-                  ]),
-                  CoilButtonTrack.weight([
-                    .to(
-                      look.iconWeight,
-                      motion: _motionFor(
-                        CoilButtonTrack.weight,
-                        _motion.fade,
-                        spatial: false,
+                    ]),
+                    CoilButtonTrack.weight([
+                      .to(
+                        look.iconWeight,
+                        motion: _motionFor(
+                          CoilButtonTrack.weight,
+                          _motion.fade,
+                          spatial: false,
+                        ),
                       ),
-                    ),
-                  ]),
-                ],
-                builder: (context, value, _) {
-                  final labelColor = value(CoilButtonTrack.label);
-                  final spread = value(
-                    CoilButtonTrack.collapse,
-                  ).clamp(0.0, 1.0);
-                  return CustomPaint(
-                    painter: _ButtonSurfacePainter(
-                      fill: value(CoilButtonTrack.fill),
-                      spread: spread,
-                      radius: radius,
-                      border: style.border!.a == 0 ? null : style.border,
-                      relief: _relief(
-                        theme,
-                        style,
+                    ]),
+                  ],
+                  builder: (context, value, _) {
+                    final labelColor = value(CoilButtonTrack.label);
+                    final spread = value(
+                      CoilButtonTrack.collapse,
+                    ).clamp(0.0, 1.0);
+                    return CustomPaint(
+                      painter: _ButtonSurfacePainter(
                         fill: value(CoilButtonTrack.fill),
-                        disabled: disabled,
-                        hover: value(CoilButtonTrack.light).clamp(0.0, 1.0),
-                        press: widget.selected ? 1 : 1 - spread,
+                        spread: spread,
+                        radius: radius,
+                        border: style.border!.a == 0 ? null : style.border,
+                        relief: _relief(
+                          theme,
+                          style,
+                          fill: value(CoilButtonTrack.fill),
+                          disabled: disabled,
+                          hover: value(CoilButtonTrack.light).clamp(0.0, 1.0),
+                          press: widget.selected ? 1 : 1 - spread,
+                        ),
                       ),
-                    ),
-                    child: IconTheme(
-                      data: IconThemeData(
-                        size: iconSize,
-                        applyTextScaling: true,
-                        color: labelColor,
-                        weight: value(CoilButtonTrack.weight),
+                      child: IconTheme(
+                        data: IconThemeData(
+                          size: iconSize,
+                          applyTextScaling: true,
+                          color: labelColor,
+                          weight: value(CoilButtonTrack.weight),
+                        ),
+                        child: DefaultTextStyle(
+                          style: style.textStyle!.copyWith(color: labelColor),
+                          maxLines: 1,
+                          softWrap: false,
+                          // A label too long for the room ends in an
+                          // ellipsis, as platform buttons do.
+                          overflow: TextOverflow.ellipsis,
+                          child: iconOnly
+                              ? _iconContent(sizes, style)
+                              : _labelContent(sizes, style),
+                        ),
                       ),
-                      child: DefaultTextStyle(
-                        style: style.textStyle!.copyWith(color: labelColor),
-                        maxLines: 1,
-                        softWrap: false,
-                        // A label too long for the room ends in an
-                        // ellipsis, as platform buttons do.
-                        overflow: TextOverflow.ellipsis,
-                        child: iconOnly
-                            ? _iconContent(sizes, style)
-                            : _labelContent(sizes, style),
-                      ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

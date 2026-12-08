@@ -5,18 +5,21 @@ import 'package:coil/src/primitives/active_item.dart';
 import 'package:coil/src/primitives/layer.dart';
 import 'package:coil/src/primitives/motion_layer.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
-/// Which direction "nearest item" is resolved along.
+/// Which direction dead-space resolution measures along in a [CoilHoverRegion].
 enum CoilHoverAxis {
-  /// Horizontal strips (tabs): closest by left/width.
+  /// Horizontal strips (tabs, breadcrumbs): closest along x, breaking ties by
+  /// y.
   x,
 
-  /// Vertical lists (menus): closest by top/height.
+  /// Vertical lists (sidebars, menus): closest along y, breaking ties by x.
   y,
 
-  /// 2-D grids: closest by distance to each item's center.
+  /// 2-D grids (cards, calendars): closest by Euclidean distance to each
+  /// item's edges.
   xy,
 }
 
@@ -28,11 +31,13 @@ class CoilHoverState {
     required this.activeIndex,
     required this.session,
     required this.pointerInside,
+    this.activeSelected = false,
   });
 
   /// The lit item: under the pointer, or holding keyboard focus.
   ///
-  /// Null when none.
+  /// Null when none. Items without an explicit [CoilHoverItem.index] receive
+  /// a unique negative identifier.
   final int? activeIndex;
 
   /// Counts pointer entries.
@@ -45,43 +50,65 @@ class CoilHoverState {
   /// Whether a mouse is inside the region.
   final bool pointerInside;
 
+  /// Whether the lit item is marked [CoilHoverItem.selected].
+  final bool activeSelected;
+
   @override
   bool operator ==(Object other) =>
       other is CoilHoverState &&
       other.activeIndex == activeIndex &&
       other.session == session &&
-      other.pointerInside == pointerInside;
+      other.pointerInside == pointerInside &&
+      other.activeSelected == activeSelected;
 
   @override
-  int get hashCode => Object.hash(activeIndex, session, pointerInside);
+  int get hashCode =>
+      Object.hash(activeIndex, session, pointerInside, activeSelected);
 }
 
-/// Tracks which of its [CoilHoverItem]s is lit, for a list, a tab strip or
-/// a grid.
+/// Tracks which of its [CoilHoverItem]s is lit, for a list, sidebar, tab
+/// strip or grid.
 ///
 /// An item lights when a hovering pointer is over it, or when it holds
-/// keyboard focus. Touch never lights an item. Read the state with
-/// [CoilHoverRegion.maybeOf] from any descendant. The region paints
-/// nothing: put a [CoilHoverHighlight] (or your own [CoilMotionLayer]) between
-/// the region and the items.
+/// keyboard focus. Touch never lights an item.
+///
+/// For the common gliding highlight behind custom items, [CoilHoverHighlight]
+/// creates its own region automatically when none is above it:
 ///
 /// ```dart
-/// CoilHoverRegion(
-///   child: CoilHoverHighlight(
-///     child: Column(children: [
-///       for (final (i, label) in labels.indexed)
-///         CoilHoverItem(index: i, child: Text(label)),
-///     ]),
+/// CoilHoverHighlight(
+///   child: Column(
+///     children: [
+///       for (final item in items)
+///         CoilHoverItem(
+///           enabled: item.enabled,
+///           selected: item == current,
+///           builder: (context, active, _) =>
+///               MyRow(item: item, active: active),
+///         ),
+///     ],
 ///   ),
 /// )
 /// ```
+///
+/// Wrap with [CoilHoverRegion] explicitly when you need to read
+/// [CoilHoverRegion.maybeOf] without a [CoilHoverHighlight] (for a custom
+/// [CoilMotionLayer] or shared field hover), wire a [CoilActiveItemController],
+/// listen to [onActiveIndexChanged], use [hold], or place the region outside a
+/// scroll view while [CoilHoverHighlight] sits inside the scrolled content.
+///
+/// By default ([nearest] is true), gaps, disabled [CoilHoverItem]s and purely
+/// decorative elements between items split their space equally from edge to
+/// edge so the highlight glides to the next available item without dead space.
+/// Wrap independent interactive controls inside the region in
+/// [CoilHoverExclude] so hovering them does not light a neighbor.
 class CoilHoverRegion extends StatefulWidget {
   /// Creates a hover region.
   const CoilHoverRegion({
     required this.child,
     super.key,
     this.axis = CoilHoverAxis.y,
-    this.nearest = false,
+    this.nearest = true,
     this.followFocus = true,
     this.activeItem,
     this.onActiveIndexChanged,
@@ -94,12 +121,19 @@ class CoilHoverRegion extends StatefulWidget {
   /// The axis [nearest] measures along.
   final CoilHoverAxis axis;
 
-  /// Whether empty space between items lights the nearest one.
+  /// Whether gaps, disabled items and decorative widgets between items light
+  /// the nearest enabled item, splitting their space equally from edge to
+  /// edge.
   ///
-  /// Off by default: only the item under the pointer lights.
+  /// On by default. Empty space outside the span of the region's items, and
+  /// areas marked with [CoilHoverExclude] (or nested [CoilHoverRegion]s),
+  /// remain unlit. Set to false for strict hit testing where only the item
+  /// directly under the pointer lights.
   final bool nearest;
 
   /// Whether an item that gets keyboard focus lights.
+  ///
+  /// Individual items can override this with [CoilHoverItem.followFocus].
   final bool followFocus;
 
   /// Shares the lit item with a list's [CoilActiveItemController].
@@ -116,9 +150,19 @@ class CoilHoverRegion extends StatefulWidget {
   /// submenu it opened.
   final bool Function(Offset globalPosition)? hold;
 
+  static int _nextAutoId = -1;
+
+  /// Allocates a unique negative target identifier that never collides with
+  /// non-negative indices.
+  ///
+  /// Used internally by index-free [CoilHoverItem]s and by multi-section
+  /// components (such as sidebars) that share one hover region across
+  /// independent menus.
+  static int allocateId() => _nextAutoId--;
+
   /// The nearest region's state, if any.
   static CoilHoverState? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_CoilHoverScope>()?.state;
+      InheritedModel.inheritFrom<_CoilHoverScope>(context)?.state;
 
   @override
   State<CoilHoverRegion> createState() => _CoilHoverRegionState();
@@ -126,16 +170,25 @@ class CoilHoverRegion extends StatefulWidget {
 
 class _CoilHoverRegionState extends State<CoilHoverRegion> {
   final _items = <int, _CoilHoverItemState>{};
+  final _exclusions = <BuildContext>{};
   final _focused = <int>{};
   int? _activeIndex;
   int _session = 0;
   bool _pointerInside = false;
   bool _sessionPending = false;
+  Offset? _lastLocalPosition;
+  bool _syncScheduled = false;
+  bool _reevaluateScheduled = false;
+
+  _CoilHoverRegionState? _parentRegion;
 
   CoilHoverState get _state => CoilHoverState(
     activeIndex: _activeIndex,
     session: _session,
     pointerInside: _pointerInside,
+    activeSelected:
+        _activeIndex != null &&
+        (_items[_activeIndex]?.widget.selected ?? false),
   );
 
   void _register(int index, _CoilHoverItemState item) => _items[index] = item;
@@ -144,9 +197,38 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
     if (_items[index] != item) return;
     _items.remove(index);
     _focused.remove(index);
-    // Called during unmount: no setState. The next build sees the cleared
-    // index.
-    if (_activeIndex == index) _activeIndex = null;
+    // Called during unmount or dependency change: never setState
+    // synchronously.
+    if (_activeIndex == index) {
+      _activeIndex = null;
+      if (_pointerInside) _scheduleReevaluate();
+    }
+  }
+
+  void _addExclusion(BuildContext exclude) => _exclusions.add(exclude);
+
+  void _removeExclusion(BuildContext exclude) => _exclusions.remove(exclude);
+
+  void _scheduleSync() {
+    if (_syncScheduled || !mounted) return;
+    _syncScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _scheduleReevaluate() {
+    if (_reevaluateScheduled || !mounted) return;
+    _reevaluateScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _reevaluateScheduled = false;
+      if (!mounted) return;
+      final next = _pointerInside && _lastLocalPosition != null
+          ? (_hitTest(_lastLocalPosition!) ?? _focusLitIndex)
+          : _focusLitIndex;
+      _setActive(next);
+    });
   }
 
   /// Lights [index] (or nothing).
@@ -181,26 +263,91 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   int? _hitTest(Offset position) {
     final region = context.findRenderObject();
     if (region is! RenderBox) return null;
-    int? best;
-    var bestDistance = double.infinity;
+
+    Rect? bounds;
+    final enabledRects = <(int, Rect)>[];
+
     for (final MapEntry(key: index, value: item) in _items.entries) {
-      if (!item.widget.enabled) continue;
       // Between frames layout is clean, so the items' boxes are current.
       final box = item.context.findRenderObject();
-      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      if (box is! RenderBox ||
+          !box.attached ||
+          !box.hasSize ||
+          box.size.isEmpty) {
+        continue;
+      }
       final rect = MatrixUtils.transformRect(
         box.getTransformTo(region),
         Offset.zero & box.size,
       );
+      bounds = bounds == null ? rect : bounds.expandToInclude(rect);
+      if (!item.widget.enabled) continue;
       if (rect.contains(position)) return index;
-      if (!widget.nearest) continue;
-      final distance = switch (widget.axis) {
-        CoilHoverAxis.x => (position.dx - rect.center.dx).abs(),
-        CoilHoverAxis.y => (position.dy - rect.center.dy).abs(),
-        CoilHoverAxis.xy => (position - rect.center).distance,
+      enabledRects.add((index, rect));
+    }
+
+    if (!widget.nearest || bounds == null || enabledRects.isEmpty) return null;
+
+    // Only fill dead space within the span of the region's registered items,
+    // so empty whitespace past the ends (e.g. a ListView tail or a full-width
+    // Row) doesn't light an item from afar.
+    final inSpan = switch (widget.axis) {
+      CoilHoverAxis.x =>
+        position.dx >= bounds.left && position.dx <= bounds.right,
+      CoilHoverAxis.y =>
+        position.dy >= bounds.top && position.dy <= bounds.bottom,
+      CoilHoverAxis.xy => bounds.contains(position),
+    };
+    if (!inSpan) return null;
+
+    // Independent interactive controls and nested hover regions are not dead
+    // space.
+    for (final exclude in _exclusions) {
+      if (!exclude.mounted) continue;
+      final box = exclude.findRenderObject();
+      if (box is! RenderBox ||
+          !box.attached ||
+          !box.hasSize ||
+          box.size.isEmpty) {
+        continue;
+      }
+      final rect = MatrixUtils.transformRect(
+        box.getTransformTo(region),
+        Offset.zero & box.size,
+      );
+      if (rect.contains(position)) return null;
+    }
+
+    // Measure distance to each item's nearest edge so dead space (gaps,
+    // disabled items, separators, static labels) splits equally between
+    // adjacent available items regardless of their sizes.
+    int? best;
+    var bestPrimary = double.infinity;
+    var bestSecondary = double.infinity;
+    for (final (index, rect) in enabledRects) {
+      final dx = position.dx < rect.left
+          ? rect.left - position.dx
+          : position.dx > rect.right
+          ? position.dx - rect.right
+          : 0.0;
+      final dy = position.dy < rect.top
+          ? rect.top - position.dy
+          : position.dy > rect.bottom
+          ? position.dy - rect.bottom
+          : 0.0;
+      final (primary, secondary) = switch (widget.axis) {
+        CoilHoverAxis.x => (dx, dy),
+        CoilHoverAxis.y => (dy, dx),
+        CoilHoverAxis.xy => (Offset(dx, dy).distance, 0.0),
       };
-      if (distance < bestDistance) {
-        bestDistance = distance;
+      final closer =
+          primary < bestPrimary ||
+          (primary == bestPrimary &&
+              (secondary < bestSecondary ||
+                  (secondary == bestSecondary && index == _activeIndex)));
+      if (closer) {
+        bestPrimary = primary;
+        bestSecondary = secondary;
         best = index;
       }
     }
@@ -212,12 +359,14 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   void _onEnter(PointerEnterEvent event) {
     if (!CoilInputModality.canHover(event.kind)) return;
     _sessionPending = true;
+    _lastLocalPosition = event.localPosition;
     if (!_pointerInside) setState(() => _pointerInside = true);
   }
 
   void _onHover(PointerHoverEvent event) {
     if (!CoilInputModality.canHover(event.kind)) return;
     if (!_pointerInside) _onEnter(PointerEnterEvent.fromMouseEvent(event));
+    _lastLocalPosition = event.localPosition;
     if (widget.hold?.call(event.position) ?? false) return;
     // Over empty space the highlight leaves, unless an item holds keyboard
     // focus.
@@ -226,6 +375,7 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
 
   void _onExit(PointerExitEvent event) {
     if (!_pointerInside) return;
+    _lastLocalPosition = null;
     setState(() => _pointerInside = false);
     if (widget.hold?.call(event.position) ?? false) return;
     _setActive(_focusLitIndex);
@@ -233,12 +383,18 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
 
   /// The focused item, if focus should light it: only while the keyboard
   /// drives focus, never after a tap or click.
-  int? get _focusLitIndex =>
-      widget.followFocus &&
-          _focused.isNotEmpty &&
-          CoilInputModality.instance.value == CoilModality.keyboard
-      ? _focused.last
-      : null;
+  int? get _focusLitIndex {
+    if (_focused.isEmpty ||
+        CoilInputModality.instance.value != CoilModality.keyboard) {
+      return null;
+    }
+    for (final index in _focused.toList().reversed) {
+      final item = _items[index];
+      if (item == null) continue;
+      if (item.widget.followFocus ?? widget.followFocus) return index;
+    }
+    return null;
+  }
 
   void _onModality() {
     if (!mounted || _pointerInside) return;
@@ -254,6 +410,21 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Register as an exclusion in any enclosing hover region so nested hover
+    // regions don't leak into an outer region's dead-space snapping.
+    final suspended = CoilHoverSuspend._of(context);
+    final parent = suspended
+        ? null
+        : context.getInheritedWidgetOfExactType<_CoilHoverScope>()?.region;
+    if (parent != _parentRegion) {
+      _parentRegion?._removeExclusion(context);
+      _parentRegion = parent?.._addExclusion(context);
+    }
+  }
+
+  @override
   void didUpdateWidget(CoilHoverRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeItem != widget.activeItem) {
@@ -265,13 +436,17 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
 
   @override
   void dispose() {
+    _parentRegion?._removeExclusion(context);
     widget.activeItem?.removeListener(_onController);
     CoilInputModality.instance.removeListener(_onModality);
     super.dispose();
   }
 
   void _onItemFocusChange(int index, bool focused) {
+    final item = _items[index];
+    final follow = item?.widget.followFocus ?? widget.followFocus;
     if (focused) {
+      if (!follow) return;
       _focused.add(index);
       if (_focusLitIndex case final lit?) _setActive(lit);
     } else {
@@ -293,20 +468,43 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   );
 }
 
-/// The default gliding highlight for a [CoilHoverRegion]: a fill behind the
-/// lit item that glides between items and fades in where a new hover
-/// starts.
+/// The gliding highlight for a group of [CoilHoverItem]s: a fill behind the
+/// lit item that glides between items and fades in where a new hover starts.
 ///
-/// Put it between the region and the items. It hosts the region's
-/// [CoilMotionLayer], so pass any other decorations that share the layer
-/// (selection blocks, a focus ring) as [background] and [foreground].
-/// Inside a scroll view, put it in the scrolled content so the highlight
-/// moves with the rows.
+/// Works standalone — when no [CoilHoverRegion] is above it (or when [axis],
+/// [nearest], or [followFocus] is specified), it creates its own region with
+/// dead-space reduction enabled by default:
+///
+/// ```dart
+/// CoilHoverHighlight(
+///   child: Column(
+///     children: [
+///       for (final item in items)
+///         CoilHoverItem(
+///           enabled: item.enabled,
+///           selected: item == current,
+///           builder: (context, active, _) =>
+///               MyRow(item: item, active: active),
+///         ),
+///     ],
+///   ),
+/// )
+/// ```
+///
+/// When placed inside an explicit [CoilHoverRegion] (without specifying [axis],
+/// [nearest], or [followFocus]), it pairs with that region instead. It hosts
+/// the region's [CoilMotionLayer], so pass any other decorations that share
+/// the layer (selection blocks, a focus ring) as [background] and
+/// [foreground]. Inside a scroll view, put it in the scrolled content so the
+/// highlight moves with the rows.
 class CoilHoverHighlight extends StatelessWidget {
   /// Creates the highlight.
   const CoilHoverHighlight({
     required this.child,
     super.key,
+    this.axis,
+    this.nearest,
+    this.followFocus,
     this.color,
     this.radius,
     this.background = const [],
@@ -319,6 +517,25 @@ class CoilHoverHighlight extends StatelessWidget {
 
   /// The items.
   final Widget child;
+
+  /// The axis dead-space resolution measures along when this widget creates
+  /// its own [CoilHoverRegion].
+  ///
+  /// Specifying this (or [nearest] / [followFocus]) creates a new
+  /// [CoilHoverRegion] even if an ancestor region exists.
+  final CoilHoverAxis? axis;
+
+  /// Whether dead space between items lights the nearest enabled item when
+  /// this widget creates its own [CoilHoverRegion].
+  ///
+  /// Defaults to true when creating a region.
+  final bool? nearest;
+
+  /// Whether keyboard focus lights items when this widget creates its own
+  /// [CoilHoverRegion].
+  ///
+  /// Defaults to true when creating a region.
+  final bool? followFocus;
 
   /// The fill; the theme's `hover` tint when null.
   final Color? color;
@@ -340,39 +557,80 @@ class CoilHoverHighlight extends StatelessWidget {
   /// Defaults to `quick`.
   final Motion? glideMotion;
 
-  /// The items that are selected.
+  /// The indices of items that are selected.
   ///
-  /// Where the highlight is on one of them it takes [selectedColor], so a
-  /// hovered selected item is not the grey wash over the selection.
+  /// Where the highlight is on one of them (or on a [CoilHoverItem] with
+  /// `selected: true`), it takes [selectedColor] so a hovered selected item is
+  /// not the grey wash over the selection.
   final Set<int> selected;
 
   /// The highlight's fill on a selected item; the theme's
   /// `selection.hover` when null.
   final Color? selectedColor;
 
+  /// Whether an ancestor [CoilHoverHighlight] is already serving the nearest
+  /// enclosing [CoilHoverRegion].
+  static bool hasAncestor(BuildContext context) {
+    final region = context
+        .getInheritedWidgetOfExactType<_CoilHoverScope>()
+        ?.region;
+    if (region == null) return false;
+    return context
+            .getInheritedWidgetOfExactType<_CoilHoverHighlightScope>()
+            ?.region ==
+        region;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final state = CoilHoverRegion.maybeOf(context);
+    final ancestorRegion = context
+        .getInheritedWidgetOfExactType<_CoilHoverScope>()
+        ?.region;
+    final ancestorHighlight = context
+        .getInheritedWidgetOfExactType<_CoilHoverHighlightScope>();
+    final wantsOwnRegion =
+        axis != null ||
+        nearest != null ||
+        followFocus != null ||
+        ancestorRegion == null ||
+        ancestorHighlight?.region == ancestorRegion;
+
+    if (wantsOwnRegion) {
+      return CoilHoverRegion(
+        axis: axis ?? CoilHoverAxis.y,
+        nearest: nearest ?? true,
+        followFocus: followFocus ?? true,
+        child: Builder(builder: _buildLayer),
+      );
+    }
+    return _buildLayer(context);
+  }
+
+  Widget _buildLayer(BuildContext context) {
+    final scope = InheritedModel.inheritFrom<_CoilHoverScope>(context);
+    final state = scope?.state;
     final theme = CoilTheme.of(context);
     final tokens = CoilTheme.motionOf(context, override: motion);
-    return CoilMotionLayer(
+    final active = state?.activeIndex;
+    final isSelected =
+        active != null &&
+        ((state?.activeSelected ?? false) || selected.contains(active));
+    final layer = CoilMotionLayer(
       background: [
         ...background,
         CoilHighlight(
           key: const ValueKey('CoilHoverHighlight'),
           debugLabel: 'CoilHoverHighlight',
-          target: state?.activeIndex,
+          target: active,
           session: state?.session ?? 0,
           motion: glideMotion ?? tokens.quick,
           exitMotion: tokens.quickExit,
           exitTravelMotion: tokens.standard,
           fade: tokens.fade,
           decoration: ShapeDecoration(
-            color: switch (state?.activeIndex) {
-              final index? when selected.contains(index) =>
-                selectedColor ?? theme.colors.selection.hover,
-              _ => color ?? theme.colors.hover,
-            },
+            color: isSelected
+                ? (selectedColor ?? theme.colors.selection.hover)
+                : (color ?? theme.colors.hover),
             shape: RoundedSuperellipseBorder(
               borderRadius: BorderRadius.circular(
                 radius ?? CoilTheme.radiiOf(context).item,
@@ -384,10 +642,22 @@ class CoilHoverHighlight extends StatelessWidget {
       foreground: foreground,
       child: child,
     );
+    if (scope == null) return layer;
+    return _CoilHoverHighlightScope(region: scope.region, child: layer);
   }
 }
 
-class _CoilHoverScope extends InheritedWidget {
+class _CoilHoverHighlightScope extends InheritedWidget {
+  const _CoilHoverHighlightScope({required this.region, required super.child});
+
+  final _CoilHoverRegionState region;
+
+  @override
+  bool updateShouldNotify(_CoilHoverHighlightScope oldWidget) =>
+      oldWidget.region != region;
+}
+
+class _CoilHoverScope extends InheritedModel<int> {
   const _CoilHoverScope({
     required this.region,
     required this.state,
@@ -400,38 +670,107 @@ class _CoilHoverScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_CoilHoverScope oldWidget) =>
       oldWidget.state != state;
+
+  @override
+  bool updateShouldNotifyDependent(
+    _CoilHoverScope oldWidget,
+    Set<int> dependencies,
+  ) {
+    final prev = oldWidget.state.activeIndex;
+    final next = state.activeIndex;
+    if (prev == next) return false;
+    return (prev != null && dependencies.contains(prev)) ||
+        (next != null && dependencies.contains(next));
+  }
 }
 
-/// One item of a [CoilHoverRegion].
+class _CoilHoverItemScope extends InheritedWidget {
+  const _CoilHoverItemScope({required this.active, required super.child});
+
+  final bool active;
+
+  @override
+  bool updateShouldNotify(_CoilHoverItemScope oldWidget) =>
+      oldWidget.active != active;
+}
+
+/// One item of a [CoilHoverRegion] or [CoilHoverHighlight].
 ///
-/// Registers [child] under [index] for hit testing and for the painters of
-/// the nearest [CoilMotionLayer]. Focus inside it lights it too.
+/// Registers its content for hit testing and for the painters of the nearest
+/// [CoilMotionLayer]. Omit [index] for custom lists and multi-section layouts
+/// so each item receives a unique identifier automatically without index
+/// bookkeeping; pass [index] when coordinating with [CoilActiveItemController],
+/// [CoilSelectionBlocks], or an indexed [CoilHighlight].
+///
+/// Read whether this item is lit via [builder] or [CoilHoverItem.isActiveOf] —
+/// only the items whose lit state changes rebuild when the pointer moves.
 class CoilHoverItem extends StatefulWidget {
   /// Creates a hover item.
   const CoilHoverItem({
-    required this.index,
-    required this.child,
     super.key,
+    this.index,
     this.enabled = true,
-  });
+    this.selected = false,
+    this.followFocus,
+    this.builder,
+    this.child,
+  }) : assert(
+         child != null || builder != null,
+         'CoilHoverItem requires either child or builder.',
+       );
 
-  /// The item's position in the region.
+  /// The item's explicit position in the region, if coordinating by index.
   ///
-  /// Indices must be unique per region.
-  final int index;
+  /// When non-null, indices must be unique per region. When null, a unique
+  /// negative identifier is allocated automatically so items across separate
+  /// sections can share one region freely.
+  final int? index;
 
   /// Whether the pointer can light this item.
   ///
-  /// A disabled item stays registered (so measurements stay stable) but is
-  /// skipped by hit tests.
+  /// A disabled item stays registered so its space participates in dead-space
+  /// splitting (sharing equally with adjacent available items when
+  /// [CoilHoverRegion.nearest] is true) and measurements stay stable, while
+  /// never lighting itself.
   final bool enabled;
 
-  /// The item.
-  final Widget child;
+  /// Whether this item is selected.
+  ///
+  /// When lit, [CoilHoverHighlight] paints [CoilHoverHighlight.selectedColor]
+  /// (defaulting to `selection.hover`) instead of the neutral hover tint.
+  final bool selected;
 
-  /// Whether the item at [context] is the region's lit item.
+  /// Overrides [CoilHoverRegion.followFocus] for this item.
+  ///
+  /// Null inherits the region's setting.
+  final bool? followFocus;
+
+  /// Builds the item with whether it is currently lit.
+  ///
+  /// Rebuilds only when this item's lit state changes.
+  final ValueWidgetBuilder<bool>? builder;
+
+  /// The item's content, or the static child passed to [builder].
+  final Widget? child;
+
+  /// Whether the enclosing [CoilHoverItem] is the region's lit item.
+  ///
+  /// Rebuilds only when that item's lit state changes.
+  static bool isActiveOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_CoilHoverItemScope>()
+          ?.active ??
+      false;
+
+  /// Whether the item at [index] in the nearest [CoilHoverRegion] is lit.
+  ///
+  /// Prefer [isActiveOf] or [builder] when inside a [CoilHoverItem].
   static bool isActive(BuildContext context, int index) =>
-      CoilHoverRegion.maybeOf(context)?.activeIndex == index;
+      InheritedModel.inheritFrom<_CoilHoverScope>(
+        context,
+        aspect: index,
+      )?.state.activeIndex ==
+      index;
 
   @override
   State<CoilHoverItem> createState() => _CoilHoverItemState();
@@ -439,44 +778,171 @@ class CoilHoverItem extends StatefulWidget {
 
 class _CoilHoverItemState extends State<CoilHoverItem> {
   _CoilHoverRegionState? _region;
+  int? _autoId;
+
+  int get _effectiveIndex =>
+      widget.index ?? (_autoId ??= CoilHoverRegion.allocateId());
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final region = context
-        .getInheritedWidgetOfExactType<_CoilHoverScope>()
-        ?.region;
+    final suspended = CoilHoverSuspend._of(context);
+    final region = suspended
+        ? null
+        : context.getInheritedWidgetOfExactType<_CoilHoverScope>()?.region;
     if (region != _region) {
-      _region?._unregister(widget.index, this);
-      _region = region?.._register(widget.index, this);
+      _region?._unregister(_effectiveIndex, this);
+      _region = region?.._register(_effectiveIndex, this);
     }
   }
 
   @override
   void didUpdateWidget(CoilHoverItem oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.index != widget.index) {
+    final oldIndex = oldWidget.index ?? _autoId;
+    final newIndex = _effectiveIndex;
+    if (oldIndex != null && oldIndex != newIndex) {
       _region
-        ?.._unregister(oldWidget.index, this)
-        .._register(widget.index, this);
+        ?.._unregister(oldIndex, this)
+        .._register(newIndex, this);
+    }
+    if (oldWidget.selected != widget.selected &&
+        _region?._activeIndex == newIndex) {
+      _region?._scheduleSync();
+    }
+    if (oldWidget.enabled != widget.enabled) {
+      if (!widget.enabled && _region?._activeIndex == newIndex) {
+        _region?._scheduleReevaluate();
+      } else if (widget.enabled && (_region?._pointerInside ?? false)) {
+        _region?._scheduleReevaluate();
+      }
+    }
+    if (oldWidget.followFocus != widget.followFocus &&
+        widget.followFocus == false &&
+        (_region?._focused.remove(newIndex) ?? false)) {
+      _region?._scheduleReevaluate();
     }
   }
 
   @override
   void dispose() {
-    _region?._unregister(widget.index, this);
+    final index = widget.index ?? _autoId;
+    if (index != null) _region?._unregister(index, this);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      includeSemantics: false,
-      onFocusChange: (focused) =>
-          _region?._onItemFocusChange(widget.index, focused),
-      child: CoilMotionTarget(index: widget.index, child: widget.child),
+    final index = _effectiveIndex;
+    final active =
+        InheritedModel.inheritFrom<_CoilHoverScope>(
+          context,
+          aspect: index,
+        )?.state.activeIndex ==
+        index;
+    final content =
+        widget.builder?.call(context, active, widget.child) ?? widget.child!;
+    return _CoilHoverItemScope(
+      active: active,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (focused) => _region?._onItemFocusChange(index, focused),
+        child: CoilMotionTarget(index: index, child: content),
+      ),
     );
   }
+}
+
+/// Marks [child] as an independent interactive area inside a [CoilHoverRegion]
+/// so dead-space snapping ([CoilHoverRegion.nearest]) does not light a
+/// neighboring [CoilHoverItem] while the pointer rests on it.
+///
+/// Use this around interactive controls that sit between hover items without
+/// participating in the gliding highlight — such as a collapsible section
+/// header, a group header's icon button, a search input, or an open accordion
+/// panel. Disabled controls and purely decorative elements (dividers, static
+/// headings, spacing) should not be wrapped, or pass `excluding: false`, so
+/// their space continues to split equally between adjacent available items.
+///
+/// A [CoilHoverExclude] inside an enabled [CoilHoverItem] (such as an action
+/// button inside a hovered row) never suppresses that item's direct hover.
+class CoilHoverExclude extends StatefulWidget {
+  /// Creates a hover exclusion.
+  const CoilHoverExclude({
+    required this.child,
+    super.key,
+    this.excluding = true,
+  });
+
+  /// Whether [child] is excluded from dead-space snapping.
+  final bool excluding;
+
+  /// The widget to exclude.
+  final Widget child;
+
+  @override
+  State<CoilHoverExclude> createState() => _CoilHoverExcludeState();
+}
+
+class _CoilHoverExcludeState extends State<CoilHoverExclude> {
+  _CoilHoverRegionState? _region;
+
+  void _sync() {
+    final suspended = CoilHoverSuspend._of(context);
+    final next = widget.excluding && !suspended
+        ? context.getInheritedWidgetOfExactType<_CoilHoverScope>()?.region
+        : null;
+    if (next != _region) {
+      _region?._removeExclusion(context);
+      _region = next?.._addExclusion(context);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(CoilHoverExclude oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.excluding != widget.excluding) _sync();
+  }
+
+  @override
+  void dispose() {
+    _region?._removeExclusion(context);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Suspends descendant [CoilHoverItem] and [CoilHoverExclude] registration
+/// while [suspending] is true, used by collapsed `CoilCollapsible` regions
+/// whose children stay mounted at full layout size under a zero-height clip.
+class CoilHoverSuspend extends InheritedWidget {
+  /// Creates a hover suspension scope.
+  const CoilHoverSuspend({
+    required this.suspending,
+    required super.child,
+    super.key,
+  });
+
+  /// Whether descendant hover items and exclusions are suspended.
+  final bool suspending;
+
+  static bool _of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<CoilHoverSuspend>()
+          ?.suspending ??
+      false;
+
+  @override
+  bool updateShouldNotify(CoilHoverSuspend oldWidget) =>
+      oldWidget.suspending != suspending;
 }

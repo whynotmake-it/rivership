@@ -21,6 +21,38 @@ CoilButton(onPressed: save, child: const Text('Save'))
 - Visible text and icons are `Widget` slots (`child`, `leading`, `label`). Pass `Text`, not `String`.
 - Each component's anatomy, sizes, and states are in `DESIGN.md` §14. Its import is `package:coil/<name>.dart`, such as `package:coil/button.dart`.
 
+## Hover and custom lists
+
+When building custom lists, sidebars, navigation bars, menus, toolbars, or grids, **use Coil's gliding hover primitives instead of per-item `MouseRegion` hover fills**:
+
+```dart
+CoilHoverHighlight(
+  child: Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final item in items)
+        CoilHoverItem(
+          enabled: item.enabled,
+          selected: item == current,
+          builder: (context, active, _) => CoilInteraction(
+            onPressed: item.enabled ? () => onSelect(item) : null,
+            builder: (context, states, _) => MyRow(
+              item: item,
+              active: active || states.contains(WidgetState.focused),
+            ),
+          ),
+        ),
+    ],
+  ),
+)
+```
+
+- **Standalone by default:** `CoilHoverHighlight` creates its own `CoilHoverRegion` when none is above it, and `CoilHoverItem` allocates a unique ID automatically when `index` is omitted — so items across separate widgets or sections share one gliding highlight with no index bookkeeping. Read the active state via `builder` or `CoilHoverItem.isActiveOf(context)` for targeted rebuilds.
+- **Dead-space reduction is on by default (`nearest: true`):** gaps, disabled `CoilHoverItem`s (`enabled: false`), and purely decorative widgets (separators, static headers, padding) split their space equally from edge to edge so hover glides to the next available item. `CoilSidebar` shares one hover across all its `CoilSidebarGroup`s and `CoilSidebarMenu`s automatically.
+- **Exclude independent controls:** wrap interactive non-item controls inside a region (like a custom toggle or panel body) in `CoilHoverExclude` so hovering them does not light a neighbor (`CoilButton`, `CoilInput`, `CoilSidebarAction`, collapsible `CoilSidebarGroup` headers, and nested `CoilHoverRegion`s already do this). Pass `nearest: false` for strict hit testing, and `axis: CoilHoverAxis.x` / `.xy` for strips and grids.
+- **Scroll views and custom layers:** put `CoilHoverHighlight` inside scrolled content so it moves with the rows. Wrap explicitly with `CoilHoverRegion` only when you need `CoilHoverRegion.maybeOf`, `activeItem`, `onActiveIndexChanged`, `hold`, or a custom `CoilMotionLayer`. See `doc/hover.md`.
+
 ## Theme
 
 Change things here before ejecting. Every layer below wraps a subtree.

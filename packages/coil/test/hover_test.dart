@@ -1,0 +1,550 @@
+import 'package:coil/coil.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'src/golden_sheet.dart';
+import 'src/paint_probe.dart';
+import 'src/test_icons.dart';
+
+const _hoverRed = Color(0xFFFF0000);
+const _selectedBlue = Color(0xFF0000FF);
+const _white = Color(0xFFFFFFFF);
+final _boundary = find.byKey(const ValueKey('boundary'));
+
+Widget _app(Widget child) => WidgetsApp(
+  color: const Color(0xFF000000),
+  builder: (context, _) => CoilTheme(
+    data: CoilThemeData.light.copyWith(tier: CoilTier.pointer),
+    child: RepaintBoundary(
+      key: const ValueKey('boundary'),
+      child: ColoredBox(
+        color: _white,
+        child: Align(alignment: Alignment.topLeft, child: child),
+      ),
+    ),
+  ),
+);
+
+void main() {
+  testWidgets(
+    'dead space between unequal items splits equally from edge to edge, '
+    'excludes independent controls, ignores trailing empty space, and '
+    'respects nearest: false',
+    (tester) async {
+      final activeByName = <String, bool>{};
+      final activeViaScope = <String, bool>{};
+
+      Widget row(String name, double height, {bool enabled = true}) =>
+          CoilHoverItem(
+            enabled: enabled,
+            builder: (context, active, _) {
+              activeByName[name] = active;
+              return Builder(
+                builder: (context) {
+                  activeViaScope[name] = CoilHoverItem.isActiveOf(context);
+                  return SizedBox(
+                    key: ValueKey('row-$name'),
+                    height: height,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(name),
+                    ),
+                  );
+                },
+              );
+            },
+          );
+
+      Widget buildList({bool nearest = true}) => _app(
+        SizedBox(
+          width: 240,
+          child: CoilHoverHighlight(
+            nearest: nearest,
+            color: _hoverRed,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Tall item (height 80) followed by disabled item (30) +
+                // decorative heading (30) before a short item (24).
+                // Total dead space is 60px: edge midpoint is 30px below A,
+                // whereas center-based distance would skew heavily toward C.
+                row('A', 80),
+                row('Disabled', 30, enabled: false),
+                const SizedBox(height: 30, child: Text('Section')),
+                row('C', 24),
+                const CoilHoverExclude(
+                  child: SizedBox(
+                    key: ValueKey('excluded'),
+                    height: 32,
+                    child: Text('Interactive toggle'),
+                  ),
+                ),
+                const CoilButton(
+                  key: ValueKey('disabled-button'),
+                  onPressed: null,
+                  child: Text('Disabled action'),
+                ),
+                row('D', 24),
+                // Empty space past the last registered item.
+                const SizedBox(key: ValueKey('tail'), height: 120),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildList());
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+
+      final rectA = tester.getRect(find.byKey(const ValueKey('row-A')));
+      final rectC = tester.getRect(find.byKey(const ValueKey('row-C')));
+      final rectD = tester.getRect(find.byKey(const ValueKey('row-D')));
+      final rectExcluded = tester.getRect(
+        find.byKey(const ValueKey('excluded')),
+      );
+      final rectDisabledBtn = tester.getRect(
+        find.byKey(const ValueKey('disabled-button')),
+      );
+      final rectTail = tester.getRect(find.byKey(const ValueKey('tail')));
+      final edgeMidpoint = (rectA.bottom + rectC.top) / 2;
+
+      // Hover A directly.
+      await mouse.moveTo(rectA.center);
+      await tester.pump();
+      expect(activeByName['A'], isTrue);
+      expect(activeViaScope['A'], isTrue);
+      final session = CoilHoverRegion.maybeOf(
+        tester.element(find.text('A')),
+      )!.session;
+
+      // Just above the edge midpoint (inside dead space): A stays active.
+      await mouse.moveTo(Offset(rectA.center.dx, edgeMidpoint - 2));
+      await tester.pump();
+      expect(activeByName['A'], isTrue);
+      expect(activeByName['C'], isFalse);
+
+      // Just below the edge midpoint: hover glides straight to C in the same
+      // session (no fade-out/fade-in reset).
+      await mouse.moveTo(Offset(rectA.center.dx, edgeMidpoint + 2));
+      await tester.pump();
+      expect(activeByName['A'], isFalse);
+      expect(activeByName['C'], isTrue);
+      expect(
+        CoilHoverRegion.maybeOf(tester.element(find.text('C')))!.session,
+        session,
+      );
+
+      // Over CoilHoverExclude: neither C nor D is lit.
+      await mouse.moveTo(rectExcluded.center);
+      await tester.pump();
+      expect(activeByName['C'], isFalse);
+      expect(activeByName['D'], isFalse);
+
+      // Over a disabled button outside any item: splits to nearest enabled (D).
+      await mouse.moveTo(
+        Offset(rectDisabledBtn.center.dx, rectDisabledBtn.bottom - 2),
+      );
+      await tester.pump();
+      expect(activeByName['D'], isTrue);
+
+      // Over trailing empty space past the last item: nothing is lit.
+      await mouse.moveTo(rectTail.center);
+      await tester.pump();
+      expect(activeByName['D'], isFalse);
+      expect(
+        CoilHoverRegion.maybeOf(tester.element(find.text('D')))!.activeIndex,
+        isNull,
+      );
+
+      // With nearest: false, dead space between A and C lights neither.
+      await tester.pumpWidget(buildList(nearest: false));
+      await mouse.moveTo(Offset(rectA.center.dx, edgeMidpoint - 2));
+      await tester.pump();
+      expect(activeByName['A'], isFalse);
+      expect(activeByName['C'], isFalse);
+      await mouse.moveTo(rectD.center);
+      await tester.pump();
+      expect(activeByName['D'], isTrue);
+    },
+  );
+
+  testWidgets(
+    'standalone CoilHoverHighlight uses selectedColor for selected items, '
+    'rebuilds only affected items, and isolates nested highlights',
+    (tester) async {
+      final builds = <String, int>{};
+      var firstSelected = false;
+      late StateSetter setOuterState;
+
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setOuterState = setState;
+              return SizedBox(
+                width: 240,
+                child: CoilHoverHighlight(
+                  color: _hoverRed,
+                  selectedColor: _selectedBlue,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final name in ['One', 'Two', 'Three'])
+                        CoilHoverItem(
+                          selected: name == 'One' && firstSelected,
+                          builder: (context, active, child) {
+                            builds[name] = (builds[name] ?? 0) + 1;
+                            return SizedBox(
+                              key: ValueKey('item-$name'),
+                              height: 36,
+                              child: child,
+                            );
+                          },
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(name),
+                          ),
+                        ),
+                      // Nested standalone highlight keeps its own region and
+                      // never leaks into the outer highlight.
+                      CoilHoverHighlight(
+                        axis: CoilHoverAxis.x,
+                        child: Row(
+                          children: [
+                            for (final tab in ['Left', 'Right'])
+                              Expanded(
+                                child: CoilHoverItem(
+                                  child: SizedBox(
+                                    key: ValueKey('tab-$tab'),
+                                    height: 32,
+                                    child: Center(child: Text(tab)),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+
+      Offset rightOf(String key) =>
+          tester.getRect(find.byKey(ValueKey(key))).centerRight -
+          const Offset(4, 0);
+
+      // Hover One: neutral hover color paints behind it.
+      await mouse.moveTo(rightOf('item-One'));
+      await settle(tester);
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, rightOf('item-One')),
+          _hoverRed,
+        ),
+        isTrue,
+      );
+
+      // Selecting One while hovered switches its highlight to selectedColor.
+      setOuterState(() => firstSelected = true);
+      await settle(tester);
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, rightOf('item-One')),
+          _selectedBlue,
+        ),
+        isTrue,
+      );
+
+      // Moving from One to Two rebuilds One and Two, not Three.
+      builds.clear();
+      await mouse.moveTo(rightOf('item-Two'));
+      await tester.pump();
+      expect(builds['One'], 1);
+      expect(builds['Two'], 1);
+      expect(builds['Three'], isNull);
+
+      // Moving into the nested CoilHoverHighlight clears the outer region and
+      // lights the nested item instead.
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('tab-Left'))),
+      );
+      await settle(tester);
+      expect(
+        CoilHoverRegion.maybeOf(tester.element(find.text('One')))!.activeIndex,
+        isNull,
+      );
+      expect(
+        CoilHoverRegion.maybeOf(tester.element(find.text('Left')))!.activeIndex,
+        isNotNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'CoilSidebar shares one gliding hover across groups, separators, static '
+    'labels, and disabled rows while excluding collapsible headers, header '
+    'actions, and collapsed groups',
+    (tester) async {
+      var archiveOpen = true;
+      late StateSetter setOuterState;
+
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, setState) {
+              setOuterState = setState;
+              return SizedBox(
+                width: 256,
+                height: 520,
+                child: CoilSidebar(
+                  children: [
+                    CoilSidebarGroup(
+                      label: const Text('Workspace'),
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('Chat'),
+                            selected: true,
+                            onPressed: () {},
+                          ),
+                          const CoilSidebarItem(label: Text('Archived')),
+                          CoilSidebarItem(
+                            label: const Text('Agents'),
+                            onPressed: () {},
+                          ),
+                        ],
+                      ),
+                    ),
+                    const CoilSidebarSeparator(),
+                    CoilSidebarGroup(
+                      label: const Text('Projects'),
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('Rivership'),
+                            actions: [
+                              CoilAction(
+                                label: const Text('Pin'),
+                                searchText: 'Pin',
+                                leading: const TestIcon(TestGlyph.plus),
+                                onPressed: () {},
+                              ),
+                            ],
+                            onPressed: () {},
+                          ),
+                          CoilSidebarItem(
+                            label: const Text('Motor'),
+                            onPressed: () {},
+                          ),
+                        ],
+                      ),
+                    ),
+                    CoilSidebarGroup(
+                      label: const Text('Archive'),
+                      expanded: archiveOpen,
+                      onExpandedChanged: (open) =>
+                          setState(() => archiveOpen = open),
+                      actions: [
+                        CoilSidebarAction(
+                          icon: const TestIcon(TestGlyph.plus),
+                          semanticLabel: 'New archive',
+                          onPressed: () {},
+                        ),
+                      ],
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('Old thread'),
+                            onPressed: () {},
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      bool isLit(String label) =>
+          CoilHoverItem.isActiveOf(tester.element(find.text(label)));
+      int sessionOf(String label) =>
+          CoilHoverRegion.maybeOf(tester.element(find.text(label)))!.session;
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+
+      final chatRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('Chat'),
+              matching: find.byType(CoilHoverItem),
+            )
+            .first,
+      );
+      final agentsRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('Agents'),
+              matching: find.byType(CoilHoverItem),
+            )
+            .first,
+      );
+      final rivershipRect = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('Rivership'),
+              matching: find.byType(CoilHoverItem),
+            )
+            .first,
+      );
+
+      // Hover Chat, then sweep across the disabled Archived row to Agents:
+      // upper half keeps Chat lit, lower half glides to Agents in one session.
+      await mouse.moveTo(chatRect.center);
+      await tester.pump();
+      expect(isLit('Chat'), isTrue);
+      final session = sessionOf('Chat');
+
+      final disabledMid = (chatRect.bottom + agentsRect.top) / 2;
+      await mouse.moveTo(Offset(chatRect.center.dx, disabledMid - 2));
+      await tester.pump();
+      expect(isLit('Chat'), isTrue);
+      await mouse.moveTo(Offset(chatRect.center.dx, disabledMid + 2));
+      await tester.pump();
+      expect(isLit('Agents'), isTrue);
+      expect(sessionOf('Agents'), session);
+
+      // Sweep across the separator and static "Projects" heading into group 2:
+      // shared hover glides directly from Agents to Rivership without reset.
+      final groupMid = (agentsRect.bottom + rivershipRect.top) / 2;
+      await mouse.moveTo(Offset(agentsRect.center.dx, groupMid - 2));
+      await tester.pump();
+      expect(isLit('Agents'), isTrue);
+      await mouse.moveTo(Offset(agentsRect.center.dx, groupMid + 2));
+      await tester.pump();
+      expect(isLit('Rivership'), isTrue);
+      expect(sessionOf('Rivership'), session);
+
+      // Hovering a row-level action button keeps its row lit.
+      await mouse.moveTo(rivershipRect.center);
+      await tester.pumpAndSettle();
+      await mouse.moveTo(tester.getCenter(find.bySemanticsLabel('Pin')));
+      await tester.pump();
+      expect(isLit('Rivership'), isTrue);
+
+      // Hovering the collapsible group toggle or its header action excludes
+      // dead-space snapping so neighboring rows do not falsely light.
+      await mouse.moveTo(tester.getCenter(find.text('Archive')));
+      await tester.pump();
+      expect(isLit('Motor'), isFalse);
+      expect(isLit('Old thread'), isFalse);
+
+      await mouse.moveTo(
+        tester.getCenter(find.bySemanticsLabel('New archive')),
+      );
+      await tester.pump();
+      expect(isLit('Motor'), isFalse);
+      expect(isLit('Old thread'), isFalse);
+
+      // Collapsing the Archive group suspends its hidden row so hovering below
+      // the header never lights Old thread.
+      final oldThreadCenter = tester.getCenter(find.text('Old thread'));
+      setOuterState(() => archiveOpen = false);
+      await tester.pumpAndSettle();
+      await mouse.moveTo(oldThreadCenter);
+      await tester.pump();
+      expect(isLit('Old thread'), isFalse);
+      expect(isLit('Motor'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'horizontal CoilHoverHighlight splits separators and disabled items '
+    'equally and leaves trailing width unlit',
+    (tester) async {
+      final active = <String, bool>{};
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 400,
+            child: CoilHoverHighlight(
+              axis: CoilHoverAxis.x,
+              child: Row(
+                children: [
+                  CoilHoverItem(
+                    builder: (context, lit, _) {
+                      active['Wide'] = lit;
+                      return const SizedBox(
+                        key: ValueKey('wide'),
+                        width: 120,
+                        height: 32,
+                        child: Text('Wide'),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 20, child: Center(child: Text('/'))),
+                  const CoilHoverItem(
+                    enabled: false,
+                    child: SizedBox(width: 40, height: 32, child: Text('Off')),
+                  ),
+                  CoilHoverItem(
+                    builder: (context, lit, _) {
+                      active['Short'] = lit;
+                      return const SizedBox(
+                        key: ValueKey('short'),
+                        width: 40,
+                        height: 32,
+                        child: Text('Short'),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(500, 500));
+
+      final wide = tester.getRect(find.byKey(const ValueKey('wide')));
+      final short = tester.getRect(find.byKey(const ValueKey('short')));
+      final midX = (wide.right + short.left) / 2;
+
+      await mouse.moveTo(Offset(midX - 2, wide.center.dy));
+      await tester.pump();
+      expect(active['Wide'], isTrue);
+      expect(active['Short'], isFalse);
+
+      await mouse.moveTo(Offset(midX + 2, wide.center.dy));
+      await tester.pump();
+      expect(active['Wide'], isFalse);
+      expect(active['Short'], isTrue);
+
+      // Trailing empty width past Short stays unlit.
+      await mouse.moveTo(Offset(short.right + 40, wide.center.dy));
+      await tester.pump();
+      expect(active['Short'], isFalse);
+    },
+  );
+}

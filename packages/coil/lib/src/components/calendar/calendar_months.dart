@@ -381,6 +381,7 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
         padding: EdgeInsets.symmetric(horizontal: widget.inset),
         child: CoilHoverRegion(
           axis: CoilHoverAxis.xy,
+          nearest: false,
           activeItem: current ? _active : null,
           followFocus: false,
           child: ListenableBuilder(

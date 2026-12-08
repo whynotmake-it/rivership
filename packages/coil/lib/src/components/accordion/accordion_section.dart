@@ -152,19 +152,21 @@ class AccordionSection<T> extends StatelessWidget {
             spatial: false,
           ),
           debugLabel: 'CoilAccordion.panel',
-          child: Semantics(
-            container: true,
-            explicitChildNodes: true,
-            // A region must be named; without a semanticLabel the panel is
-            // a plain container (Flutter asserts on an unnamed region).
-            role: item.semanticLabel == null ? null : SemanticsRole.region,
-            label: item.semanticLabel,
-            identifier: panelId,
-            child: Padding(
-              padding: style.panelPadding!,
-              child: DefaultTextStyle(
-                style: style.panelTextStyle!,
-                child: item.panel,
+          child: CoilHoverExclude(
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              // A region must be named; without a semanticLabel the panel is
+              // a plain container (Flutter asserts on an unnamed region).
+              role: item.semanticLabel == null ? null : SemanticsRole.region,
+              label: item.semanticLabel,
+              identifier: panelId,
+              child: Padding(
+                padding: style.panelPadding!,
+                child: DefaultTextStyle(
+                  style: style.panelTextStyle!,
+                  child: item.panel,
+                ),
               ),
             ),
           ),

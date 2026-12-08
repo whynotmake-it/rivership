@@ -1,0 +1,168 @@
+# Hover primitives
+
+Coil uses one gliding highlight per list, sidebar, menu, tab strip, or grid
+instead of per-item `MouseRegion` hover fills. The highlight tracks the active
+item across resizes and scrolls, fades in fresh on entry, glides smoothly
+between neighbors on `quick`, and never leaves a sticky state after touch.
+
+The same primitives Coil's own components use are public in
+`package:coil/coil.dart` (and `package:coil/primitives.dart`) so custom lists,
+nav bars, sidebars, and toolbars get identical behavior.
+
+## Quick start
+
+Wrap the group in `CoilHoverHighlight` and each interactive item in
+`CoilHoverItem`. You do not need to wrap in `CoilHoverRegion` or track integer
+indices:
+
+```dart
+CoilHoverHighlight(
+  child: Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final item in items)
+        CoilHoverItem(
+          enabled: item.enabled,
+          selected: item == current,
+          builder: (context, active, child) => CoilInteraction(
+            onPressed: item.enabled ? () => onSelect(item) : null,
+            builder: (context, states, _) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: DefaultTextStyle(
+                style: CoilTheme.textOf(context).body.copyWith(
+                  color: active || item == current
+                      ? CoilTheme.of(context).colors.foreground
+                      : CoilTheme.of(context).colors.mutedForeground,
+                ),
+                child: Text(item.label),
+              ),
+            ),
+          ),
+        ),
+    ],
+  ),
+)
+```
+
+- **No `CoilHoverRegion` wrapper needed:** `CoilHoverHighlight` creates its own
+  `CoilHoverRegion` automatically when none is above it (or when you pass
+  `axis`, `nearest`, or `followFocus`).
+- **No manual `index` needed:** omitting `index` allocates a unique identifier
+  automatically, so items in separate widgets or sections share one hover
+  without colliding.
+- **Targeted rebuilds:** `builder: (context, active, child)` and
+  `CoilHoverItem.isActiveOf(context)` rebuild only the two items whose lit state
+  changes when the pointer moves, not the entire list.
+- **Selected rows:** setting `selected: true` on `CoilHoverItem` tells
+  `CoilHoverHighlight` to paint `selection.hover` (or `selectedColor`) instead
+  of the neutral `hover` wash when that item is lit.
+
+## Reducing dead space
+
+`nearest` is `true` by default on `CoilHoverRegion` and standalone
+`CoilHoverHighlight`:
+
+- **Equal edge-to-edge sharing:** gaps, padding, disabled `CoilHoverItem`s
+  (`enabled: false`), and purely decorative widgets (separators, static section
+  headings, spacing) split their space equally from edge to edge between
+  adjacent enabled items — regardless of each item's size. Moving the pointer
+  across a disabled row or section divider glides straight to the next
+  available item instead of flickering off.
+- **Bounded to items:** empty space outside the bounding span of the registered
+  items (such as blank space past the last item in a `ListView` or trailing
+  width in a full-width `Row`) stays unlit.
+- **Axis:** pass `axis: CoilHoverAxis.x` for horizontal strips (tabs,
+  breadcrumbs, toolbars), `CoilHoverAxis.y` (default) for vertical lists, and
+  `CoilHoverAxis.xy` for 2-D grids.
+- **Strict hit testing:** pass `nearest: false` when only the item directly
+  under the pointer should light (for example, a date grid where hovering a
+  disabled date shouldn't highlight a distant date).
+
+### Excluding independent interactive controls
+
+Disabled controls and decorative elements are dead space, so they share space
+with neighboring items. **Independent interactive controls** that sit between
+items without participating in the gliding highlight (such as a collapsible
+section header, an icon button beside a heading, a search field, or an open
+accordion body) are not dead space — hovering them should show their own state
+without lighting a neighboring item.
+
+Wrap custom interactive controls in `CoilHoverExclude`:
+
+```dart
+CoilHoverExclude(
+  excluding: enabled, // disabled controls still share space
+  child: MyCustomToggle(...),
+)
+```
+
+- Coil's own `CoilButton`, `CoilInput`, `CoilSidebarAction`, collapsible
+  `CoilSidebarGroup` headers, `CoilSidebarCalloutStack`, open `CoilAccordion`
+  panels, and nested `CoilHoverRegion`s exclude themselves automatically.
+- A `CoilHoverExclude` **inside** an enabled `CoilHoverItem` (such as a hover
+  action button inside a sidebar row) never suppresses that item's own hover,
+  because direct hits on enabled items win first.
+- Collapsed `CoilCollapsible` subtrees automatically suspend descendant hover
+  items and exclusions so hidden rows never capture hover.
+
+## Sharing one hover across sections
+
+`CoilSidebar` wraps its scrolling content in one shared `CoilHoverRegion` and
+`CoilHoverHighlight`, so every `CoilSidebarGroup` and `CoilSidebarMenu` inside
+it shares the same gliding hover automatically — moving across static group
+labels, `CoilSidebarSeparator`s, padding, and disabled items glides directly to
+the next available row.
+
+You can do the same in any custom multi-section layout: put one
+`CoilHoverHighlight` around all sections and use index-free `CoilHoverItem`s in
+each child widget. If a nested section paints its own selection fill or focus
+ring against those targets, attach them to the shared layer with
+`CoilLayerContribution`:
+
+```dart
+CoilLayerContribution(
+  background: [selectionHighlight], // paints under the shared hover highlight
+  foreground: [focusRingHighlight], // paints over the rows
+  child: sectionRows,
+)
+```
+
+## Scroll views
+
+Put `CoilHoverHighlight` **inside** the scrolled content so the highlight
+scrolls with the items and clips cleanly to the scroll viewport:
+
+```dart
+SingleChildScrollView(
+  child: CoilHoverHighlight(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final item in items) CoilHoverItem(child: ...),
+      ],
+    ),
+  ),
+)
+```
+
+## Advanced composition with `CoilHoverRegion`
+
+Wrap explicitly with `CoilHoverRegion` when you need to:
+
+- read `CoilHoverRegion.maybeOf(context)` without the default
+  `CoilHoverHighlight` (for example, `CoilTabs` builds a custom
+  `CoilMotionLayer` with its own tab pill and hover pill, and `CoilInputGroup`
+  shares hover across fields without a background highlight);
+- sync with a `CoilActiveItemController` (`activeItem:`) for keyboard arrow
+  navigation and typeahead;
+- observe changes with `onActiveIndexChanged:`;
+- hold the active item while the pointer crosses a submenu safe triangle
+  (`hold:`); or
+- place `CoilHoverRegion` outside a scroll view while `CoilHoverHighlight` sits
+  inside the scrolled content.
+
+When coordinating by index with `CoilActiveItemController`,
+`CoilSelectionBlocks`, or an explicit `CoilHighlight(target:)`, pass unique
+non-negative `index:` values to `CoilHoverItem` (or allocate collision-free IDs
+with `CoilHoverRegion.allocateId()`).
