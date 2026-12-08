@@ -5,8 +5,8 @@ import 'package:motor/motor.dart';
 
 /// A demo with a settings panel: docked beside the demo on wide screens,
 /// sliding over it from the side on narrow ones.
-class PlaygroundLayout extends StatefulWidget {
-  const PlaygroundLayout({
+class SettingsLayout extends StatefulWidget {
+  const SettingsLayout({
     required this.body,
     required this.settings,
     super.key,
@@ -15,7 +15,7 @@ class PlaygroundLayout extends StatefulWidget {
 
   final Widget body;
 
-  /// The panel's sections, usually [PlaygroundSection]s.
+  /// The panel's sections, usually [SettingsSection]s.
   final List<Widget> settings;
 
   /// Key on the button that opens the panel on narrow screens.
@@ -27,10 +27,10 @@ class PlaygroundLayout extends StatefulWidget {
   static const panelWidth = 320.0;
 
   @override
-  State<PlaygroundLayout> createState() => _PlaygroundLayoutState();
+  State<SettingsLayout> createState() => _SettingsLayoutState();
 }
 
-class _PlaygroundLayoutState extends State<PlaygroundLayout> {
+class _SettingsLayoutState extends State<SettingsLayout> {
   var _open = false;
 
   @override
@@ -39,7 +39,7 @@ class _PlaygroundLayoutState extends State<PlaygroundLayout> {
     final motion = CoilTheme.motionOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final docked = constraints.maxWidth >= PlaygroundLayout.dockBreakpoint;
+        final docked = constraints.maxWidth >= SettingsLayout.dockBreakpoint;
         final panel = _Panel(
           onClose: docked ? null : () => setState(() => _open = false),
           children: widget.settings,
@@ -57,7 +57,7 @@ class _PlaygroundLayoutState extends State<PlaygroundLayout> {
                   ),
                 ),
                 child: SizedBox(
-                  width: PlaygroundLayout.panelWidth,
+                  width: SettingsLayout.panelWidth,
                   child: panel,
                 ),
               ),
@@ -66,7 +66,7 @@ class _PlaygroundLayoutState extends State<PlaygroundLayout> {
         }
         final width = (constraints.maxWidth - 40).clamp(
           0.0,
-          PlaygroundLayout.panelWidth,
+          SettingsLayout.panelWidth,
         );
         return Stack(
           fit: StackFit.expand,
@@ -194,8 +194,8 @@ class _Panel extends StatelessWidget {
 }
 
 /// A titled group of settings.
-class PlaygroundSection extends StatelessWidget {
-  const PlaygroundSection({
+class SettingsSection extends StatelessWidget {
+  const SettingsSection({
     required this.title,
     required this.children,
     super.key,
@@ -222,8 +222,8 @@ class PlaygroundSection extends StatelessWidget {
 }
 
 /// A label, an optional hint, and the control under them.
-class PlaygroundSetting extends StatelessWidget {
-  const PlaygroundSetting({
+class SettingRow extends StatelessWidget {
+  const SettingRow({
     required this.label,
     required this.child,
     super.key,
@@ -266,8 +266,8 @@ class PlaygroundSetting extends StatelessWidget {
 }
 
 /// A single choice out of a few, as a segmented control.
-class PlaygroundChoice<T> extends StatelessWidget {
-  const PlaygroundChoice({
+class SettingChoice<T> extends StatelessWidget {
+  const SettingChoice({
     required this.label,
     required this.value,
     required this.options,
@@ -283,7 +283,7 @@ class PlaygroundChoice<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
 
   @override
-  Widget build(BuildContext context) => PlaygroundSetting(
+  Widget build(BuildContext context) => SettingRow(
     label: label,
     hint: hint,
     // More than three segments don't fit the panel; those become a select.
@@ -319,8 +319,8 @@ class PlaygroundChoice<T> extends StatelessWidget {
 }
 
 /// An on/off setting with its label beside the switch.
-class PlaygroundToggle extends StatelessWidget {
-  const PlaygroundToggle({
+class SettingToggle extends StatelessWidget {
+  const SettingToggle({
     required this.label,
     required this.value,
     required this.onChanged,
@@ -349,7 +349,9 @@ class PlaygroundToggle extends StatelessWidget {
 
   Widget _toggleRow(CoilTextTheme text) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: hint == null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
         Expanded(
           child: Column(
@@ -375,8 +377,8 @@ class PlaygroundToggle extends StatelessWidget {
 }
 
 /// A continuous or stepped value.
-class PlaygroundSlider extends StatelessWidget {
-  const PlaygroundSlider({
+class SettingSlider extends StatelessWidget {
+  const SettingSlider({
     required this.label,
     required this.value,
     required this.min,
@@ -386,10 +388,15 @@ class PlaygroundSlider extends StatelessWidget {
     super.key,
     this.hint,
     this.divisions,
+    this.marker,
   });
 
   final String label;
   final String? hint;
+
+  /// A dot before the label, in the color the setting is drawn in on the
+  /// stage, so the two read as one.
+  final Color? marker;
   final double value;
   final double min;
   final double max;
@@ -410,7 +417,25 @@ class PlaygroundSlider extends StatelessWidget {
           max: max,
           divisions: divisions,
           size: CoilSize.compact,
-          label: Text(label),
+          label: switch (marker) {
+            final marker? => Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                SizedBox.square(
+                  dimension: 8,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: marker,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+              ],
+            ),
+            null => Text(label),
+          },
           valueBuilder: (context, value) => Text(format(value)),
           semanticFormatter: format,
           semanticLabel: label,
@@ -427,8 +452,8 @@ class PlaygroundSlider extends StatelessWidget {
 
 /// One-tap presets that set several settings at once; the preset matching
 /// the current values shows selected.
-class PlaygroundPresets<T> extends StatelessWidget {
-  const PlaygroundPresets({
+class SettingPresets<T> extends StatelessWidget {
+  const SettingPresets({
     required this.presets,
     required this.selected,
     required this.onPick,

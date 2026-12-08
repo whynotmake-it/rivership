@@ -25,18 +25,21 @@ class OnboardingDemo extends StatefulWidget {
 
 @immutable
 class _Goal {
-  const _Goal(this.id, this.title, this.icon);
+  const _Goal(this.id, this.title, this.icon, this.phrase);
 
   final String id;
   final String title;
   final IconData icon;
+
+  /// How the assistant names it in a sentence, such as "an AI assistant".
+  final String phrase;
 }
 
 const _goals = [
-  _Goal('assistant', 'AI assistant', LucideIcons.sparkles),
-  _Goal('team', 'Team chat', LucideIcons.hash),
-  _Goal('support', 'Support inbox', LucideIcons.lifeBuoy),
-  _Goal('community', 'Community', LucideIcons.users),
+  _Goal('assistant', 'AI assistant', LucideIcons.sparkles, 'an AI assistant'),
+  _Goal('team', 'Team chat', LucideIcons.hash, 'a team chat'),
+  _Goal('support', 'Support inbox', LucideIcons.lifeBuoy, 'a support inbox'),
+  _Goal('community', 'Community', LucideIcons.users, 'a community'),
 ];
 
 const _accents = <(String, Color)>[
@@ -111,8 +114,8 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
         orElse: () => _goals.first,
       );
       _reply(
-        'Hi! A ${goal.title.toLowerCase()} in ${_accents[_accent].$1}, '
-        'nice. Ask me anything.',
+        'Hi! ${goal.phrase[0].toUpperCase()}${goal.phrase.substring(1)} in '
+        '${_accents[_accent].$1.toLowerCase()}, nice. Ask me anything.',
       );
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(next));
@@ -307,6 +310,10 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
           onXray: () => setState(() => _xray = !_xray),
         ),
       ),
+      SliverPadding(
+        padding: pad.copyWith(top: 16),
+        sliver: const SliverToBoxAdapter(child: _Note()),
+      ),
       section(
         index: 0,
         title: 'What are you building?',
@@ -488,6 +495,50 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
   );
 }
 
+/// Why this page is a `CustomTurnScrollView`, above the first step.
+class _Note extends StatelessWidget {
+  const _Note();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = CoilTheme.of(context).colors;
+    final text = CoilTheme.textOf(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.border),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                LucideIcons.layers,
+                size: 15,
+                color: colors.mutedForeground,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'This page mixes headers, a grid, a list, and a chat inside '
+                'one CustomTurnScrollView. Use it for short feeds that need '
+                'custom slivers, and TurnScrollView for long chats.',
+                style: text.muted.caption,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Outlines [sliver] and names it while the x-ray is on.
 class _Xray extends StatelessWidget {
   const _Xray({
@@ -588,7 +639,14 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
     final big = (1 - t * 1.8).clamp(0.0, 1.0);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Color.lerp(colors.selection.fill, colors.surfaces[1], t),
+        color: Color.lerp(
+          Color.alphaBlend(
+            colors.brand.withValues(alpha: 0.1),
+            colors.background,
+          ),
+          colors.surfaces[1],
+          t,
+        ),
         border: Border(
           bottom: BorderSide(
             color: colors.border.withValues(alpha: colors.border.a * t),
@@ -833,7 +891,10 @@ class _GoalCard extends StatelessWidget {
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: selected
-                  ? Color.lerp(colors.surfaces[1], colors.selection.fill, 0.6)
+                  ? Color.alphaBlend(
+                      colors.brand.withValues(alpha: 0.08),
+                      colors.surfaces[1],
+                    )
                   : states.contains(WidgetState.hovered)
                   ? colors.hover
                   : colors.surfaces[1],

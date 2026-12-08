@@ -2,10 +2,7 @@ import 'package:coil/coil.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:turns_example/src/demos/ai_assistant_demo.dart';
-import 'package:turns_example/src/demos/imessage_demo.dart';
-import 'package:turns_example/src/demos/slack_demo.dart';
-import 'package:turns_example/src/demos/whatsapp_demo.dart';
+import 'package:turns_example/src/showcases/assistant_showcase.dart';
 
 const _screen = Size(390, 844);
 const _keyboardHeight = 300.0;
@@ -54,12 +51,7 @@ Future<void> _frames(WidgetTester tester, int count) async {
 }
 
 void main() {
-  final demos = <String, Widget>{
-    'AI assistant': const AiAssistantDemo(),
-    'iMessage': const IMessageDemo(),
-    'WhatsApp': const WhatsAppDemo(),
-    'Slack': const SlackDemo(),
-  };
+  final demos = <String, Widget>{'Assistant': const AssistantShowcase()};
 
   for (final MapEntry(key: name, value: demo) in demos.entries) {
     testWidgets(

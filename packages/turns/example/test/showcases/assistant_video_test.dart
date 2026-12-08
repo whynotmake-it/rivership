@@ -4,15 +4,13 @@ import 'package:coil/coil.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snaptest/snaptest.dart';
-import 'package:turns_example/src/demos/ai_assistant_demo.dart';
-import 'package:turns_example/src/demos/slack_demo.dart';
-import 'package:turns_example/src/demos/whatsapp_demo.dart';
+import 'package:turns_example/src/showcases/assistant_showcase.dart';
 
 /// Video recordings are gated behind `RECORD_VIDEOS=1` so normal `melos test`
 /// stays fast. Run:
 ///
 /// ```sh
-/// RECORD_VIDEOS=1 flutter test test/demo_videos_test.dart
+/// RECORD_VIDEOS=1 flutter test test/showcases/assistant_video_test.dart
 /// ```
 final bool _recordVideos = Platform.environment['RECORD_VIDEOS'] == '1';
 
@@ -154,7 +152,7 @@ void main() {
       await tester.pumpWidget(
         _buildPhoneDemoHost(
           padSafeArea: true,
-          child: const AiAssistantDemo(),
+          child: const AssistantShowcase(),
         ),
       );
       await _pumpSmooth(tester, const Duration(milliseconds: 500));
@@ -167,12 +165,15 @@ void main() {
       // Pause briefly on initial transcript.
       await _pumpSmooth(tester, const Duration(milliseconds: 350));
 
-      // Trigger deep-dive GFM stream -> prompt spring-pins to top with
-      // SliverTurnStage reservation while thinking steps + markdown stream.
-      await _smoothTap(tester, find.byKey(const Key('ai.quick_long')));
+      // Send the long trip plan: the prompt springs to the top and rests
+      // there while the thinking steps and then the markdown stream in.
+      await _smoothTap(
+        tester,
+        find.byKey(const Key('assistant.suggestion.trip')),
+      );
       await _pumpSmooth(tester, const Duration(milliseconds: 3000));
 
-      // Mid-stream finger drag upward (zero-fight disengagement!).
+      // A drag mid-stream lets go of the reply at once.
       await _smoothDrag(
         tester,
         start: const Offset(200, 320),
@@ -181,132 +182,11 @@ void main() {
       );
       await _pumpSmooth(tester, const Duration(milliseconds: 650));
 
-      // Jump back to the streaming reply at the bottom.
-      final jumpBottom = find.byKey(const Key('ai.jump_bottom'));
+      // Latest brings the streaming reply back.
+      final jumpBottom = find.byKey(const Key('assistant.latest'));
       expect(jumpBottom, findsOneWidget);
       await _smoothTap(tester, jumpBottom);
       await _pumpSmooth(tester, const Duration(milliseconds: 1600));
-
-      final mp4 = await recording.stop();
-      expect(mp4.existsSync(), isTrue);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  snapTest(
-    'record whatsapp_sections video',
-    devices: {Devices.ios.iPhone16Pro},
-    skip: !_recordVideos,
-    timeout: const Timeout(Duration(minutes: 4)),
-    (tester) async {
-      await tester.pumpWidget(
-        _buildPhoneDemoHost(
-          padSafeArea: false,
-          child: const WhatsAppDemo(),
-        ),
-      );
-      await _pumpSmooth(tester, const Duration(milliseconds: 600));
-
-      final recording = await snap.recordVideo(
-        name: 'whatsapp_sections',
-        settings: _videoSettings,
-      );
-
-      await _pumpSmooth(tester, const Duration(milliseconds: 350));
-
-      // Smooth drag upward through Today -> Yesterday -> May 12 watching
-      // floating date pills push each other cleanly at the top edge.
-      await _smoothDrag(
-        tester,
-        start: const Offset(200, 300),
-        totalDelta: const Offset(0, 380),
-        steps: 30,
-      );
-      await _pumpSmooth(tester, const Duration(milliseconds: 280));
-      await _smoothDrag(
-        tester,
-        start: const Offset(200, 300),
-        totalDelta: const Offset(0, 380),
-        steps: 30,
-      );
-      await _pumpSmooth(tester, const Duration(milliseconds: 350));
-
-      // Prepend older history with 0.0px shift while scrolled mid-thread.
-      await _smoothTap(tester, find.byKey(const Key('whatsapp.load_older')));
-      await _pumpSmooth(tester, const Duration(milliseconds: 600));
-
-      // Spring back to Today so the quoted reply card is in view.
-      await _smoothTap(tester, find.byKey(const Key('whatsapp.jump_bottom')));
-      await _pumpSmooth(tester, const Duration(milliseconds: 850));
-
-      // Tap quoted reply card -> springs smoothly to offscreen May 12 target
-      // with Motor highlight glow.
-      final quoteCard = find.byKey(const Key('whatsapp.quote_jump'));
-      expect(quoteCard, findsOneWidget);
-      await _smoothTap(tester, quoteCard);
-      await _pumpSmooth(tester, const Duration(milliseconds: 1050));
-
-      // Spring back to bottom.
-      await _smoothTap(tester, find.byKey(const Key('whatsapp.jump_bottom')));
-      await _pumpSmooth(tester, const Duration(milliseconds: 900));
-
-      final mp4 = await recording.stop();
-      expect(mp4.existsSync(), isTrue);
-
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  snapTest(
-    'record slack_sections video',
-    devices: {Devices.ios.iPhone16Pro},
-    skip: !_recordVideos,
-    timeout: const Timeout(Duration(minutes: 4)),
-    (tester) async {
-      await tester.pumpWidget(
-        _buildPhoneDemoHost(
-          padSafeArea: false,
-          child: const SlackDemo(),
-        ),
-      );
-      await _pumpSmooth(tester, const Duration(milliseconds: 600));
-
-      final recording = await snap.recordVideo(
-        name: 'slack_sections',
-        settings: _videoSettings,
-      );
-
-      // Pause briefly showing bookmarks, transparent pinned Today date pill,
-      // and Slack's floating "10 new messages" top pill over a 3,000-msg feed.
-      await _pumpSmooth(tester, const Duration(milliseconds: 450));
-
-      // Tap Slack's floating "10 new messages" pill -> springs to the
-      // offscreen first-unread message with the red "New" divider line clearly
-      // visible right above it.
-      final unreadPill = find.byKey(const Key('slack.unread_pill'));
-      expect(unreadPill, findsOneWidget);
-      await _smoothTap(tester, unreadPill);
-      await _pumpSmooth(tester, const Duration(milliseconds: 1150));
-
-      // Jump across day sections to RFC #42 on May 13.
-      await _smoothTap(tester, find.byKey(const Key('slack.jump_rfc')));
-      await _pumpSmooth(tester, const Duration(milliseconds: 1200));
-
-      // Smooth upward drag across messages watching the transparent floating
-      // day pill hover cleanly over scrolled content.
-      await _smoothDrag(
-        tester,
-        start: const Offset(200, 330),
-        totalDelta: const Offset(0, -240),
-        steps: 22,
-      );
-      await _pumpSmooth(tester, const Duration(milliseconds: 400));
-
-      final jumpBottom = find.byKey(const Key('slack.jump_bottom'));
-      expect(jumpBottom, findsOneWidget);
-      await _smoothTap(tester, jumpBottom);
-      await _pumpSmooth(tester, const Duration(milliseconds: 950));
 
       final mp4 = await recording.stop();
       expect(mp4.existsSync(), isTrue);

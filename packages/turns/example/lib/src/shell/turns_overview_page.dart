@@ -1,18 +1,20 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:auto_route/auto_route.dart';
 import 'package:coil/coil.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:turns_example/src/course/code_block.dart';
+import 'package:turns_example/src/shell/overview_chat.dart';
 import 'package:turns_example/src/shell/turns_environment.dart';
 import 'package:turns_example/src/shell/turns_shell.dart';
 
-/// The front page: what turns is in one line and one picture, the eight
-/// ideas as a path through the two halves of a chat, and the demos.
+/// The front page: the one idea behind turns beside a small chat built
+/// with it, the course in three parts, and the showcases.
 class TurnsOverviewPage extends StatelessWidget {
   const TurnsOverviewPage({super.key});
 
-  static const _maxContentWidth = 920.0;
+  static const _maxContentWidth = 940.0;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +30,7 @@ class TurnsOverviewPage extends StatelessWidget {
         child: SingleChildScrollView(
           padding: EdgeInsetsDirectional.fromSTEB(
             gutter + padding.left,
-            phone ? 24 : 40,
+            phone ? 24 : 48,
             gutter + padding.right,
             56 + padding.bottom,
           ),
@@ -37,73 +39,62 @@ class TurnsOverviewPage extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: _maxContentWidth),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 720;
-                  final hero = _Hero(phone: phone);
+                  final wide = constraints.maxWidth >= 760;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (wide)
-                        Row(
+                        const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(child: hero),
-                            const SizedBox(width: 32),
-                            const SizedBox(
-                              width: 340,
-                              height: 340,
-                              child: TurnsAnatomy(),
+                            Expanded(child: _Hero(phone: false)),
+                            SizedBox(width: 40),
+                            SizedBox(
+                              width: 440,
+                              height: 500,
+                              child: OverviewChat(),
                             ),
                           ],
                         )
                       else ...[
-                        hero,
-                        const SizedBox(height: 24),
-                        const SizedBox(height: 300, child: TurnsAnatomy()),
+                        _Hero(phone: phone),
+                        const SizedBox(height: 28),
+                        const SizedBox(height: 480, child: OverviewChat()),
                       ],
-                      SizedBox(height: phone ? 40 : 56),
+                      SizedBox(height: phone ? 44 : 64),
                       const _SectionTitle(
-                        title: 'Learn it in eight steps',
-                        subtitle: 'Each one is a live demo with its x-ray.',
+                        title: 'The course',
+                        subtitle:
+                            'Seven short experiments. Most run the same chat '
+                            'in ListView and TurnScrollView side by side and '
+                            'measure the difference.',
                       ),
-                      const SizedBox(height: 16),
-                      if (wide)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final (i, group)
-                                in TurnsConceptGroup.values.indexed) ...[
-                              if (i > 0) const SizedBox(width: 20),
-                              Expanded(child: _ConceptGroup(group: group)),
-                            ],
-                          ],
-                        )
-                      else
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 24,
-                          children: [
-                            for (final group in TurnsConceptGroup.values)
-                              _ConceptGroup(group: group),
-                          ],
-                        ),
-                      SizedBox(height: phone ? 40 : 56),
+                      const SizedBox(height: 20),
+                      for (final (i, group)
+                          in TurnsChapterGroup.values.indexed) ...[
+                        if (i > 0) const SizedBox(height: 24),
+                        _ChapterGroup(group: group, wide: wide),
+                      ],
+                      SizedBox(height: phone ? 44 : 64),
                       const _SectionTitle(
-                        title: 'See it together',
-                        subtitle: 'Real apps, rebuilt on turns.',
+                        title: 'Showcases',
+                        subtitle:
+                            'Three full apps putting these pieces together.',
                       ),
                       const SizedBox(height: 16),
                       CoilCardGroup(
-                        columns: wide ? 2 : 1,
+                        columns: wide ? 3 : 1,
                         children: [
-                          for (final demo in turnsDemos)
+                          for (final showcase in turnsShowcases)
                             CoilCard(
                               variant: CoilCardVariant.inline,
-                              icon: TurnsGlyphIcon(demo.glyph),
-                              title: Text(demo.title),
-                              description: Text(demo.description),
+                              icon: TurnsGlyphIcon(showcase.glyph),
+                              title: Text(showcase.title),
+                              description: Text(showcase.description),
                               onPressed: () => unawaited(
                                 openTurnsRoute(
                                   AutoRouter.of(context),
-                                  demo.routeName,
+                                  showcase.routeName,
                                 ),
                               ),
                             ),
@@ -141,21 +132,45 @@ class _Hero extends StatelessWidget {
             const CoilBadge(child: Text('0.1')),
           ],
         ),
-        SizedBox(height: phone ? 16 : 24),
+        SizedBox(height: phone ? 18 : 28),
         Semantics(
           header: true,
-          child: Text('Scroll views built for chat.', style: text.display),
+          child: Text(
+            'Chats grow at both ends while you read',
+            style: text.display,
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
         Text(
-          'Pin a prompt, follow its reply as it streams, and open any message '
-          'in a long history without building what is above it.',
-          style: text.muted.subtitle,
+          'Older messages load above while new replies arrive below. '
+          "ListView measures from one end, pushing what you're reading when "
+          'that end grows. TurnScrollView measures from a message in the '
+          'middle instead.',
+          style: text.muted.subtitle.copyWith(height: 1.45),
+        ),
+        const SizedBox(height: 24),
+        const SizedBox(
+          width: double.infinity,
+          child: CodeBlock('flutter pub add turns'),
         ),
         const SizedBox(height: 20),
-        const CoilInputCopy(
-          value: 'flutter pub add turns',
-          variant: CoilInputCopyVariant.button,
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            CoilButton(
+              key: const Key('overview.start'),
+              trailing: const Icon(LucideIcons.arrowRight, size: 16),
+              onPressed: () => unawaited(
+                openTurnsRoute(
+                  AutoRouter.of(context),
+                  turnsChapters.first.routeName,
+                ),
+              ),
+              child: const Text('Start the course'),
+            ),
+          ],
         ),
       ],
     );
@@ -176,44 +191,65 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Semantics(header: true, child: Text(title, style: text.title)),
         const SizedBox(height: 4),
-        Text(subtitle, style: text.muted.body),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Text(subtitle, style: text.muted.body),
+        ),
       ],
     );
   }
 }
 
-/// One half of the path: its name, and its concepts as numbered steps.
-class _ConceptGroup extends StatelessWidget {
-  const _ConceptGroup({required this.group});
+/// One part of the course: its name and what it covers, beside its
+/// chapters as numbered steps.
+class _ChapterGroup extends StatelessWidget {
+  const _ChapterGroup({required this.group, required this.wide});
 
-  final TurnsConceptGroup group;
+  final TurnsChapterGroup group;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final text = CoilTheme.textOf(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          group.label,
-          style: text.caption.copyWith(fontWeight: text.emphasis),
-        ),
+        Text(group.label, style: text.body.copyWith(fontWeight: text.emphasis)),
+        const SizedBox(height: 2),
         Text(group.description, style: text.muted.caption),
-        const SizedBox(height: 10),
-        CoilCardGroup(
-          children: [
-            for (final concept in turnsConceptsIn(group))
-              CoilCard(
-                variant: CoilCardVariant.inline,
-                icon: _StepNumber(turnsConcepts.indexOf(concept) + 1),
-                title: Text(concept.headline ?? concept.title),
-                description: Text(concept.description),
-                onPressed: () => unawaited(
-                  openTurnsRoute(AutoRouter.of(context), concept.routeName),
-                ),
-              ),
-          ],
+      ],
+    );
+    final cards = CoilCardGroup(
+      children: [
+        for (final chapter in turnsChaptersIn(group))
+          CoilCard(
+            variant: CoilCardVariant.inline,
+            icon: _StepNumber(turnsChapters.indexOf(chapter) + 1),
+            title: Text(chapter.headline ?? chapter.title),
+            description: Text(chapter.description),
+            onPressed: () => unawaited(
+              openTurnsRoute(AutoRouter.of(context), chapter.routeName),
+            ),
+          ),
+      ],
+    );
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [label, const SizedBox(height: 10), cards],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 220,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 12, right: 24),
+            child: label,
+          ),
         ),
+        Expanded(child: cards),
       ],
     );
   }
@@ -236,221 +272,4 @@ class _StepNumber extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The idea of turns in one picture: a chat whose history runs up out of
-/// view, a prompt pinned at the top, its reply streaming in, and the room
-/// kept for the rest of it, each labelled.
-class TurnsAnatomy extends StatelessWidget {
-  const TurnsAnatomy({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = CoilTheme.of(context).colors;
-    final text = CoilTheme.textOf(context);
-    return ExcludeSemantics(
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: _AnatomyPainter(
-          frame: colors.border,
-          screen: colors.surfaces[1],
-          history: colors.fill,
-          prompt: colors.brandFill.fill,
-          reply: colors.mutedForeground.withValues(alpha: 0.35),
-          room: colors.ring,
-          ink: colors.foreground,
-          label: text.caption.copyWith(fontWeight: text.emphasis),
-          note: text.muted.micro,
-        ),
-      ),
-    );
-  }
-}
-
-class _AnatomyPainter extends CustomPainter {
-  const _AnatomyPainter({
-    required this.frame,
-    required this.screen,
-    required this.history,
-    required this.prompt,
-    required this.reply,
-    required this.room,
-    required this.ink,
-    required this.label,
-    required this.note,
-  });
-
-  final Color frame;
-  final Color screen;
-  final Color history;
-  final Color prompt;
-  final Color reply;
-  final Color room;
-  final Color ink;
-  final TextStyle label;
-  final TextStyle note;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // The phone on the left, the labels on the right.
-    final phoneWidth = math.min(size.width * 0.5, size.height * 0.58);
-    final phone = Rect.fromLTWH(4, 8, phoneWidth, size.height - 16);
-    final radius = Radius.circular(phoneWidth * 0.12);
-    final screenRect = RRect.fromRectAndRadius(phone, radius);
-    canvas
-      ..drawRRect(screenRect, Paint()..color = screen)
-      ..save()
-      ..clipRRect(screenRect);
-
-    final pad = phoneWidth * 0.09;
-    final inner = phone.deflate(pad);
-    double y(double f) => inner.top + inner.height * f;
-    RRect bubble(
-      double top,
-      double height,
-      double widthFactor, {
-      bool mine = false,
-    }) {
-      final w = inner.width * widthFactor;
-      final left = mine ? inner.right - w : inner.left;
-      return RRect.fromRectAndRadius(
-        Rect.fromLTWH(left, top, w, height),
-        Radius.circular(height / 2.4),
-      );
-    }
-
-    // History, running up out of view.
-    final historyPaint = Paint()..color = history;
-    canvas
-      ..drawRRect(bubble(y(-0.06), y(0.1) - y(0), 0.62), historyPaint)
-      ..drawRRect(
-        bubble(y(0.07), y(0.08) - y(0), 0.5, mine: true),
-        historyPaint,
-      );
-
-    // The prompt, pinned near the top.
-    final promptRect = bubble(y(0.2), y(0.1) - y(0), 0.72, mine: true);
-    canvas.drawRRect(promptRect, Paint()..color = prompt);
-
-    // The reply, three lines and a half.
-    final linePaint = Paint()..color = reply;
-    final lineHeight = inner.height * 0.028;
-    for (final (i, f) in [1.0, 0.92, 0.97, 0.55].indexed) {
-      final top = y(0.37) + i * lineHeight * 2.2;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(inner.left, top, inner.width * 0.9 * f, lineHeight),
-          Radius.circular(lineHeight / 2),
-        ),
-        linePaint,
-      );
-    }
-    final caretTop = y(0.37) + 3 * lineHeight * 2.2;
-    canvas.drawCircle(
-      Offset(
-        inner.left + inner.width * 0.9 * 0.55 + lineHeight * 1.4,
-        caretTop + lineHeight / 2,
-      ),
-      lineHeight * 0.7,
-      Paint()..color = prompt,
-    );
-
-    // The room kept for the rest of the reply.
-    final roomTop = caretTop + lineHeight * 2.6;
-    final roomRect = Rect.fromLTRB(inner.left, roomTop, inner.right, y(1));
-    canvas
-      ..save()
-      ..clipRect(roomRect);
-    final hatch = Paint()
-      ..color = room.withValues(alpha: 0.5)
-      ..strokeWidth = 1;
-    for (var v = roomRect.top - roomRect.width; v < roomRect.bottom; v += 7) {
-      canvas.drawLine(
-        Offset(roomRect.left, v + roomRect.width),
-        Offset(roomRect.right, v),
-        hatch,
-      );
-    }
-    canvas
-      ..restore()
-      ..drawRRect(
-        RRect.fromRectAndRadius(roomRect, const Radius.circular(6)),
-        Paint()
-          ..color = room
-          ..style = PaintingStyle.stroke,
-      )
-      ..restore()
-      // A fade at the top: the history goes on.
-      ..drawRect(
-        Rect.fromLTWH(phone.left, phone.top, phone.width, pad * 2.2),
-        Paint()
-          ..shader =
-              LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [screen, screen.withValues(alpha: 0)],
-              ).createShader(
-                Rect.fromLTWH(phone.left, phone.top, phone.width, pad * 2.2),
-              ),
-      )
-      ..drawRRect(
-        screenRect,
-        Paint()
-          ..color = frame
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
-      );
-
-    // Labels with leader lines.
-    final labelLeft = phone.right + 18;
-    final maxWidth = size.width - labelLeft;
-    final leader = Paint()
-      ..color = frame
-      ..strokeWidth = 1;
-    void annotate(double atY, double fromX, String title, String detail) {
-      final painter = TextPainter(
-        text: TextSpan(
-          children: [
-            TextSpan(text: '$title\n', style: label),
-            TextSpan(text: detail, style: note),
-          ],
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: math.max(0, maxWidth));
-      canvas
-        ..drawLine(Offset(fromX, atY), Offset(labelLeft - 6, atY), leader)
-        ..drawCircle(Offset(fromX, atY), 2.5, Paint()..color = ink);
-      painter.paint(canvas, Offset(labelLeft, atY - painter.height / 2));
-    }
-
-    if (maxWidth < 60) return;
-    annotate(
-      y(0.03),
-      inner.left + inner.width * 0.5,
-      'History',
-      'any length, built lazily',
-    );
-    annotate(
-      promptRect.center.dy,
-      promptRect.right - 6,
-      'Your prompt',
-      'pinned to the top',
-    );
-    annotate(
-      y(0.37) + lineHeight * 3,
-      inner.right - inner.width * 0.15,
-      'The reply',
-      'streams in below',
-    );
-    annotate(
-      (roomRect.top + roomRect.bottom) / 2,
-      inner.right - 8,
-      'Room for the rest',
-      'reserved, shrinks as it grows',
-    );
-  }
-
-  @override
-  bool shouldRepaint(_AnatomyPainter old) =>
-      old.frame != frame || old.prompt != prompt || old.ink != ink;
 }
