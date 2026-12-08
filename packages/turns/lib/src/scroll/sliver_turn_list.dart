@@ -4,14 +4,11 @@ import 'package:turns/src/scroll/turn_child_delegate.dart';
 import 'package:turns/src/scroll/turn_extent_estimator.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
 
-/// Drop-in indexed sliver list for `CustomTurnScrollView` that automatically
-/// wraps each item in [TurnScrollItem] and registers with [TurnScrollScope].
+/// An indexed sliver list for `CustomTurnScrollView`.
 ///
-/// Registering each list's [RenderSliver], [itemCount], [itemId], and
-/// [itemSpacing] allows `CustomTurnScrollView` to support offscreen
-/// `controller.scrollTo(anyId)` across multiple [SliverTurnList]s separated by
-/// `SliverAppBar`, `SliverMainAxisGroup`, or `SliverPersistentHeader`, as well
-/// as exact `scrollToBottom()` verification.
+/// Wraps each item in [TurnScrollItem] and registers with [TurnScrollScope] so
+/// offscreen `scrollTo` and `scrollToBottom` work across multiple lists and
+/// other slivers (such as `SliverAppBar` or `SliverPersistentHeader`).
 class SliverTurnList extends StatefulWidget {
   /// Creates an indexed turn sliver list.
   const SliverTurnList({
@@ -23,16 +20,16 @@ class SliverTurnList extends StatefulWidget {
   }) : assert(itemCount >= 0, 'itemCount must be non-negative'),
        assert(itemSpacing >= 0, 'itemSpacing must be non-negative');
 
-  /// Total number of items in this sliver list.
+  /// Number of items in this list.
   final int itemCount;
 
-  /// Stable, cheap identity for the item at `index`.
+  /// Returns a stable, cheap identifier for the item at `index`.
   final Object Function(int index) itemId;
 
-  /// Builds the item widget at `index`.
+  /// Builds the widget for the item at `index`.
   final IndexedWidgetBuilder itemBuilder;
 
-  /// Vertical spacing inserted between consecutive items.
+  /// Spacing in logical pixels between consecutive items. Defaults to `0`.
   final double itemSpacing;
 
   @override

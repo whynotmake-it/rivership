@@ -8,19 +8,18 @@ import 'package:turns/src/scroll/turn_scroll_controller.dart';
 import 'package:turns/src/scroll/turn_scroll_engine.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
 
-/// A sliver-native turn scroll view accepting arbitrary Flutter slivers
-/// (`SliverAppBar`, `SliverMainAxisGroup`, `SliverPersistentHeader`,
-/// `SliverTurnList`, [SliverTurnStage], etc.).
+/// A turn scroll view that accepts arbitrary Flutter slivers.
 ///
-/// Shares the same Motor-driven scroll engine ([TurnScrollController],
-/// [TurnScrollPosition], [TurnScrollScope], [TurnScrollItem], and
-/// [SliverTurnStage]) as `TurnScrollView`.
+/// Use this when you need `SliverAppBar`, `SliverMainAxisGroup`, or
+/// `SliverPersistentHeader` alongside chat items. Place one or more
+/// `SliverTurnList`s inside [slivers] for offscreen
+/// [TurnScrollController.scrollTo] and exact
+/// [TurnScrollController.scrollToBottom].
 ///
-/// Use `SliverTurnList` inside [slivers] to enable offscreen
-/// [TurnScrollController.scrollTo] across multiple sections and exact
-/// [TurnScrollController.scrollToBottom] convergence.
+/// Shares [TurnScrollController], [TurnScrollScope], [TurnScrollItem], and
+/// [SliverTurnStage] with `TurnScrollView`.
 class CustomTurnScrollView extends StatefulWidget {
-  /// Creates a sliver-native turn scroll view.
+  /// Creates a sliver-based turn scroll view.
   const CustomTurnScrollView({
     required this.slivers,
     super.key,
@@ -43,61 +42,54 @@ class CustomTurnScrollView extends StatefulWidget {
     this.dragStartBehavior = DragStartBehavior.start,
   });
 
-  /// Slivers placed inside the viewport.
+  /// Slivers displayed inside the viewport.
   final List<Widget> slivers;
 
   /// Optional `Viewport.center` key.
   ///
-  /// Note that [CustomTurnScrollView] is primarily forward-oriented: offscreen
-  /// `SliverTurnList` estimation assumes slivers grow in
-  /// `GrowthDirection.forward`. Use `TurnScrollView` for bidirectional
-  /// `Viewport(center:)` timelines with O(1) deep-link opening and `0.0px`
-  /// prepend pagination.
+  /// Offscreen `SliverTurnList` estimation assumes forward growth. Use
+  /// `TurnScrollView` for bidirectional centering, O(1) deep-link opening, or
+  /// shift-free prepend pagination.
   final Key? center;
 
-  /// Identity of the active turn's anchor item, or `null` when no turn is
-  /// pinned.
+  /// ID of the active turn's anchor item, or `null` when no turn is pinned.
   final Object? pinnedId;
 
-  /// Optional controller exposing [TurnScrollController.scrollToBottom],
-  /// [TurnScrollController.scrollTo], [TurnScrollController.isAwayFromBottom],
-  /// [TurnScrollController.distanceFromBottom],
-  /// [TurnScrollController.isPinActive], and
-  /// [TurnScrollController.isAutoScrolling].
+  /// Optional controller for programmatic scrolling and bottom-distance state.
   final TurnScrollController? controller;
 
-  /// Content padding added on top of `MediaQuery.paddingOf(context)` and
-  /// `MediaQuery.viewInsetsOf(context).bottom`.
+  /// Extra content padding added on top of safe-area and keyboard insets.
   final EdgeInsetsGeometry? padding;
 
-  /// Whether to include `MediaQuery.paddingOf(context).top` and insert an
-  /// automatic top clearance spacer sliver above [slivers].
+  /// Whether to add `MediaQuery.paddingOf(context).top` and a top spacer
+  /// sliver above [slivers].
   ///
-  /// Set `false` when placing a `SliverAppBar(pinned: true)` as the first
-  /// sliver or when an outer header already consumed the top safe-area inset.
+  /// Defaults to `true`. Set to `false` when using a pinned `SliverAppBar`
+  /// first or when an outer widget already consumes the top safe area.
   final bool applyTopPadding;
 
-  /// Whether to include `max(MediaQuery.paddingOf(context).bottom,
-  /// MediaQuery.viewInsetsOf(context).bottom)` in the bottom clearance.
+  /// Whether to include bottom safe-area and keyboard insets in the bottom
+  /// clearance.
   ///
-  /// Explicit `padding.bottom` is always preserved in both
-  /// [TurnScrollScope.bottomClearance] and the trailing clearance spacer.
+  /// Uses `max(padding.bottom, viewInsets.bottom)` from `MediaQuery`. Defaults
+  /// to `true`. Explicit `padding.bottom` is always kept in
+  /// [TurnScrollScope.bottomClearance] and the trailing spacer.
   final bool applyBottomPadding;
 
-  /// Whether a fresh scroll view opens scrolled to the bottom (when [pinnedId]
-  /// is `null`).
+  /// Whether a fresh view opens scrolled to the bottom when [pinnedId] is
+  /// `null`. Defaults to `true`.
   final bool initialAtBottom;
 
-  /// Distance above the bottom at which [TurnScrollController.isAwayFromBottom]
-  /// becomes `true`.
+  /// Distance above the bottom (in logical pixels) where
+  /// [TurnScrollController.isAwayFromBottom] turns `true`. Defaults to `160`.
   final double jumpThreshold;
 
-  /// Motor spring used for automatic and programmatic scroll flights
-  /// (`pinnedId`, `scrollTo`, and `scrollToBottom`).
+  /// Motor motion used for programmatic scrolls (`pinnedId`, `scrollTo`, and
+  /// `scrollToBottom`).
   ///
-  /// This controls only automatic scroll animations and never affects user drag
-  /// [physics]. Under `MediaQuery.disableAnimationsOf(context)`, all
-  /// transitions jump instantaneously.
+  /// Defaults to `defaultTurnAutoScrollMotion`. Never affects user drag
+  /// [physics]. Jumps immediately when `MediaQuery.disableAnimationsOf` is
+  /// `true`.
   final Motion? autoScrollMotion;
 
   /// Optional custom scroll physics.
@@ -106,56 +98,45 @@ class CustomTurnScrollView extends StatefulWidget {
   /// Optional viewport cache extent.
   final ScrollCacheExtent? scrollCacheExtent;
 
-  /// Whether the view stays at the bottom when the user is at the bottom and
-  /// the content grows or shrinks.
+  /// Whether the view stays at the bottom as content grows or shrinks while at
+  /// the bottom.
   ///
-  /// The view flies after the bottom with [autoScrollMotion], redirecting as
-  /// the content keeps growing; with [Motion.instant] or reduced motion it
-  /// stays exactly at the bottom on every frame instead. With a [pinnedId],
-  /// the pinned turn holds its place while it fits, and the view follows the
-  /// bottom once it outgrows the screen.
+  /// Animates after new content with [autoScrollMotion], or snaps each frame
+  /// under [Motion.instant] or reduced motion. With [pinnedId], the pinned
+  /// turn holds while it fits, then follows once it overflows the viewport.
   ///
-  /// Any scroll by the user releases it; coming to rest at the bottom again,
-  /// or [TurnScrollController.scrollToBottom], re-arms it. Defaults to
-  /// `false`.
+  /// User scrolls release it; resting at the bottom or calling
+  /// [TurnScrollController.scrollToBottom] re-arms it. Defaults to `false`.
   final bool followBottom;
 
-  /// Whether the content moves with the bottom edge of the view when that
-  /// edge moves: a keyboard opening or closing under a view that extends
-  /// behind it, the view itself getting shorter or taller (a composer laid
-  /// out below it, lifted by the keyboard), the bottom safe area, or the
-  /// bottom padding changing.
+  /// Whether content shifts with the viewport's bottom edge when it moves.
   ///
-  /// When `true`, what sat just above the edge stays just above it, the way
-  /// a chat keeps its latest messages above a keyboard that opens; a view
-  /// resting at the bottom stays at the bottom. When `false` (the default),
-  /// the content keeps its offset like any scroll view, and only never rests
-  /// past the bottom: a keyboard opening covers what was under it.
+  /// Applies to keyboard animations, viewport resizes (like a growing
+  /// composer), and bottom inset changes. When `true`, items stay anchored
+  /// above the moving edge. When `false` (default), items keep their offset
+  /// and are covered by the rising edge.
   ///
-  /// A view that follows the bottom ([followBottom]) stays at the bottom
-  /// either way, and a fling carries on through the change.
+  /// Views using [followBottom] stay at the bottom either way, and active
+  /// flings continue uninterrupted.
   final bool shiftWithBottomEdge;
 
-  /// Whether a view at rest away from the bottom holds what the reader is
-  /// looking at in place while content around it changes size: an image or a
-  /// link preview loading, an edit, a reply growing above or below it.
+  /// Whether a resting view away from the bottom holds the reader's item in
+  /// place when surrounding content resizes.
   ///
-  /// The top message on screen is held when a scroll comes to rest, and the
-  /// message [TurnScrollController.scrollTo] lands on.
-  /// Any scroll by the user or the app lets go. At the bottom, the view
-  /// stays at the bottom instead (see [followBottom]). Defaults to `true`.
+  /// Locks onto the top visible item (or the [TurnScrollController.scrollTo]
+  /// target) during image loads, edits, or streaming replies until another
+  /// scroll starts. At the bottom, see [followBottom]. Defaults to `true`.
   final bool holdReadingPosition;
 
-  /// How the scroll view clips its content (see
-  /// [CustomScrollView.clipBehavior]).
+  /// How the viewport clips its content (see [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
 
-  /// How a drag dismisses the keyboard (see
-  /// [CustomScrollView.keyboardDismissBehavior]); `null` leaves it to the
-  /// ambient [ScrollConfiguration].
+  /// How drags dismiss the keyboard (see
+  /// [CustomScrollView.keyboardDismissBehavior]); `null` uses
+  /// [ScrollConfiguration].
   final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
 
-  /// How a drag gesture is recognized (see
+  /// How drag gestures are recognized (see
   /// [CustomScrollView.dragStartBehavior]).
   final DragStartBehavior dragStartBehavior;
 
@@ -163,7 +144,7 @@ class CustomTurnScrollView extends StatefulWidget {
   State<CustomTurnScrollView> createState() => CustomTurnScrollViewState();
 }
 
-/// State of [CustomTurnScrollView].
+/// State for [CustomTurnScrollView].
 class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     with
         TickerProviderStateMixin<CustomTurnScrollView>,

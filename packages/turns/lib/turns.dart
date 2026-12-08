@@ -1,8 +1,7 @@
-/// Turn-anchored scroll views and incremental streaming markdown parsing for
-/// Flutter chat and AI interfaces.
+/// Chat scroll views and streaming markdown parsing for Flutter.
 ///
-/// Import `package:turns/scroll.dart` or `package:turns/markdown.dart` to
-/// depend on only one layer.
+/// Import `package:turns/scroll.dart` or `package:turns/markdown.dart` if you
+/// only need one part of the package.
 library;
 
 export 'markdown.dart';

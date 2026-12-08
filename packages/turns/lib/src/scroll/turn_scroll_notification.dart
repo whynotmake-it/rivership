@@ -1,12 +1,10 @@
 import 'package:flutter/widgets.dart';
 
-/// A [ScrollNotification] dispatched alongside Flutter's standard scroll
-/// notifications whenever a `TurnScrollView` or `CustomTurnScrollView` updates
-/// its scroll position.
+/// A [ScrollNotification] emitted when a turn scroll view updates position.
 ///
-/// Use with `NotificationListener<TurnScrollNotification>` for top-edge
-/// pagination or scroll telemetry without handling negative `minScrollExtent`
-/// values from bidirectional `Viewport(center:)` timelines.
+/// Listen with `NotificationListener<TurnScrollNotification>` for pagination
+/// or scroll analytics without dealing with negative `minScrollExtent` values
+/// from centered viewports.
 class TurnScrollNotification extends ScrollNotification {
   /// Creates a turn scroll notification.
   TurnScrollNotification({
@@ -18,21 +16,19 @@ class TurnScrollNotification extends ScrollNotification {
     required this.isPinActive,
   });
 
-  /// Distance in logical pixels before the current viewport (always `>= 0`,
-  /// equivalent to `metrics.extentBefore`, transparently handling negative
-  /// `minScrollExtent`).
+  /// Logical pixels of content before the viewport (`>= 0`), matching
+  /// `metrics.extentBefore` even when `minScrollExtent` is negative.
   final double leadingExtent;
 
-  /// Distance in logical pixels after the current viewport (always `>= 0`,
-  /// equivalent to `metrics.extentAfter`).
+  /// Logical pixels of content after the viewport (`>= 0`), matching
+  /// `metrics.extentAfter`.
   final double trailingExtent;
 
-  /// Whether this scroll update is driven by programmatic navigation
-  /// (`scrollTo`, `scrollToBottom`, pin animation, or initial positioning)
-  /// rather than a user gesture.
+  /// Whether this update came from programmatic scrolling (`scrollTo`,
+  /// `scrollToBottom`, pinning, or initial positioning) rather than a user.
   final bool isProgrammatic;
 
-  /// Whether the enclosing view's `pinnedId` currently owns auto-pinning.
+  /// Whether the view's `pinnedId` currently controls auto-pinning.
   final bool isPinActive;
 
   @override

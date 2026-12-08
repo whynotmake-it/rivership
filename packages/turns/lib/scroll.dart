@@ -1,19 +1,16 @@
-/// Turn-anchored scroll primitives built on Motor springs and Flutter slivers.
+/// Scroll views for chat apps, built on Motor springs and Flutter slivers.
 ///
-/// - [TurnScrollView] and [TurnScrollView.sectioned]: bidirectional
-///   `Viewport(center:)` timeline with O(1) open at bottom or any
-///   `initialItemId`, `0.0px`-shift prepend pagination, turn pinning that
-///   reserves trailing space, and optional sticky section headers.
-/// - [CustomTurnScrollView] and [SliverTurnList]: forward-only sliver viewport
-///   for arbitrary Flutter slivers (`SliverAppBar`, `SliverMainAxisGroup`,
-///   `SliverPersistentHeader`) with offscreen `scrollTo` and `scrollToBottom`.
-/// - [TurnSectionHeader]: where a section header is and what it is doing
-///   (sticky, stuck, how far from the sticky line), in its `context`.
-/// - [TurnScrollController], [TurnScrollNotification], [TurnScrollScope],
-///   [TurnScrollItem], [SliverTurnStage], and [TurnAnchorConfig].
-/// - [TurnScrollFuture]: what `scrollTo` and `scrollToBottom` return, with
-///   [TurnScrollFuture.ended] for when the motion looks finished, before the
-///   spring settles.
+/// - [TurnScrollView] and [TurnScrollView.sectioned]: chat lists that open at
+///   the bottom or any `initialItemId` in O(1), prepend history without visual
+///   shift, pin active turns, and support sticky section headers.
+/// - [CustomTurnScrollView] and [SliverTurnList]: mix chat lists with slivers
+///   like `SliverAppBar` while keeping offscreen `scrollTo` and
+///   `scrollToBottom`.
+/// - [TurnSectionHeader]: reads sticky state and offsets from `context`.
+/// - [TurnScrollController] and [TurnScrollFuture]: programmatic scrolling,
+///   bottom state, visible items, and [TurnScrollFuture.ended].
+/// - [TurnScrollNotification], [TurnScrollScope], [TurnScrollItem],
+///   [SliverTurnStage], and [TurnAnchorConfig].
 ///
 /// @docImport 'package:turns/scroll.dart';
 library;

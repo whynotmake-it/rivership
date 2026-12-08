@@ -14,36 +14,28 @@ import 'package:turns/src/scroll/turn_scroll_engine.dart';
 import 'package:turns/src/scroll/turn_section_header.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
 
-/// Signature for building a section header in [TurnScrollView.sectioned].
+/// Builds a section header for [TurnScrollView.sectioned].
 ///
-/// The same builder builds a section's inline header, which scrolls with the
-/// timeline, and, when [TurnScrollView.stickySectionHeaders] is `true`, its
-/// sticky copy held at the top. Most headers look the same in both roles.
-/// To adapt, read the role and position from [context] with
-/// [TurnSectionHeader]: [TurnSectionHeader.isStickyOf] for a shadowed pill
-/// only while sticky, say, or [TurnSectionHeader.slotOffsetOf] to blend
-/// between looks while scrolling.
+/// Used for both the scrolling inline header and, when
+/// [TurnScrollView.stickySectionHeaders] is `true`, the pinned sticky copy.
+/// Read [TurnSectionHeader.isStickyOf] or [TurnSectionHeader.slotOffsetOf]
+/// from [context] if the two roles should look different.
 typedef TurnSectionHeaderBuilder<S> =
     Widget Function(BuildContext context, S section);
 
-/// A first-principles, turn-anchored bidirectional scroll view built for AI
-/// chat transcripts, streaming timelines, and messaging feeds.
+/// A scroll view built for chat transcripts, AI streaming replies, and
+/// message feeds.
 ///
-/// Backed by a two-sliver `Viewport(center:)` for O(1) open at bottom or any
-/// [initialItemId], `0.0px`-shift prepend pagination with preserved widget
-/// `State`, and turn pinning that reserves blank trailing space instead of
-/// moving items between slivers.
+/// Opens at the bottom or any [initialItemId] in O(1), prepends older items
+/// without visual shift or losing widget `State`, and pins an active turn by
+/// reserving trailing space rather than moving items between slivers.
 ///
-/// Use the unnamed constructor for flat chronological lists, or
-/// [TurnScrollView.sectioned] for typed section headers (e.g. date dividers)
-/// with optional scroll-synced sticky push-up headers.
-///
-/// For arbitrary Flutter sliver compositions (`SliverAppBar`,
-/// `SliverMainAxisGroup`, `SliverPersistentHeader`), see
-/// `CustomTurnScrollView`.
+/// Use [TurnScrollView.new] for flat chronological lists, or
+/// [TurnScrollView.sectioned] for grouped section headers (such as dates)
+/// with optional sticky headers. For arbitrary slivers like `SliverAppBar`,
+/// use `CustomTurnScrollView`.
 class TurnScrollView<S extends Object> extends StatefulWidget {
-  /// Creates a turn-anchored chronological list with O(1) initial positioning
-  /// (at bottom or [initialItemId]) and `0.0px`-shift prepend pagination.
+  /// Creates a flat chronological turn scroll view.
   const TurnScrollView({
     required this.itemCount,
     required this.itemId,
@@ -82,20 +74,16 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
        stickyHeaderClearsContent = true,
        sectionHeaderSpacing = 0;
 
-  /// Creates a turn-anchored chronological list grouped into typed sections of
-  /// type [S].
+  /// Creates a turn scroll view grouped into sections of type [S].
   ///
-  /// Inline headers render above each section boundary
-  /// (`i == 0 || sectionId(i) != sectionId(i - 1)`) outside [TurnScrollItem] so
-  /// [TurnScrollController.scrollTo] lands cleanly below the header.
+  /// Renders an inline header before each section change
+  /// (`i == 0 || sectionId(i) != sectionId(i - 1)`), placed outside
+  /// [TurnScrollItem] so [TurnScrollController.scrollTo] lands below it.
   ///
-  /// When [stickySectionHeaders] is `true`, a scroll-synced header overlay pins
-  /// at top clearance (or [stickyHeaderTopOffset]), derives the active section
-  /// from the top visible item (preserving O(1) open at any [initialItemId]),
-  /// smoothly pushes up as the next section's inline header approaches. The
-  /// inline header of that section is stuck meanwhile: it is hidden (keeping
-  /// its space) so the header never shows twice, or shows what
-  /// [stuckSectionHeaderBuilder] builds.
+  /// When [stickySectionHeaders] is `true`, pins the active section's header
+  /// at the top clearance (or [stickyHeaderTopOffset]) and pushes it up as the
+  /// next header arrives. While stuck, the inline header hides in place (or
+  /// renders [stuckSectionHeaderBuilder]) so it never appears twice.
   const TurnScrollView.sectioned({
     required this.itemCount,
     required this.itemId,
@@ -138,154 +126,132 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
          'sectionHeaderSpacing must be non-negative',
        );
 
-  /// Total number of items in chronological order (oldest first).
+  /// Number of items in chronological order (oldest first).
   final int itemCount;
 
-  /// Stable, cheap identity for the item at `index`.
+  /// Returns a stable, cheap identifier for the item at `index`.
   final Object Function(int index) itemId;
 
-  /// Builds the item widget at `index`.
+  /// Builds the widget for the item at `index`.
   final IndexedWidgetBuilder itemBuilder;
 
-  /// Optional section key for the item at `index` (set by
+  /// Returns the section key for the item at `index` (set by
   /// [TurnScrollView.sectioned]).
   final S Function(int index)? sectionId;
 
-  /// Builds the header of a section, inline and as the sticky copy (set by
-  /// [TurnScrollView.sectioned]); [TurnSectionHeader] in its `context` says
-  /// which, and where the header is.
+  /// Builds inline and sticky section headers (set by
+  /// [TurnScrollView.sectioned]).
   ///
-  /// When [stickySectionHeaders] is `true`, the sticky overlay is clipped to
-  /// the viewport while the next header pushes it out, like the content.
+  /// Read [TurnSectionHeader] from `context` to tell roles apart. Sticky
+  /// overlays clip to the viewport when pushed out by the next header.
   final TurnSectionHeaderBuilder<S>? sectionHeaderBuilder;
 
-  /// Builds what an inline section header shows while it is stuck: while the
-  /// sticky copy of the same section is shown at the top in its place.
+  /// Builds a replacement for an inline header while its sticky copy is shown.
   ///
-  /// Defaults to `null`: the stuck inline header is hidden (it keeps its
-  /// space), so a header never shows twice. Pass a builder when only part of
-  /// the inline header is repeated by the sticky copy: a divider with a rule,
-  /// a label and a date pill, whose sticky copy is only the pill, keeps the
-  /// rule and the label. [TurnSectionHeader.isStuckOf] is `true` in what it
-  /// builds, so passing [sectionHeaderBuilder] here too lets one header
-  /// widget handle all three roles.
+  /// Defaults to `null`, hiding the inline header in place so it never shows
+  /// twice. Use this when the sticky copy repeats only part of the inline
+  /// header (such as keeping a divider rule while a date pill sticks). Pass
+  /// [sectionHeaderBuilder] here too to handle all roles via
+  /// [TurnSectionHeader.isStuckOf].
   ///
-  /// What it builds must be as tall as the inline header, or the timeline
-  /// shifts when a header sticks. Return the same widget type as
-  /// [sectionHeaderBuilder] does inline to keep the header's `State`.
+  /// Must match the inline header's height to avoid scroll shifts, and return
+  /// the same widget type to preserve `State`.
   final TurnSectionHeaderBuilder<S>? stuckSectionHeaderBuilder;
 
-  /// Whether to pin the active section header at the top clearance while
-  /// scrolling.
+  /// Whether to pin the active section header at the top while scrolling.
+  ///
+  /// Defaults to `true` in [TurnScrollView.sectioned] and `false` otherwise.
   final bool stickySectionHeaders;
 
-  /// Whether the sticky section header overlay ignores pointer events so touch
-  /// drags over floating date pills scroll the underlying list smoothly.
+  /// Whether the sticky header overlay ignores pointer events.
   ///
-  /// Defaults to `true`. Set to `false` if section headers contain interactive
-  /// controls.
+  /// Defaults to `true` so drags over floating headers scroll the list. Set to
+  /// `false` if headers contain interactive controls.
   final bool stickyHeaderIgnoresPointer;
 
-  /// Distance from the top of the view to the top of the sticky section
-  /// header overlay, independent of the top padding and safe area.
+  /// Distance in logical pixels from the top of the view to the sticky header.
   ///
-  /// Defaults to `null`: the overlay sits at the top clearance (safe area plus
-  /// `padding.top`), where items rest at `alignment: 0`. Set it to float the
-  /// overlay somewhere else, such as under a translucent app bar that is
-  /// taller or shorter than the content padding. The point where an inline
-  /// header counts as stuck, how the next header pushes the overlay up and
-  /// the clearance [TurnScrollController.scrollTo] leaves below it all follow
-  /// this offset.
+  /// Defaults to `null`, placing the header at the top clearance (safe area
+  /// plus `padding.top`). Set this to float the header elsewhere, such as
+  /// under a translucent app bar. Stuck detection, push-up motion, and
+  /// [TurnScrollController.scrollTo] clearance all follow this offset.
   final double? stickyHeaderTopOffset;
 
-  /// Whether content that comes to rest at the top keeps clear of the sticky
-  /// header: an item [TurnScrollController.scrollTo] or [initialItemId]
-  /// places at `alignment: 0`, and the prompt of a pinned turn.
+  /// Whether top-aligned items and pinned turns leave space below the sticky
+  /// header.
   ///
-  /// Defaults to `true`: the header covers what is under it. Set it to
-  /// `false` for a header that is not there at rest, one that only shows
-  /// while scrolling, so items rest at the top clearance instead of a
-  /// header's height below it.
+  /// Defaults to `true`. Set to `false` if your sticky header hides at rest
+  /// (showing only while scrolling) so items align to the top clearance.
   final bool stickyHeaderClearsContent;
 
-  /// Vertical gap between a section header and the first item in that section.
+  /// Vertical gap in logical pixels between a section header and its first
+  /// item. Defaults to `0`.
   final double sectionHeaderSpacing;
 
-  /// Identity of the active turn's anchor item (e.g. the newest user message),
-  /// or `null` when no turn is pinned / reserving trailing space.
+  /// ID of the active turn's anchor item (such as the latest user message), or
+  /// `null` when no turn is pinned.
   final Object? pinnedId;
 
-  /// Optional item identity to open directly on in O(1).
+  /// Optional item ID to open on directly in O(1).
   final Object? initialItemId;
 
-  /// Usable-viewport alignment (`0.0` top .. `1.0` bottom) for [initialItemId].
+  /// Resting alignment (`0.0` top to `1.0` bottom) for [initialItemId] within
+  /// the usable viewport.
   ///
-  /// An item taller than the usable viewport shows its top whatever the
-  /// alignment.
+  /// Defaults to `0.0`. Items taller than the usable viewport show their top.
   final double initialAlignment;
 
-  /// Whether a fresh non-empty list opens scrolled to the bottom (when no
-  /// [pinnedId] or [initialItemId] is set).
+  /// Whether a fresh non-empty list opens at the bottom when neither
+  /// [pinnedId] nor [initialItemId] is set. Defaults to `true`.
   final bool initialAtBottom;
 
-  /// Optional full-bleed slivers placed above item `0` (in natural
-  /// top-to-bottom order; reverse-growth ordering is handled internally).
+  /// Full-bleed slivers placed above item `0` in top-to-bottom order.
   ///
-  /// Unlike [tailSliver], [leadingSlivers] are inserted without horizontal
-  /// [padding] so full-bleed banners and headers span the full viewport width.
+  /// Unlike [tailSliver], these ignore horizontal [padding] so banners and
+  /// headers can span the full width.
   final List<Widget> leadingSlivers;
 
-  /// Optional trailing sliver rendered directly below the last item, wrapped
-  /// in the horizontal content [padding].
+  /// Optional sliver below the last item, inset by horizontal [padding].
   final Widget? tailSliver;
 
-  /// Optional controller exposing [TurnScrollController.scrollToBottom],
-  /// [TurnScrollController.scrollTo], [TurnScrollController.isAwayFromBottom],
-  /// [TurnScrollController.distanceFromBottom],
-  /// [TurnScrollController.isPinActive], and
-  /// [TurnScrollController.isAutoScrolling].
+  /// Optional controller for programmatic scrolling and scroll state.
   final TurnScrollController? controller;
 
-  /// Content padding added on top of `MediaQuery.paddingOf(context)` and
-  /// `MediaQuery.viewInsetsOf(context).bottom`.
+  /// Extra content padding added on top of safe-area and keyboard insets.
   final EdgeInsetsGeometry? padding;
 
-  /// Whether to add `MediaQuery.paddingOf(context).top` on top of
-  /// `padding.top`.
+  /// Whether to add `MediaQuery.paddingOf(context).top` to `padding.top`.
   ///
-  /// Set `false` when an outer scaffold or header already consumed the top
-  /// safe-area inset. Explicit `padding.top` is always preserved and kept in
-  /// sync between the top spacer, [TurnScrollScope.topClearance], and sticky
-  /// section headers.
+  /// Defaults to `true`. Set to `false` when an outer scaffold or header
+  /// already handles the top safe area. Explicit `padding.top` is always kept
+  /// in sync across the top spacer, [TurnScrollScope.topClearance], and sticky
+  /// headers.
   final bool applyTopPadding;
 
-  /// Whether to add `max(MediaQuery.paddingOf(context).bottom,
-  /// MediaQuery.viewInsetsOf(context).bottom)` on top of `padding.bottom`.
+  /// Whether to add bottom safe-area and keyboard insets to `padding.bottom`.
   ///
-  /// Set `false` when an outer widget already accounts for bottom safe area or
-  /// keyboard insets. Explicit `padding.bottom` (such as a floating composer's
-  /// measured height) is always preserved.
+  /// Uses `max(padding.bottom, viewInsets.bottom)` from `MediaQuery`. Defaults
+  /// to `true`. Set to `false` when an outer widget handles those insets;
+  /// explicit `padding.bottom` (such as a floating composer) is always kept.
   final bool applyBottomPadding;
 
-  /// Vertical spacing between consecutive items.
+  /// Vertical spacing in logical pixels between items. Defaults to `24`.
   final double itemSpacing;
 
-  /// Distance above the bottom at which [TurnScrollController.isAwayFromBottom]
-  /// becomes `true`.
+  /// Distance above the bottom (in logical pixels) where
+  /// [TurnScrollController.isAwayFromBottom] turns `true`. Defaults to `160`.
   final double jumpThreshold;
 
-  /// Controls where a pinned anchor rests within the usable viewport and how
-  /// much trailing space is preserved below tall anchors.
-  ///
-  /// Defaults to [TurnAnchorConfig.standard].
+  /// Controls where a pinned turn rests and how much room stays below tall
+  /// anchors. Defaults to [TurnAnchorConfig.standard].
   final TurnAnchorConfig anchorConfig;
 
-  /// Motor spring used for automatic and programmatic scroll flights
-  /// (`pinnedId`, `scrollTo`, and `scrollToBottom`).
+  /// Motor motion for programmatic scrolls (`pinnedId`, `scrollTo`, and
+  /// `scrollToBottom`).
   ///
-  /// This controls only automatic scroll animations and never affects user drag
-  /// [physics]. Under `MediaQuery.disableAnimationsOf(context)`, all
-  /// transitions jump instantaneously.
+  /// Defaults to `defaultTurnAutoScrollMotion`. Never affects user drag
+  /// [physics]. Always jumps when `MediaQuery.disableAnimationsOf(context)` is
+  /// `true`.
   final Motion? autoScrollMotion;
 
   /// Optional custom scroll physics.
@@ -294,63 +260,53 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Optional viewport cache extent.
   final ScrollCacheExtent? scrollCacheExtent;
 
-  /// Whether the view stays at the bottom when the user is at the bottom and
-  /// the content grows (a new item, a streaming reply, an embed finishing
-  /// loading) or shrinks.
+  /// Whether the view stays at the bottom as content grows or shrinks while at
+  /// the bottom.
   ///
-  /// The view flies after the bottom with [autoScrollMotion], redirecting as
-  /// the content keeps growing, so a streaming reply is followed smoothly
-  /// rather than line by line. With [Motion.instant] or reduced motion it
-  /// stays exactly at the bottom on every frame instead.
+  /// Animates after growing content (new items, streaming replies, loaded
+  /// embeds) with [autoScrollMotion], or snaps each frame under
+  /// [Motion.instant] or reduced motion.
   ///
-  /// With a [pinnedId], the pinned turn comes first: its prompt flies to the
-  /// top and holds there while the reply fits below it. Once the reply
-  /// outgrows the screen, the view follows the bottom from there. Leave this
-  /// `false` to keep the prompt in place and let a long reply run off the
-  /// bottom.
+  /// With [pinnedId], the prompt holds at the top while the reply fits, then
+  /// follows the bottom once it overflows. Leave `false` to keep the prompt
+  /// fixed and let long replies grow off the bottom.
   ///
-  /// Any scroll by the user releases it, and so does an app's `jumpTo`;
-  /// coming to rest at the bottom again, or
-  /// [TurnScrollController.scrollToBottom], re-arms it. Defaults to `false`:
-  /// content that grows at the bottom leaves the offset alone.
+  /// User scrolls and `jumpTo` release following; resting at the bottom or
+  /// calling [TurnScrollController.scrollToBottom] re-arms it. Defaults to
+  /// `false`.
   final bool followBottom;
 
-  /// Whether the content moves with the bottom edge of the view when that
-  /// edge moves: a keyboard opening or closing under a view that extends
-  /// behind it, the view itself getting shorter or taller (a composer laid
-  /// out below it, lifted by the keyboard), the bottom safe area, or the
-  /// bottom padding changing.
+  /// Whether content shifts with the viewport's bottom edge when it moves.
   ///
-  /// When `true`, what sat just above the edge stays just above it, the way
-  /// a chat keeps its latest messages above a keyboard that opens; a view
-  /// resting at the bottom stays at the bottom. When `false` (the default),
-  /// the content keeps its offset like any scroll view, and only never rests
-  /// past the bottom: a keyboard opening covers what was under it.
+  /// Applies to keyboard animations, viewport resizes (like a growing
+  /// composer), and bottom inset changes. When `true`, items stay anchored
+  /// above the moving edge. When `false` (default), items keep their offset
+  /// and are covered by the rising edge.
   ///
-  /// A view that follows the bottom ([followBottom]) stays at the bottom
-  /// either way, and a fling carries on through the change.
+  /// Views using [followBottom] stay at the bottom either way, and active
+  /// flings continue uninterrupted.
   final bool shiftWithBottomEdge;
 
-  /// Whether a view at rest away from the bottom holds what the reader is
-  /// looking at in place while content around it changes size: an image or a
-  /// link preview loading, an edit, a reply growing above or below it.
+  /// Whether a resting view away from the bottom holds the reader's item in
+  /// place when surrounding content resizes.
   ///
-  /// The top message on screen is held when a scroll comes to rest, and the
-  /// message [TurnScrollController.scrollTo] or an initial item lands on.
-  /// Any scroll by the user or the app lets go. At the bottom, the view
-  /// stays at the bottom instead (see [followBottom]). Defaults to `true`.
+  /// Locks onto the first item whose top is on screen (or the
+  /// [TurnScrollController.scrollTo] or [initialItemId] target) during image
+  /// loads, edits, or streaming replies until another scroll starts. An item
+  /// cut off at the top may grow without pushing what is under it. At the
+  /// bottom, the newest item stays put; see also [followBottom]. Defaults to
+  /// `true`.
   final bool holdReadingPosition;
 
-  /// How the scroll view clips its content (see
-  /// [CustomScrollView.clipBehavior]).
+  /// How the viewport clips its content (see [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
 
-  /// How a drag dismisses the keyboard (see
-  /// [CustomScrollView.keyboardDismissBehavior]); `null` leaves it to the
-  /// ambient [ScrollConfiguration].
+  /// How drags dismiss the keyboard (see
+  /// [CustomScrollView.keyboardDismissBehavior]); `null` uses
+  /// [ScrollConfiguration].
   final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
 
-  /// How a drag gesture is recognized (see
+  /// How drag gestures are recognized (see
   /// [CustomScrollView.dragStartBehavior]).
   final DragStartBehavior dragStartBehavior;
 
@@ -400,7 +356,7 @@ class _StickyHeaderState<S extends Object> {
 /// outgoing one is, relative to the sticky line.
 typedef _StickyPush = ({double push, double outgoing});
 
-/// State of [TurnScrollView].
+/// State for [TurnScrollView].
 class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     with
         TickerProviderStateMixin<TurnScrollView<S>>,
