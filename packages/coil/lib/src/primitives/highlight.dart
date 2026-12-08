@@ -61,6 +61,8 @@ class CoilHighlightPainter extends CoilLayerPainter {
 
   Decoration? _decoration;
   BoxPainter? _boxPainter;
+  Decoration? _overlayDecoration;
+  BoxPainter? _overlayBoxPainter;
   double _inflate = 0;
 
   /// Points the highlight at [target] (a target index of the layer), or
@@ -74,6 +76,7 @@ class CoilHighlightPainter extends CoilLayerPainter {
     required Motion exitTravelMotion,
     required Motion fade,
     required Decoration decoration,
+    Decoration? overlayDecoration,
     int session = 0,
     int? from,
     int? exitTo,
@@ -85,6 +88,11 @@ class CoilHighlightPainter extends CoilLayerPainter {
       _decoration = decoration;
       _boxPainter?.dispose();
       _boxPainter = null;
+    }
+    if (overlayDecoration != _overlayDecoration) {
+      _overlayDecoration = overlayDecoration;
+      _overlayBoxPainter?.dispose();
+      _overlayBoxPainter = null;
     }
     _inflate = inflate;
 
@@ -150,6 +158,44 @@ class CoilHighlightPainter extends CoilLayerPainter {
   );
 
   @override
+  bool get hasBackgroundOverlay =>
+      _overlayDecoration != null &&
+      _lastPainted != null &&
+      _opacity.value.clamp(0.0, 1.0) > 0;
+
+  @override
+  void paintBackgroundOverlay(
+    Canvas canvas,
+    Offset offset,
+    CoilLayerGeometry geometry,
+    Rect bounds,
+  ) {
+    final rect = _lastPainted;
+    final opacity = _opacity.value.clamp(0.0, 1.0);
+    final decoration = _overlayDecoration;
+    if (rect == null || opacity <= 0 || decoration == null) return;
+    final painted = rect.inflate(_inflate).shift(offset);
+    final painter = _overlayBoxPainter ??= decoration.createBoxPainter(
+      notifyListeners,
+    );
+    canvas.saveLayer(
+      bounds,
+      Paint()
+        ..blendMode = BlendMode.srcATop
+        ..color = Color.fromRGBO(0, 0, 0, opacity),
+    );
+    painter.paint(
+      canvas,
+      painted.topLeft,
+      ImageConfiguration(
+        size: painted.size,
+        textDirection: geometry.textDirection,
+      ),
+    );
+    canvas.restore();
+  }
+
+  @override
   void paint(Canvas canvas, Offset offset, CoilLayerGeometry geometry) {
     Rect? rect;
     final anchor = _anchor;
@@ -208,6 +254,7 @@ class CoilHighlightPainter extends CoilLayerPainter {
     _delta.dispose();
     _opacity.dispose();
     _boxPainter?.dispose();
+    _overlayBoxPainter?.dispose();
     super.dispose();
   }
 }

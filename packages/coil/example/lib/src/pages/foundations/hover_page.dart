@@ -24,7 +24,6 @@ CoilHoverHighlight(
       for (final item in items)
         CoilHoverItem(
           enabled: item.enabled,
-          selected: item == current,
           builder: (context, active, _) => CoilInteraction(
             onPressed: item.enabled ? () => onSelect(item) : null,
             builder: (context, states, _) => MyRow(
@@ -175,7 +174,6 @@ class _ComparisonCard extends StatelessWidget {
       final isSelected = enabled && selected == id;
       return CoilHoverItem(
         enabled: enabled,
-        selected: isSelected,
         builder: (context, active, _) {
           final lit = active || isSelected;
           final fg = isSelected
@@ -191,7 +189,7 @@ class _ComparisonCard extends StatelessWidget {
               child: DecoratedBox(
                 decoration: ShapeDecoration(
                   color: isSelected
-                      ? colors.selection.fill
+                      ? _selectedFill(colors, active: active)
                       : const Color(0x00000000),
                   shape: RoundedSuperellipseBorder(
                     borderRadius: BorderRadius.circular(radii.item),
@@ -626,7 +624,6 @@ class _AxesSectionState extends State<_AxesSection> {
     final selected = enabled && _selectedTile == index;
     return CoilHoverItem(
       enabled: enabled,
-      selected: selected,
       builder: (context, active, _) {
         final lit = active || selected;
         final fg = selected
@@ -644,7 +641,7 @@ class _AxesSectionState extends State<_AxesSection> {
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 color: selected
-                    ? colors.selection.fill
+                    ? _selectedFill(colors, active: active)
                     : const Color(0x00000000),
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(radii.item),
@@ -784,7 +781,6 @@ class _NestedExclusionSectionState extends State<_NestedExclusionSection> {
                       children: [
                         for (final name in ['Overview', 'Analytics'])
                           CoilHoverItem(
-                            selected: _selectedRow == name,
                             builder: (context, active, _) {
                               final selected = _selectedRow == name;
                               return CoilInteraction(
@@ -794,7 +790,7 @@ class _NestedExclusionSectionState extends State<_NestedExclusionSection> {
                                 builder: (context, states, _) => DecoratedBox(
                                   decoration: ShapeDecoration(
                                     color: selected
-                                        ? colors.selection.fill
+                                        ? _selectedFill(colors, active: active)
                                         : const Color(0x00000000),
                                     shape: RoundedSuperellipseBorder(
                                       borderRadius: BorderRadius.circular(
@@ -913,13 +909,14 @@ class _RangeChip extends StatelessWidget {
     final radii = CoilTheme.radiiOf(context);
     final metrics = CoilTheme.metricsOf(context);
     return CoilHoverItem(
-      selected: selected,
       builder: (context, active, _) => CoilInteraction(
         onPressed: onPressed,
         minHitTarget: metrics.minHitTarget,
         builder: (context, states, _) => DecoratedBox(
           decoration: ShapeDecoration(
-            color: selected ? colors.selection.fill : const Color(0x00000000),
+            color: selected
+                ? _selectedFill(colors, active: active)
+                : const Color(0x00000000),
             shape: RoundedSuperellipseBorder(
               borderRadius: BorderRadius.circular(radii.item),
             ),
@@ -945,3 +942,8 @@ class _RangeChip extends StatelessWidget {
     );
   }
 }
+
+Color _selectedFill(CoilColors colors, {required bool active}) =>
+    active && colors.selection.hover.a == 1
+    ? colors.selection.hover
+    : colors.selection.fill;

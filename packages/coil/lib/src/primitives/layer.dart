@@ -40,6 +40,7 @@ final class CoilHighlight extends CoilLayerItem {
     required this.exitTravelMotion,
     required this.fade,
     super.key,
+    this.backgroundOverlayDecoration,
     this.session = 0,
     this.from,
     this.exitTo,
@@ -54,6 +55,12 @@ final class CoilHighlight extends CoilLayerItem {
 
   /// What the box looks like.
   final Decoration decoration;
+
+  /// Optional decoration painted at the same animated rect and opacity,
+  /// composited strictly onto the layer's background pixels via
+  /// [BlendMode.srcATop] when this highlight sits in
+  /// [CoilMotionLayer.underlay].
+  final Decoration? backgroundOverlayDecoration;
 
   /// The glide between targets.
   final Motion motion;
@@ -94,6 +101,7 @@ final class CoilHighlight extends CoilLayerItem {
       other.key == key &&
       other.target == target &&
       other.decoration == decoration &&
+      other.backgroundOverlayDecoration == backgroundOverlayDecoration &&
       other.motion == motion &&
       other.exitMotion == exitMotion &&
       other.exitTravelMotion == exitTravelMotion &&
@@ -110,6 +118,7 @@ final class CoilHighlight extends CoilLayerItem {
     key,
     target,
     decoration,
+    backgroundOverlayDecoration,
     motion,
     exitMotion,
     exitTravelMotion,
@@ -208,12 +217,17 @@ class CoilMotionLayer extends StatefulWidget {
   const CoilMotionLayer({
     required this.child,
     super.key,
+    this.underlay = const [],
     this.background = const [],
     this.foreground = const [],
   });
 
   /// The targets.
   final Widget child;
+
+  /// Painted behind [background] and contributed backgrounds (for example, a
+  /// neutral hover plate underneath selection fills).
+  final List<CoilLayerItem> underlay;
 
   /// Painted behind [child].
   final List<CoilLayerItem> background;
@@ -227,12 +241,14 @@ class CoilMotionLayer extends StatefulWidget {
 
 class _CoilMotionLayerState extends State<CoilMotionLayer>
     with FixedTickerProviderStateMixin {
+  final _underlay = _Painters();
   final _background = _Painters();
   final _foreground = _Painters();
 
   @override
   void initState() {
     super.initState();
+    _underlay.sync(widget.underlay, this);
     _background.sync(widget.background, this);
     _foreground.sync(widget.foreground, this);
   }
@@ -240,12 +256,14 @@ class _CoilMotionLayerState extends State<CoilMotionLayer>
   @override
   void didUpdateWidget(CoilMotionLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _underlay.sync(widget.underlay, this);
     _background.sync(widget.background, this);
     _foreground.sync(widget.foreground, this);
   }
 
   @override
   void dispose() {
+    _underlay.dispose();
     _background.dispose();
     _foreground.dispose();
     super.dispose();
@@ -253,6 +271,7 @@ class _CoilMotionLayerState extends State<CoilMotionLayer>
 
   @override
   Widget build(BuildContext context) => CoilPainterLayer(
+    underlay: _underlay.painters,
     background: _background.painters,
     foreground: _foreground.painters,
     child: widget.child,
@@ -265,9 +284,9 @@ class _CoilMotionLayerState extends State<CoilMotionLayer>
 /// Use this when multiple subtrees (such as separate menu groups inside one
 /// sidebar) share a single hover highlight layer, while each subtree owns its
 /// own selection fills or focus ring. Contributed [background] items paint
-/// under the ancestor layer's own background items (so a shared hover
-/// highlight still paints over a contributed selection fill), and contributed
-/// [foreground] items paint above the children.
+/// above the ancestor layer's [CoilMotionLayer.underlay] (and receive any
+/// masked background overlay from it) and under [child], while contributed
+/// [foreground] items paint above [child].
 class CoilLayerContribution extends StatefulWidget {
   /// Creates a layer contribution.
   const CoilLayerContribution({
@@ -370,6 +389,7 @@ class _Painters {
         (painter as CoilHighlightPainter).update(
           target: item.target,
           decoration: item.decoration,
+          overlayDecoration: item.backgroundOverlayDecoration,
           motion: item.motion,
           exitMotion: item.exitMotion,
           exitTravelMotion: item.exitTravelMotion,

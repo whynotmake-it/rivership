@@ -24,7 +24,6 @@ CoilHoverHighlight(
       for (final item in items)
         CoilHoverItem(
           enabled: item.enabled,
-          selected: item == current,
           builder: (context, active, child) => CoilInteraction(
             onPressed: item.enabled ? () => onSelect(item) : null,
             builder: (context, states, _) => Padding(
@@ -54,9 +53,14 @@ CoilHoverHighlight(
 - **Targeted rebuilds:** `builder: (context, active, child)` and
   `CoilHoverItem.isActiveOf(context)` rebuild only the two items whose lit state
   changes when the pointer moves, not the entire list.
-- **Selected rows:** setting `selected: true` on `CoilHoverItem` tells
-  `CoilHoverHighlight` to paint `selection.hover` (or `selectedColor`) instead
-  of the neutral `hover` wash when that item is lit.
+- **Selected rows:** `CoilHoverHighlight` paints its neutral hover plate
+  underneath `background` (selection pills or `CoilSelectionBlocks`) and
+  composites `selectedColor` (defaulting to `selection.hover`) strictly onto
+  `background`'s painted pixels via `BlendMode.srcATop` — so hovering across a
+  selected item never flashes an opaque selection tint over unselected items.
+  Custom items that paint their own selection inside `CoilHoverItem.builder`
+  can use `active` directly to switch between `selection.fill` and
+  `selection.hover`.
 
 ## Reducing dead space
 
@@ -122,7 +126,7 @@ ring against those targets, attach them to the shared layer with
 
 ```dart
 CoilLayerContribution(
-  background: [selectionHighlight], // paints under the shared hover highlight
+  background: [selectionHighlight], // paints above neutral hover, tinted on hover
   foreground: [focusRingHighlight], // paints over the rows
   child: sectionRows,
 )

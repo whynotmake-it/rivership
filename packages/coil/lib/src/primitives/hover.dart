@@ -31,7 +31,6 @@ class CoilHoverState {
     required this.activeIndex,
     required this.session,
     required this.pointerInside,
-    this.activeSelected = false,
   });
 
   /// The lit item: under the pointer, or holding keyboard focus.
@@ -50,20 +49,15 @@ class CoilHoverState {
   /// Whether a mouse is inside the region.
   final bool pointerInside;
 
-  /// Whether the lit item is marked [CoilHoverItem.selected].
-  final bool activeSelected;
-
   @override
   bool operator ==(Object other) =>
       other is CoilHoverState &&
       other.activeIndex == activeIndex &&
       other.session == session &&
-      other.pointerInside == pointerInside &&
-      other.activeSelected == activeSelected;
+      other.pointerInside == pointerInside;
 
   @override
-  int get hashCode =>
-      Object.hash(activeIndex, session, pointerInside, activeSelected);
+  int get hashCode => Object.hash(activeIndex, session, pointerInside);
 }
 
 /// Tracks which of its [CoilHoverItem]s is lit, for a list, sidebar, tab
@@ -82,7 +76,6 @@ class CoilHoverState {
 ///       for (final item in items)
 ///         CoilHoverItem(
 ///           enabled: item.enabled,
-///           selected: item == current,
 ///           builder: (context, active, _) =>
 ///               MyRow(item: item, active: active),
 ///         ),
@@ -177,7 +170,6 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   bool _pointerInside = false;
   bool _sessionPending = false;
   Offset? _lastLocalPosition;
-  bool _syncScheduled = false;
   bool _reevaluateScheduled = false;
 
   _CoilHoverRegionState? _parentRegion;
@@ -186,9 +178,6 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
     activeIndex: _activeIndex,
     session: _session,
     pointerInside: _pointerInside,
-    activeSelected:
-        _activeIndex != null &&
-        (_items[_activeIndex]?.widget.selected ?? false),
   );
 
   void _register(int index, _CoilHoverItemState item) => _items[index] = item;
@@ -208,15 +197,6 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   void _addExclusion(BuildContext exclude) => _exclusions.add(exclude);
 
   void _removeExclusion(BuildContext exclude) => _exclusions.remove(exclude);
-
-  void _scheduleSync() {
-    if (_syncScheduled || !mounted) return;
-    _syncScheduled = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _syncScheduled = false;
-      if (mounted) setState(() {});
-    });
-  }
 
   void _scheduleReevaluate() {
     if (_reevaluateScheduled || !mounted) return;
@@ -511,7 +491,6 @@ class CoilHoverHighlight extends StatelessWidget {
     this.foreground = const [],
     this.motion,
     this.glideMotion,
-    this.selected = const {},
     this.selectedColor,
   });
 
@@ -543,7 +522,9 @@ class CoilHoverHighlight extends StatelessWidget {
   /// The corner radius; the theme's item radius when null.
   final double? radius;
 
-  /// Layer items behind the items, under the highlight.
+  /// Layer items behind the items (such as selection pills or merged
+  /// [CoilSelectionBlocks]), painted above the neutral hover plate and tinted
+  /// with [selectedColor] where the gliding highlight overlaps them.
   final List<CoilLayerItem> background;
 
   /// Layer items in front of the items.
@@ -557,14 +538,8 @@ class CoilHoverHighlight extends StatelessWidget {
   /// Defaults to `quick`.
   final Motion? glideMotion;
 
-  /// The indices of items that are selected.
-  ///
-  /// Where the highlight is on one of them (or on a [CoilHoverItem] with
-  /// `selected: true`), it takes [selectedColor] so a hovered selected item is
-  /// not the grey wash over the selection.
-  final Set<int> selected;
-
-  /// The highlight's fill on a selected item; the theme's
+  /// The highlight's fill composited onto [background] pixels where the
+  /// gliding highlight overlaps a selection shape; the theme's
   /// `selection.hover` when null.
   final Color? selectedColor;
 
@@ -612,12 +587,13 @@ class CoilHoverHighlight extends StatelessWidget {
     final theme = CoilTheme.of(context);
     final tokens = CoilTheme.motionOf(context, override: motion);
     final active = state?.activeIndex;
-    final isSelected =
-        active != null &&
-        ((state?.activeSelected ?? false) || selected.contains(active));
+    final shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(
+        radius ?? CoilTheme.radiiOf(context).item,
+      ),
+    );
     final layer = CoilMotionLayer(
-      background: [
-        ...background,
+      underlay: [
         CoilHighlight(
           key: const ValueKey('CoilHoverHighlight'),
           debugLabel: 'CoilHoverHighlight',
@@ -628,17 +604,16 @@ class CoilHoverHighlight extends StatelessWidget {
           exitTravelMotion: tokens.standard,
           fade: tokens.fade,
           decoration: ShapeDecoration(
-            color: isSelected
-                ? (selectedColor ?? theme.colors.selection.hover)
-                : (color ?? theme.colors.hover),
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(
-                radius ?? CoilTheme.radiiOf(context).item,
-              ),
-            ),
+            color: color ?? theme.colors.hover,
+            shape: shape,
+          ),
+          backgroundOverlayDecoration: ShapeDecoration(
+            color: selectedColor ?? theme.colors.selection.hover,
+            shape: shape,
           ),
         ),
       ],
+      background: background,
       foreground: foreground,
       child: child,
     );
@@ -710,7 +685,6 @@ class CoilHoverItem extends StatefulWidget {
     super.key,
     this.index,
     this.enabled = true,
-    this.selected = false,
     this.followFocus,
     this.builder,
     this.child,
@@ -733,12 +707,6 @@ class CoilHoverItem extends StatefulWidget {
   /// [CoilHoverRegion.nearest] is true) and measurements stay stable, while
   /// never lighting itself.
   final bool enabled;
-
-  /// Whether this item is selected.
-  ///
-  /// When lit, [CoilHoverHighlight] paints [CoilHoverHighlight.selectedColor]
-  /// (defaulting to `selection.hover`) instead of the neutral hover tint.
-  final bool selected;
 
   /// Overrides [CoilHoverRegion.followFocus] for this item.
   ///
@@ -805,10 +773,6 @@ class _CoilHoverItemState extends State<CoilHoverItem> {
       _region
         ?.._unregister(oldIndex, this)
         .._register(newIndex, this);
-    }
-    if (oldWidget.selected != widget.selected &&
-        _region?._activeIndex == newIndex) {
-      _region?._scheduleSync();
     }
     if (oldWidget.enabled != widget.enabled) {
       if (!widget.enabled && _region?._activeIndex == newIndex) {

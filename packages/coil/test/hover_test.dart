@@ -174,9 +174,11 @@ void main() {
   );
 
   testWidgets(
-    'standalone CoilHoverHighlight uses selectedColor for selected items, '
-    'rebuilds only affected items, and isolates nested highlights',
+    'CoilHoverHighlight masks selectedColor strictly onto selection '
+    'background pixels even mid-glide, rebuilds only affected items, and '
+    'isolates nested highlights',
     (tester) async {
+      const selectionGreen = Color(0xFF00AA00);
       final builds = <String, int>{};
       var firstSelected = false;
       late StateSetter setOuterState;
@@ -191,13 +193,29 @@ void main() {
                 child: CoilHoverHighlight(
                   color: _hoverRed,
                   selectedColor: _selectedBlue,
+                  glideMotion: const Motion.linear(Duration(milliseconds: 200)),
+                  background: [
+                    CoilHighlight(
+                      key: const ValueKey('selection'),
+                      target: firstSelected ? 0 : null,
+                      fadeIn: false,
+                      motion: const Motion.instant(),
+                      exitMotion: const Motion.instant(),
+                      exitTravelMotion: const Motion.instant(),
+                      fade: const Motion.instant(),
+                      decoration: const ShapeDecoration(
+                        color: selectionGreen,
+                        shape: RoundedSuperellipseBorder(),
+                      ),
+                    ),
+                  ],
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final name in ['One', 'Two', 'Three'])
+                      for (final (i, name) in ['One', 'Two', 'Three'].indexed)
                         CoilHoverItem(
-                          selected: name == 'One' && firstSelected,
+                          index: i,
                           builder: (context, active, child) {
                             builds[name] = (builds[name] ?? 0) + 1;
                             return SizedBox(
@@ -243,11 +261,11 @@ void main() {
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: const Offset(400, 400));
 
+      Rect rectOf(String key) => tester.getRect(find.byKey(ValueKey(key)));
       Offset rightOf(String key) =>
-          tester.getRect(find.byKey(ValueKey(key))).centerRight -
-          const Offset(4, 0);
+          rectOf(key).centerRight - const Offset(4, 0);
 
-      // Hover One: neutral hover color paints behind it.
+      // Hover One (unselected): neutral hover color paints behind it.
       await mouse.moveTo(rightOf('item-One'));
       await settle(tester);
       expect(
@@ -258,7 +276,8 @@ void main() {
         isTrue,
       );
 
-      // Selecting One while hovered switches its highlight to selectedColor.
+      // Selecting One paints its selection pill and composites selectedColor
+      // onto it via srcATop.
       setOuterState(() => firstSelected = true);
       await settle(tester);
       expect(
@@ -276,6 +295,50 @@ void main() {
       expect(builds['One'], 1);
       expect(builds['Two'], 1);
       expect(builds['Three'], isNull);
+
+      // Settled on Two (unselected): Two gets neutral hover, One returns to
+      // its unhovered selection fill.
+      await settle(tester);
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, rightOf('item-Two')),
+          _hoverRed,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, rightOf('item-One')),
+          selectionGreen,
+        ),
+        isTrue,
+      );
+
+      // Mid-glide from Two (unselected) back to One (selected): the half of
+      // the gliding box still over Two stays neutral _hoverRed (never flashes
+      // _selectedBlue), while the half crossing onto One paints _selectedBlue.
+      await mouse.moveTo(rightOf('item-One'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final one = rectOf('item-One');
+      final two = rectOf('item-Two');
+      final probeX = one.right - 4;
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, two.top + 6)),
+          _hoverRed,
+        ),
+        isTrue,
+        reason: 'unselected item never flashes selection.hover mid-glide',
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, one.bottom - 6)),
+          _selectedBlue,
+        ),
+        isTrue,
+        reason: 'selected item receives selection.hover where box overlaps it',
+      );
 
       // Moving into the nested CoilHoverHighlight clears the outer region and
       // lights the nested item instead.
@@ -550,10 +613,12 @@ void main() {
   );
 
   testWidgets(
-    'CoilSidebar glides selection across groups and keeps simultaneous '
+    'CoilSidebar glides selection across groups without flashing '
+    'selection.hover early on a hovered target and keeps simultaneous '
     'multi-group selections',
     (tester) async {
       const selectionFill = Color(0xFF0000FF);
+      const selectionHover = Color(0xFF00FFFF);
       var selected = 'Alpha';
       var secondarySelected = false;
       late StateSetter setOuterState;
@@ -565,7 +630,14 @@ void main() {
             data: CoilThemeData.light.copyWith(
               tier: CoilTier.pointer,
               colors: CoilThemeData.light.colors.copyWith(
-                selection: CoilColorRole.solid(selectionFill, _white),
+                hover: _hoverRed,
+                selection: const CoilColorRole(
+                  fill: selectionFill,
+                  hover: selectionHover,
+                  pressed: selectionFill,
+                  on: _white,
+                  onMuted: _white,
+                ),
               ),
             ),
             child: RepaintBoundary(
@@ -658,8 +730,23 @@ void main() {
         isTrue,
       );
 
-      // Move selection from First group (Alpha) to Second group (Beta):
-      // halfway through the 200ms linear motion the pill sits between them.
+      // Hover Beta (unselected) so its neutral hover plate is lit, then select
+      // Beta: halfway through the 200ms selection glide the pill sits at the
+      // midpoint and Beta stays calm neutral hover (no premature selection
+      // hover flash). Once landed, Beta illuminates to selectionHover.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+      await mouse.moveTo(beta.center);
+      await tester.pumpAndSettle();
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          _hoverRed,
+        ),
+        isTrue,
+      );
+
       setOuterState(() => selected = 'Beta');
       await tester.pump();
       await tester.pump();
@@ -670,12 +757,20 @@ void main() {
         isTrue,
         reason: 'selection pill glides across groups instead of jumping',
       );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          _hoverRed,
+        ),
+        isTrue,
+        reason: 'hovered target stays neutral until the selection pill lands',
+      );
 
       await tester.pumpAndSettle();
       expect(
         isNear(
           await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
-          selectionFill,
+          selectionHover,
         ),
         isTrue,
       );
@@ -687,7 +782,8 @@ void main() {
         isTrue,
       );
 
-      // Selecting items in both groups simultaneously paints both pills.
+      // Move pointer away and select items in both groups simultaneously.
+      await mouse.moveTo(const Offset(400, 400));
       setOuterState(() {
         selected = 'Alpha';
         secondarySelected = true;
