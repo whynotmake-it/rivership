@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:coil/coil.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:turns/scroll.dart';
@@ -223,7 +224,6 @@ class _BothEndsChapterState extends State<BothEndsChapter> {
         ],
       ),
       why: const ChapterWhy(
-        diagramHeight: 240,
         diagram: ZeroDiagram(),
         text:
             'Scroll views hold a fixed distance from 0, meaning anything '
