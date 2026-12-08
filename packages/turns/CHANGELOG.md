@@ -1,3 +1,11 @@
+## 0.1.0-dev.3
+
+ - **PERF**(turns): incremental extent append and pixel-space scroll settle tolerance (#452).
+ - **FIX**(turns): run scroll flights at vsync rate inside TickerRateScope (#447).
+ - **FEAT**(turns): redesign the example as a guided course, fix two scroll bugs, rewrite docs (#456).
+ - **FEAT**(coil): lazy MarkdownSegment parsing and SliverCoilMarkdown (#450).
+ - **FEAT**(turns): reading position and visibleItems fixes (#445).
+
 ## 0.1.0-dev.2
 
 > Note: This release has breaking changes.

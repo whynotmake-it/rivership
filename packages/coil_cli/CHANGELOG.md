@@ -1,3 +1,7 @@
+## 0.1.0-dev.3
+
+ - Update a dependency to the latest release.
+
 ## 0.1.0-dev.2
 
  - **DEPS**: Update `coil` to `^0.1.0-dev.2`.

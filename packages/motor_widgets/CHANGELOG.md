@@ -1,3 +1,7 @@
+## 0.1.0-dev.2
+
+ - **FIX**(motor_widgets): guard deactivated focus context in MotionSwitcher._unfocus (#451).
+
 ## 0.1.0-dev.1
 
  - **FIX**: Avoid opacity flicker in `MotionSizeSwitcher` during in-place resize (#431).

@@ -1,3 +1,15 @@
+## 0.1.0-dev.3
+
+> Note: This release has breaking changes.
+
+ - **PERF**(coil): skip CoilCollapsible for settled blocks in CoilMarkdown (#449).
+ - **FIX**(coil): make CoilStepper one tab stop with a whole-control focus ring (#443).
+ - **FEAT**(coil): reduce hover dead space, share sidebar hover, and streamline hover primitives (#454).
+ - **FEAT**(coil): lazy MarkdownSegment parsing and SliverCoilMarkdown (#450).
+ - **FEAT**(coil): scrub on a sideways drag, at the scope's width (#444).
+ - **FEAT**(coil): add CoilStepper, relative slider drag and hold-to-scrub (#442).
+ - **BREAKING** **FEAT**(coil): every painted color is an overridable token (#441).
+
 ## 0.1.0-dev.2
 
  - **DEPS**: Update `turns` to `^0.1.0-dev.2`.

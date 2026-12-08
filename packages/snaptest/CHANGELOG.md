@@ -1,3 +1,7 @@
+## 1.0.0-dev.10
+
+ - **PERF**(snaptest): speed up video recording with single-pass capture and faster encoding (#453).
+
 ## 1.0.0-dev.9
 
  - **FEAT**: Add `VideoEncoding.gif({int maxColors = 256})` to record videos as looping animated GIFs (resampling frame rates above 50 fps to 50 fps for browser compatibility) (#433).
