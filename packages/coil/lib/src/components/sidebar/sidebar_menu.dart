@@ -243,6 +243,7 @@ class _Entry {
 class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
   final _nodes = <FocusNode>[];
   final _rowIds = <int>[];
+  CoilSidebarMenuHost? _host;
 
   /// The row the keyboard focused, for the ring.
   int? _focused;
@@ -259,6 +260,7 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
 
   @override
   void dispose() {
+    _host?.unregister(this);
     CoilInputModality.instance.removeListener(_onModality);
     for (final node in _nodes) {
       node.dispose();
@@ -366,12 +368,44 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
         decoration: fill(colors.selection.fill),
       );
       final shared = CoilHoverHighlight.hasAncestor(context);
+      final host = shared ? CoilSidebarMenuHost.maybeOf(context) : null;
+      if (host != _host) {
+        _host?.unregister(this);
+        _host = host;
+      }
       int targetId(int i) => shared ? _rowIds[i] : i;
       final selectedTop = selectedAt(nested: false);
       final selectedNested = selectedAt(nested: true);
       final focusedTarget = keyboard && _focused != null
           ? targetId(_focused!)
           : null;
+      final rows = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final entry in entries.where((e) => !e.nested))
+            _group(context, entry, entries, shared: shared),
+        ],
+      );
+      if (host != null) {
+        final collapsed = CoilSidebarMenuHost.isGroupCollapsed(context);
+        host.report(
+          this,
+          top: collapsed || selectedTop == null ? null : targetId(selectedTop),
+          nested: collapsed || selectedNested == null
+              ? null
+              : targetId(selectedNested),
+          focused: collapsed || widget.focus != CoilSidebarMenuFocus.ring
+              ? null
+              : focusedTarget,
+        );
+        return CoilRovingFocus(
+          nodes: _nodes,
+          tabStop: tabStop,
+          axis: Axis.vertical,
+          child: rows,
+        );
+      }
       final background = [
         selection(
           'CoilSidebarMenu.selected',
@@ -401,14 +435,6 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
             ),
           ),
       ];
-      final rows = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final entry in entries.where((e) => !e.nested))
-            _group(context, entry, entries, shared: shared),
-        ],
-      );
       return CoilRovingFocus(
         nodes: _nodes,
         tabStop: tabStop,

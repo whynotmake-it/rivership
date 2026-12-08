@@ -42,6 +42,7 @@ import 'package:coil_example/src/pages/components/thinking_steps_page.dart';
 import 'package:coil_example/src/pages/components/toggle_group_page.dart';
 import 'package:coil_example/src/pages/components/tooltip_page.dart';
 import 'package:coil_example/src/pages/foundations/colors_page.dart';
+import 'package:coil_example/src/pages/foundations/hover_page.dart';
 import 'package:coil_example/src/pages/foundations/motion_page.dart';
 import 'package:coil_example/src/pages/foundations/shapes_page.dart';
 import 'package:coil_example/src/pages/foundations/spacing_page.dart';
@@ -111,6 +112,7 @@ const catalogEntries = <CatalogEntry>[
   spacingEntry,
   shapesEntry,
   motionEntry,
+  hoverEntry,
   buttonEntry,
   badgeEntry,
   skeletonEntry,

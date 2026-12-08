@@ -2,6 +2,7 @@ import 'package:coil/coil.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motor/motor.dart';
 
 import 'src/golden_sheet.dart';
 import 'src/paint_probe.dart';
@@ -545,6 +546,167 @@ void main() {
       await mouse.moveTo(Offset(short.right + 40, wide.center.dy));
       await tester.pump();
       expect(active['Short'], isFalse);
+    },
+  );
+
+  testWidgets(
+    'CoilSidebar glides selection across groups and keeps simultaneous '
+    'multi-group selections',
+    (tester) async {
+      const selectionFill = Color(0xFF0000FF);
+      var selected = 'Alpha';
+      var secondarySelected = false;
+      late StateSetter setOuterState;
+
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xFF000000),
+          builder: (context, _) => CoilTheme(
+            data: CoilThemeData.light.copyWith(
+              tier: CoilTier.pointer,
+              colors: CoilThemeData.light.colors.copyWith(
+                selection: CoilColorRole.solid(selectionFill, _white),
+              ),
+            ),
+            child: RepaintBoundary(
+              key: const ValueKey('boundary'),
+              child: ColoredBox(
+                color: _white,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 240,
+                    height: 360,
+                    child: StatefulBuilder(
+                      builder: (context, setState) {
+                        setOuterState = setState;
+                        return CoilSidebar(
+                          style: CoilSidebarStyle(
+                            motions: {
+                              CoilSidebarTrack.selection: const Motion.linear(
+                                Duration(milliseconds: 200),
+                              ),
+                            },
+                          ),
+                          children: [
+                            CoilSidebarGroup(
+                              label: const Text('First'),
+                              child: CoilSidebarMenu(
+                                items: [
+                                  CoilSidebarItem(
+                                    label: const Text('Alpha'),
+                                    selected: selected == 'Alpha',
+                                    onPressed: () =>
+                                        setState(() => selected = 'Alpha'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            CoilSidebarGroup(
+                              label: const Text('Second'),
+                              child: CoilSidebarMenu(
+                                items: [
+                                  CoilSidebarItem(
+                                    label: const Text('Beta'),
+                                    selected:
+                                        selected == 'Beta' || secondarySelected,
+                                    onPressed: () =>
+                                        setState(() => selected = 'Beta'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Rect rowRect(String label) => tester.getRect(
+        find
+            .ancestor(
+              of: find.text(label),
+              matching: find.byType(CoilHoverItem),
+            )
+            .first,
+      );
+
+      final alpha = rowRect('Alpha');
+      final beta = rowRect('Beta');
+      final probeX = alpha.right - 6;
+
+      // Initially Alpha has the selection fill and Beta does not.
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, alpha.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          _white,
+        ),
+        isTrue,
+      );
+
+      // Move selection from First group (Alpha) to Second group (Beta):
+      // halfway through the 200ms linear motion the pill sits between them.
+      setOuterState(() => selected = 'Beta');
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final midpoint = Offset(probeX, (alpha.center.dy + beta.center.dy) / 2);
+      expect(
+        isNear(await colorAt(tester, _boundary, midpoint), selectionFill),
+        isTrue,
+        reason: 'selection pill glides across groups instead of jumping',
+      );
+
+      await tester.pumpAndSettle();
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, alpha.center.dy)),
+          _white,
+        ),
+        isTrue,
+      );
+
+      // Selecting items in both groups simultaneously paints both pills.
+      setOuterState(() {
+        selected = 'Alpha';
+        secondarySelected = true;
+      });
+      await tester.pumpAndSettle();
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, alpha.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
     },
   );
 }

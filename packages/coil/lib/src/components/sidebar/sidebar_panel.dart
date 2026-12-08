@@ -1,6 +1,8 @@
 /// @docImport 'package:coil/kbd.dart';
 library;
 
+import 'dart:async';
+
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
 import 'package:coil/scroll_area.dart';
@@ -89,13 +91,18 @@ class CoilSidebar extends StatelessWidget {
       styled: styledMotions,
       token: motion.quick,
     );
-    Widget hoverRegion(Widget child) => CoilHoverRegion(
-      followFocus: false,
-      child: CoilHoverHighlight(
-        radius: radius,
-        glideMotion: glideMotion,
-        child: child,
-      ),
+    final selectionMotion = CoilTheme.trackMotionOf(
+      context,
+      CoilSidebarTrack.selection,
+      instance: null,
+      styled: styledMotions,
+      token: motion.standard,
+    );
+    Widget hoverRegion(Widget child) => _SidebarRegion(
+      radius: radius,
+      glideMotion: glideMotion,
+      selectionMotion: selectionMotion,
+      child: child,
     );
     return Semantics(
       role: semanticLabel == null ? null : SemanticsRole.navigation,
@@ -130,6 +137,245 @@ class CoilSidebar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Coordinates shared selection fills and the keyboard focus ring across
+/// sibling `CoilSidebarMenu`s inside one [CoilSidebar] region.
+abstract interface class CoilSidebarMenuHost {
+  /// The nearest sidebar menu host, if [context] is inside a [CoilSidebar].
+  static CoilSidebarMenuHost? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_SidebarRegionScope>()?.host;
+
+  /// Whether [context] sits inside a collapsed [CoilSidebarGroup].
+  static bool isGroupCollapsed(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_SidebarGroupVisibility>()
+          ?.collapsed ??
+      false;
+
+  /// Reports [menu]'s current selected and focused target IDs for this build.
+  void report(
+    Object menu, {
+    required int? top,
+    required int? nested,
+    required int? focused,
+  });
+
+  /// Removes [menu]'s report when it unmounts or leaves this host.
+  void unregister(Object menu);
+}
+
+@immutable
+class _MenuReport {
+  const _MenuReport({
+    required this.top,
+    required this.nested,
+    required this.focused,
+  });
+
+  final int? top;
+  final int? nested;
+  final int? focused;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _MenuReport &&
+      other.top == top &&
+      other.nested == nested &&
+      other.focused == focused;
+
+  @override
+  int get hashCode => Object.hash(top, nested, focused);
+}
+
+class _HighlightSlot {
+  _HighlightSlot(this.key, this.target);
+
+  final int key;
+  int? target;
+}
+
+class _SidebarRegion extends StatefulWidget {
+  const _SidebarRegion({
+    required this.radius,
+    required this.glideMotion,
+    required this.selectionMotion,
+    required this.child,
+  });
+
+  final double radius;
+  final Motion glideMotion;
+  final Motion selectionMotion;
+  final Widget child;
+
+  @override
+  State<_SidebarRegion> createState() => _SidebarRegionState();
+}
+
+class _SidebarRegionState extends State<_SidebarRegion>
+    implements CoilSidebarMenuHost {
+  final _reports = <Object, _MenuReport>{};
+  final _topSlots = <_HighlightSlot>[];
+  final _nestedSlots = <_HighlightSlot>[];
+  int _nextSlotKey = 0;
+  int? _focusedTarget;
+  bool _reconcileScheduled = false;
+
+  @override
+  void report(
+    Object menu, {
+    required int? top,
+    required int? nested,
+    required int? focused,
+  }) {
+    final next = _MenuReport(top: top, nested: nested, focused: focused);
+    if (_reports[menu] == next) return;
+    _reports[menu] = next;
+    _scheduleReconcile();
+  }
+
+  @override
+  void unregister(Object menu) {
+    if (_reports.remove(menu) != null) _scheduleReconcile();
+  }
+
+  void _scheduleReconcile() {
+    if (_reconcileScheduled) return;
+    _reconcileScheduled = true;
+    scheduleMicrotask(_reconcile);
+  }
+
+  void _reconcile() {
+    _reconcileScheduled = false;
+    if (!mounted) return;
+    final nextTop = <int>{for (final r in _reports.values) ?r.top};
+    final nextNested = <int>{for (final r in _reports.values) ?r.nested};
+    final nextFocused = _reports.values
+        .map((r) => r.focused)
+        .nonNulls
+        .firstOrNull;
+    final topChanged = _syncSlots(_topSlots, nextTop);
+    final nestedChanged = _syncSlots(_nestedSlots, nextNested);
+    final focusChanged = nextFocused != _focusedTarget;
+    if (topChanged || nestedChanged || focusChanged) {
+      setState(() => _focusedTarget = nextFocused);
+    }
+  }
+
+  bool _syncSlots(List<_HighlightSlot> slots, Set<int> next) {
+    var changed = false;
+    final assigned = <int>{};
+    final vacatedActive = <_HighlightSlot>[];
+    final vacatedIdle = <_HighlightSlot>[];
+    for (final slot in slots) {
+      final current = slot.target;
+      if (current != null && next.contains(current)) {
+        assigned.add(current);
+      } else if (current != null) {
+        vacatedActive.add(slot);
+      } else {
+        vacatedIdle.add(slot);
+      }
+    }
+    final unassigned = next.difference(assigned);
+    for (final id in unassigned) {
+      if (vacatedActive.isNotEmpty) {
+        // Reuse a slot that just vacated so selection glides across groups.
+        vacatedActive.removeAt(0).target = id;
+      } else if (vacatedIdle.isNotEmpty) {
+        vacatedIdle.removeAt(0).target = id;
+      } else {
+        slots.add(_HighlightSlot(_nextSlotKey++, id));
+      }
+      changed = true;
+    }
+    for (final slot in vacatedActive) {
+      slot.target = null;
+      changed = true;
+    }
+    return changed;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = CoilTheme.of(context);
+    final colors = theme.colors;
+    final motion = CoilTheme.motionOf(context);
+    final decoration = ShapeDecoration(
+      color: colors.selection.fill,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(widget.radius),
+      ),
+    );
+    CoilHighlight selection(String label, int? target) => CoilHighlight(
+      key: ValueKey(label),
+      debugLabel: label,
+      target: target,
+      fadeIn: false,
+      motion: widget.selectionMotion,
+      exitMotion: motion.fadeExit,
+      exitTravelMotion: widget.selectionMotion,
+      fade: motion.fade,
+      decoration: decoration,
+    );
+    return _SidebarRegionScope(
+      host: this,
+      child: CoilHoverRegion(
+        followFocus: false,
+        child: CoilHoverHighlight(
+          radius: widget.radius,
+          glideMotion: widget.glideMotion,
+          background: [
+            for (final slot in _topSlots)
+              selection('CoilSidebar.selected.${slot.key}', slot.target),
+            for (final slot in _nestedSlots)
+              selection('CoilSidebar.selectedNested.${slot.key}', slot.target),
+          ],
+          foreground: [
+            CoilHighlight(
+              key: const ValueKey('CoilSidebar.ring'),
+              debugLabel: 'CoilSidebar.ring',
+              target: _focusedTarget,
+              fadeIn: false,
+              motion: motion.quick,
+              exitMotion: motion.fadeExit,
+              exitTravelMotion: motion.quick,
+              fade: motion.fade,
+              inflate: theme.focusRing.extent,
+              decoration: theme.focusRing.decorationAround(
+                colors,
+                radius: widget.radius,
+              ),
+            ),
+          ],
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+class _SidebarRegionScope extends InheritedWidget {
+  const _SidebarRegionScope({required this.host, required super.child});
+
+  final CoilSidebarMenuHost host;
+
+  @override
+  bool updateShouldNotify(_SidebarRegionScope oldWidget) =>
+      oldWidget.host != host;
+}
+
+class _SidebarGroupVisibility extends InheritedWidget {
+  const _SidebarGroupVisibility({
+    required this.collapsed,
+    required super.child,
+  });
+
+  final bool collapsed;
+
+  @override
+  bool updateShouldNotify(_SidebarGroupVisibility oldWidget) =>
+      oldWidget.collapsed != collapsed;
 }
 
 /// A header or footer row: the [primary] part, such as a workspace switcher
@@ -444,7 +690,10 @@ class _CoilSidebarGroupState extends State<CoilSidebarGroup> {
               child: CoilCollapsible(
                 expanded: expanded,
                 motion: widget.motion,
-                child: widget.child,
+                child: _SidebarGroupVisibility(
+                  collapsed: !expanded,
+                  child: widget.child,
+                ),
               ),
             )
           else
