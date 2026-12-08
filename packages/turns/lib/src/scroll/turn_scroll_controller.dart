@@ -629,6 +629,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     }
     if (!_applyingDimensions &&
         !_inJump &&
+        !_inPointerScroll &&
         newActivity is IdleScrollActivity &&
         hasPixels &&
         hasContentDimensions) {
@@ -651,12 +652,26 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     return super.drag(details, dragCancelCallback);
   }
 
+  /// Whether [pointerScroll] is moving the position.
+  ///
+  /// It goes idle before it moves the pixels, so coming to rest is only
+  /// reported once it has moved: reported where it started, a wheel
+  /// scrolling up from the bottom would re-arm following the bottom.
+  var _inPointerScroll = false;
+
   @override
   void pointerScroll(double delta) {
     if (delta != 0) _onUserInterruption();
-    super.pointerScroll(delta);
-    if (hasPixels && hasContentDimensions) {
-      delegate?.onMetricsChanged(pixels, maxScrollExtent);
+    _inPointerScroll = true;
+    try {
+      super.pointerScroll(delta);
+    } finally {
+      _inPointerScroll = false;
+    }
+    if (!hasPixels || !hasContentDimensions) return;
+    delegate?.onMetricsChanged(pixels, maxScrollExtent);
+    if (activity is IdleScrollActivity && !_applyingDimensions && !_inJump) {
+      delegate?.onScrollIdle();
     }
   }
 
