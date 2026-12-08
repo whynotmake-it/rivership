@@ -118,6 +118,7 @@ class RenderCoilMotionLayer extends RenderProxyBox
   }
 
   final _targets = <int, RenderBox>{};
+  final _contributions = <RenderCoilLayerContribution>[];
 
   /// Painters behind the child.
   List<CoilLayerPainter> get background => _background;
@@ -149,11 +150,42 @@ class RenderCoilMotionLayer extends RenderProxyBox
     }
   }
 
+  void _addContribution(RenderCoilLayerContribution contribution) {
+    _contributions.add(contribution);
+    if (attached) {
+      for (final p in [
+        ...contribution._background,
+        ...contribution._foreground,
+      ]) {
+        p.addListener(markNeedsPaint);
+      }
+    }
+    markNeedsPaint();
+  }
+
+  void _removeContribution(RenderCoilLayerContribution contribution) {
+    if (!_contributions.remove(contribution)) return;
+    if (attached) {
+      for (final p in [
+        ...contribution._background,
+        ...contribution._foreground,
+      ]) {
+        p.removeListener(markNeedsPaint);
+      }
+      markNeedsPaint();
+    }
+  }
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     for (final p in [..._background, ..._foreground]) {
       p.addListener(markNeedsPaint);
+    }
+    for (final c in _contributions) {
+      for (final p in [...c._background, ...c._foreground]) {
+        p.addListener(markNeedsPaint);
+      }
     }
   }
 
@@ -161,6 +193,11 @@ class RenderCoilMotionLayer extends RenderProxyBox
   void detach() {
     for (final p in [..._background, ..._foreground]) {
       p.removeListener(markNeedsPaint);
+    }
+    for (final c in _contributions) {
+      for (final p in [...c._background, ...c._foreground]) {
+        p.removeListener(markNeedsPaint);
+      }
     }
     super.detach();
   }
@@ -187,6 +224,11 @@ class RenderCoilMotionLayer extends RenderProxyBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    for (final c in _contributions) {
+      for (final p in c._background) {
+        p.paintLayer(context.canvas, offset, this);
+      }
+    }
     for (final p in _background) {
       p.paintLayer(context.canvas, offset, this);
     }
@@ -194,6 +236,98 @@ class RenderCoilMotionLayer extends RenderProxyBox
     for (final p in _foreground) {
       p.paintLayer(context.canvas, offset, this);
     }
+    for (final c in _contributions) {
+      for (final p in c._foreground) {
+        p.paintLayer(context.canvas, offset, this);
+      }
+    }
+  }
+}
+
+/// Contributes [background] and [foreground] painters to the nearest ancestor
+/// [CoilPainterLayer].
+class CoilPainterContribution extends SingleChildRenderObjectWidget {
+  /// Creates a painter contribution.
+  const CoilPainterContribution({
+    required super.child,
+    super.key,
+    this.background = const [],
+    this.foreground = const [],
+  });
+
+  /// Painted behind the layer's own background painters and child.
+  final List<CoilLayerPainter> background;
+
+  /// Painted in front of the child and the layer's own foreground painters.
+  final List<CoilLayerPainter> foreground;
+
+  @override
+  RenderCoilLayerContribution createRenderObject(BuildContext context) =>
+      RenderCoilLayerContribution(
+        background: background,
+        foreground: foreground,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderCoilLayerContribution renderObject,
+  ) {
+    renderObject
+      ..background = background
+      ..foreground = foreground;
+  }
+}
+
+/// The render object of [CoilPainterContribution].
+class RenderCoilLayerContribution extends RenderProxyBox {
+  /// Creates the render object.
+  RenderCoilLayerContribution({
+    List<CoilLayerPainter> background = const [],
+    List<CoilLayerPainter> foreground = const [],
+  }) {
+    _background = background;
+    _foreground = foreground;
+  }
+
+  RenderCoilMotionLayer? _layer;
+
+  /// Painters behind the layer's own background painters.
+  List<CoilLayerPainter> get background => _background;
+  late List<CoilLayerPainter> _background;
+  set background(List<CoilLayerPainter> value) {
+    if (listEquals(value, _background)) return;
+    _layer?._relisten(_background, value);
+    _background = value;
+    _layer?.markNeedsPaint();
+  }
+
+  /// Painters in front of the layer's own foreground painters.
+  List<CoilLayerPainter> get foreground => _foreground;
+  late List<CoilLayerPainter> _foreground;
+  set foreground(List<CoilLayerPainter> value) {
+    if (listEquals(value, _foreground)) return;
+    _layer?._relisten(_foreground, value);
+    _foreground = value;
+    _layer?.markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    var node = parent;
+    while (node != null && node is! RenderCoilMotionLayer) {
+      node = node.parent;
+    }
+    _layer = node as RenderCoilMotionLayer?;
+    _layer?._addContribution(this);
+  }
+
+  @override
+  void detach() {
+    _layer?._removeContribution(this);
+    _layer = null;
+    super.detach();
   }
 }
 

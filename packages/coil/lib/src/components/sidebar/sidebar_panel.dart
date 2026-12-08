@@ -4,6 +4,7 @@ library;
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
 import 'package:coil/scroll_area.dart';
+import 'package:coil/src/components/sidebar/sidebar_scaffold.dart';
 import 'package:coil/src/components/sidebar/sidebar_scope.dart';
 import 'package:coil/src/components/sidebar/sidebar_style.dart';
 import 'package:coil/src/components/sidebar/sidebar_text.dart';
@@ -70,10 +71,32 @@ class CoilSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = CoilTheme.of(context);
+    final metrics = CoilTheme.metricsOf(context);
+    final motion = CoilTheme.motionOf(context);
     final look = _styleOf(context, style);
     final scope = CoilSidebarScope.maybeOf(context);
     final left = scope?.physicalLeft ?? true;
     final padding = EdgeInsets.all(look.padding!);
+    final radius = theme.shape.radii(metrics.tier).item;
+    final styledMotions =
+        (CoilTheme.styleOf<CoilSidebarStyle>(context)?.merge(style) ?? style)
+            ?.motions;
+    final glideMotion = CoilTheme.trackMotionOf(
+      context,
+      CoilSidebarTrack.highlight,
+      instance: null,
+      styled: styledMotions,
+      token: motion.quick,
+    );
+    Widget hoverRegion(Widget child) => CoilHoverRegion(
+      followFocus: false,
+      child: CoilHoverHighlight(
+        radius: radius,
+        glideMotion: glideMotion,
+        child: child,
+      ),
+    );
     return Semantics(
       role: semanticLabel == null ? null : SemanticsRole.navigation,
       label: semanticLabel,
@@ -86,20 +109,22 @@ class CoilSidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (header case final header?)
-              Padding(padding: padding, child: header),
+              Padding(padding: padding, child: hoverRegion(header)),
             Expanded(
               child: CoilScrollArea(
                 child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: children,
+                  child: hoverRegion(
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: children,
+                    ),
                   ),
                 ),
               ),
             ),
             if (footer case final footer?)
-              Padding(padding: padding, child: footer),
+              Padding(padding: padding, child: hoverRegion(footer)),
           ],
         ),
       ),
@@ -287,7 +312,7 @@ class CoilSidebarAction extends StatelessWidget {
         child: button,
       );
     }
-    return button;
+    return CoilHoverExclude(excluding: onPressed != null, child: button);
   }
 }
 
@@ -494,70 +519,72 @@ class _GroupToggle extends StatelessWidget {
       theme.shape.radii(metrics.tier).item,
     );
     final touch = metrics.tier == CoilTier.touch;
-    return Semantics(
-      header: true,
-      button: true,
-      enabled: true,
-      expanded: expanded,
-      label: semanticLabel,
-      controlsNodes: {contentId},
-      child: CoilInteraction(
-        onPressed: onPressed,
-        minHitTarget: metrics.minHitTarget,
-        builder: (context, states, _) {
-          final lit =
-              states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused);
-          final color = look.labelColor!.resolve(states)!;
-          // Open, the chevron only shows while the label is lit (always on
-          // touch); folded, it stays as the cue to reopen.
-          final chevron = !expanded || lit || touch;
-          return CoilFocusRing(
-            visible: states.contains(WidgetState.focused),
-            borderRadius: radius,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: coilSidebarRowHeight(metrics),
-              ),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: 8),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(
-                      child: DefaultTextStyle(
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: look.labelStyle!.copyWith(color: color),
-                        child: ExcludeSemantics(child: label),
-                      ),
-                    ),
-                    if (chevron)
-                      SizedBox.square(
-                        dimension: look.actionSize,
-                        child: SingleMotionBuilder(
-                          value: expanded ? 1 : 0,
-                          motion: tokens.quick,
-                          builder: (context, turn, child) => Transform.rotate(
-                            angle: turn * (rtl ? -1 : 1) * 1.5707963,
-                            child: child,
-                          ),
-                          child: IconTheme(
-                            data: IconThemeData(
-                              size: 16,
-                              applyTextScaling: true,
-                              color: theme.colors.mutedForeground,
-                            ),
-                            child: const CoilIcon(CoilIconRole.chevronEnd),
-                          ),
+    return CoilHoverExclude(
+      child: Semantics(
+        header: true,
+        button: true,
+        enabled: true,
+        expanded: expanded,
+        label: semanticLabel,
+        controlsNodes: {contentId},
+        child: CoilInteraction(
+          onPressed: onPressed,
+          minHitTarget: metrics.minHitTarget,
+          builder: (context, states, _) {
+            final lit =
+                states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused);
+            final color = look.labelColor!.resolve(states)!;
+            // Open, the chevron only shows while the label is lit (always on
+            // touch); folded, it stays as the cue to reopen.
+            final chevron = !expanded || lit || touch;
+            return CoilFocusRing(
+              visible: states.contains(WidgetState.focused),
+              borderRadius: radius,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: coilSidebarRowHeight(metrics),
+                ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: DefaultTextStyle(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: look.labelStyle!.copyWith(color: color),
+                          child: ExcludeSemantics(child: label),
                         ),
                       ),
-                  ],
+                      if (chevron)
+                        SizedBox.square(
+                          dimension: look.actionSize,
+                          child: SingleMotionBuilder(
+                            value: expanded ? 1 : 0,
+                            motion: tokens.quick,
+                            builder: (context, turn, child) => Transform.rotate(
+                              angle: turn * (rtl ? -1 : 1) * 1.5707963,
+                              child: child,
+                            ),
+                            child: IconTheme(
+                              data: IconThemeData(
+                                size: 16,
+                                applyTextScaling: true,
+                                color: theme.colors.mutedForeground,
+                              ),
+                              child: const CoilIcon(CoilIconRole.chevronEnd),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

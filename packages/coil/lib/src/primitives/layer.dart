@@ -259,6 +259,72 @@ class _CoilMotionLayerState extends State<CoilMotionLayer>
   );
 }
 
+/// Contributes [background] and [foreground] [CoilLayerItem]s to the nearest
+/// ancestor [CoilMotionLayer].
+///
+/// Use this when multiple subtrees (such as separate menu groups inside one
+/// sidebar) share a single hover highlight layer, while each subtree owns its
+/// own selection fills or focus ring. Contributed [background] items paint
+/// under the ancestor layer's own background items (so a shared hover
+/// highlight still paints over a contributed selection fill), and contributed
+/// [foreground] items paint above the children.
+class CoilLayerContribution extends StatefulWidget {
+  /// Creates a layer contribution.
+  const CoilLayerContribution({
+    required this.child,
+    super.key,
+    this.background = const [],
+    this.foreground = const [],
+  });
+
+  /// The subtree containing the targets referenced by [background] and
+  /// [foreground].
+  final Widget child;
+
+  /// Painted behind the ancestor layer's own background items and [child].
+  final List<CoilLayerItem> background;
+
+  /// Painted in front of [child] and the ancestor layer's foreground items.
+  final List<CoilLayerItem> foreground;
+
+  @override
+  State<CoilLayerContribution> createState() => _CoilLayerContributionState();
+}
+
+class _CoilLayerContributionState extends State<CoilLayerContribution>
+    with FixedTickerProviderStateMixin {
+  final _background = _Painters();
+  final _foreground = _Painters();
+
+  @override
+  void initState() {
+    super.initState();
+    _background.sync(widget.background, this);
+    _foreground.sync(widget.foreground, this);
+  }
+
+  @override
+  void didUpdateWidget(CoilLayerContribution oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _background.sync(widget.background, this);
+    _foreground.sync(widget.foreground, this);
+  }
+
+  @override
+  void dispose() {
+    _background.dispose();
+    _foreground.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CoilPainterContribution(
+    background: _background.painters,
+    foreground: _foreground.painters,
+    child: widget.child,
+  );
+}
+
 /// The painters behind one list of items, matched to the items by type and
 /// key (or position).
 class _Painters {

@@ -75,26 +75,28 @@ class CoilSidebarCalloutStack extends StatelessWidget {
         CoilTheme.styleOf<CoilSidebarStyle>(
           context,
         )?.motions?[CoilSidebarTrack.callouts];
-    return CoilCardStack(
-      expand: switch (expand) {
-        CoilSidebarCalloutExpand.onHover => CoilCardStackExpand.auto,
-        CoilSidebarCalloutExpand.never => CoilCardStackExpand.never,
-      },
-      motion: motion,
-      motions: {
-        if (custom != null)
-          for (final track in [
-            CoilCardStackTrack.expand,
-            CoilCardStackTrack.slot,
-            CoilCardStackTrack.leave,
-          ])
-            track: custom,
-      },
-      items: [
-        for (final (i, card) in children.indexed)
-          // Without a key (an error in debug), by position.
-          CoilCardStackItem(key: card.key ?? ValueKey(i), child: card),
-      ],
+    return CoilHoverExclude(
+      child: CoilCardStack(
+        expand: switch (expand) {
+          CoilSidebarCalloutExpand.onHover => CoilCardStackExpand.auto,
+          CoilSidebarCalloutExpand.never => CoilCardStackExpand.never,
+        },
+        motion: motion,
+        motions: {
+          if (custom != null)
+            for (final track in [
+              CoilCardStackTrack.expand,
+              CoilCardStackTrack.slot,
+              CoilCardStackTrack.leave,
+            ])
+              track: custom,
+        },
+        items: [
+          for (final (i, card) in children.indexed)
+            // Without a key (an error in debug), by position.
+            CoilCardStackItem(key: card.key ?? ValueKey(i), child: card),
+        ],
+      ),
     );
   }
 }

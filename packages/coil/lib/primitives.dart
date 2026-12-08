@@ -22,7 +22,7 @@ export 'src/primitives/edge_fade.dart';
 export 'src/primitives/field_scope.dart';
 export 'src/primitives/focus_ring.dart';
 export 'src/primitives/focus_within.dart' hide CoilFocusAlwaysVisible;
-export 'src/primitives/hover.dart';
+export 'src/primitives/hover.dart' hide CoilHoverSuspend;
 export 'src/primitives/icon_presence.dart';
 export 'src/primitives/input_slot.dart';
 export 'src/primitives/intents.dart';
@@ -31,7 +31,12 @@ export 'src/primitives/layer.dart';
 export 'src/primitives/line_box.dart';
 export 'src/primitives/modal.dart';
 export 'src/primitives/motion_layer.dart'
-    hide CoilLayerPainter, CoilPainterLayer, RenderCoilMotionLayer;
+    hide
+        CoilLayerPainter,
+        CoilPainterContribution,
+        CoilPainterLayer,
+        RenderCoilLayerContribution,
+        RenderCoilMotionLayer;
 export 'src/primitives/popover_surface.dart';
 export 'src/primitives/popup_controller.dart';
 export 'src/primitives/presence.dart';

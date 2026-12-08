@@ -41,7 +41,6 @@ class CoilInputGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final gap = CoilFieldStyle.resolve(context, size: size).fieldGap!;
     Widget group = CoilHoverRegion(
-      nearest: true,
       // Focus shows as the field's focus border, not as hover.
       followFocus: false,
       child: Column(

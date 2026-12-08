@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:coil/src/foundation/motion.dart';
 import 'package:coil/src/foundation/theme.dart';
+import 'package:coil/src/primitives/hover.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
@@ -156,9 +157,12 @@ class _CoilCollapsibleState extends State<CoilCollapsible> {
               : child,
         ),
       ),
-      child: ExcludeFocus(
-        excluding: !expanded,
-        child: ExcludeSemantics(excluding: !expanded, child: widget.child),
+      child: CoilHoverSuspend(
+        suspending: !expanded,
+        child: ExcludeFocus(
+          excluding: !expanded,
+          child: ExcludeSemantics(excluding: !expanded, child: widget.child),
+        ),
       ),
     );
   }

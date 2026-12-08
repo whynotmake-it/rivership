@@ -116,7 +116,7 @@ class _CoilCardGroupState extends State<CoilCardGroup> {
                     Expanded(
                       child: row * columns + column < count
                           ? cell(row * columns + column)
-                          : const SizedBox(),
+                          : const CoilHoverExclude(child: SizedBox()),
                     ),
                 ],
               ),

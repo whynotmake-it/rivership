@@ -1081,6 +1081,7 @@ class _CoilCalendarState extends State<CoilCalendar> {
           padding: EdgeInsets.symmetric(horizontal: inset),
           child: CoilHoverRegion(
             axis: CoilHoverAxis.xy,
+            nearest: false,
             activeItem: current ? _active : null,
             followFocus: false,
             child: ListenableBuilder(

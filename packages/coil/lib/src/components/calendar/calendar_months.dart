@@ -5,7 +5,6 @@ import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
 import 'package:coil/src/components/calendar/calendar_layout.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -381,6 +380,7 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
         padding: EdgeInsets.symmetric(horizontal: widget.inset),
         child: CoilHoverRegion(
           axis: CoilHoverAxis.xy,
+          nearest: false,
           activeItem: current ? _active : null,
           followFocus: false,
           child: ListenableBuilder(
