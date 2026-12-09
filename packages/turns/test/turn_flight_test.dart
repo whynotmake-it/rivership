@@ -367,12 +367,12 @@ void main() {
 const _frame = Size(300, 240);
 const _interval = Duration(microseconds: 16667);
 const _composerText = TextStyle(
-  fontFamily: 'Roboto',
+  fontFamily: 'FlutterTest',
   fontSize: 13,
   color: Color(0xFF263238),
 );
 const _bubbleText = TextStyle(
-  fontFamily: 'Roboto',
+  fontFamily: 'FlutterTest',
   fontSize: 17,
   color: Color(0xFFFFFFFF),
 );
