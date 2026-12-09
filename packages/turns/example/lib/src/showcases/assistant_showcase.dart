@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:coil/coil.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:motor/motor.dart';
@@ -95,6 +96,65 @@ enum _StreamSpeed {
   final Duration tick;
 }
 
+/// Starting points for the prompt flight's two sliders.
+enum _FlightPreset {
+  smooth('Smooth', 500, 0),
+  snappy('Snappy', 320, 0.12),
+  bouncy('Bouncy', 600, 0.3);
+
+  const _FlightPreset(this.label, this.milliseconds, this.bounce);
+
+  final String label;
+  final double milliseconds;
+  final double bounce;
+}
+
+/// How the typed text turns into the prompt as it flies.
+enum _Crossfade {
+  even(
+    'Even',
+    'The draft fades out over the whole flight while the prompt fades in.',
+    TurnFlight.defaultShuttleBuilder,
+  ),
+  quick(
+    'Quick',
+    'The draft is gone by 40% of the flight, the prompt in by half way.',
+    _quickShuttle,
+  );
+
+  const _Crossfade(this.label, this.hint, this.builder);
+
+  final String label;
+  final String hint;
+  final TurnFlightShuttleBuilder builder;
+}
+
+/// A crossfade that hands the text over early in the flight, so the two
+/// layouts overlap only briefly.
+Widget _quickShuttle(
+  BuildContext context,
+  Animation<double> animation,
+  Widget from,
+  Widget to,
+) {
+  // Clamped first: a bouncy flight takes the progress past 1.
+  Animation<double> window(double begin, double end) => animation.drive(
+    Animatable.fromCallback(
+      (t) => Curves.easeInOut.transform(
+        ((t - begin) / (end - begin)).clamp(0.0, 1.0),
+      ),
+    ),
+  );
+  return ClipRect(
+    child: Stack(
+      children: [
+        FadeTransition(opacity: ReverseAnimation(window(0, .4)), child: from),
+        FadeTransition(opacity: window(.1, .5), child: to),
+      ],
+    ),
+  );
+}
+
 @immutable
 class _Message {
   const _Message({
@@ -184,6 +244,25 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
   var _thinking = true;
   double _itemSpacing = 24;
   var _showStage = false;
+  var _flies = true;
+  var _flightMilliseconds = _FlightPreset.smooth.milliseconds;
+  var _flightBounce = _FlightPreset.smooth.bounce;
+  var _crossfade = _Crossfade.even;
+  var _slowMotion = false;
+
+  /// The motion a typed prompt lands with, from the two flight sliders.
+  Motion get _flightMotion => Motion.cupertino(
+    duration: Duration(milliseconds: _flightMilliseconds.round()),
+    bounce: _flightBounce,
+  );
+
+  _FlightPreset? get _matchingFlight => _FlightPreset.values
+      .where(
+        (p) =>
+            (p.milliseconds - _flightMilliseconds).abs() < 1 &&
+            (p.bounce - _flightBounce).abs() < 0.005,
+      )
+      .firstOrNull;
 
   /// The view's autoScrollMotion, from the two sliders; zero jumps.
   Motion get _motion => _motionMilliseconds < 1
@@ -212,6 +291,7 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     for (final copy in _copies.values) {
       copy.dispose();
     }
+    if (_slowMotion) timeDilation = 1;
     _controller.dispose();
     _composer.dispose();
     _composerFocus.dispose();
@@ -229,7 +309,13 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
         .replaceAll('{prompt}', prompt.replaceAll('\n', ' '));
     final id = _draftId;
     _draft++;
-    _startTurn(prompt, reply, assistantFallbackSteps, draftId: id);
+    _startTurn(
+      prompt,
+      reply,
+      assistantFallbackSteps,
+      // Without the flight, the prompt rises in like a suggestion's.
+      draftId: _flies ? id : null,
+    );
   }
 
   /// Animates [id] in when it first builds.
@@ -445,6 +531,65 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
       ],
     ),
     SettingsSection(
+      title: 'Prompt flight',
+      children: [
+        SettingToggle(
+          key: const Key('assistant.flies'),
+          label: 'Fly typed prompts',
+          hint: 'The draft flies from the composer into its bubble.',
+          value: _flies,
+          onChanged: (v) => setState(() => _flies = v),
+        ),
+        if (_flies) ...[
+          SettingPresets<_FlightPreset>(
+            presets: {for (final p in _FlightPreset.values) p: p.label},
+            selected: _matchingFlight,
+            onPick: (p) => setState(() {
+              _flightMilliseconds = p.milliseconds;
+              _flightBounce = p.bounce;
+            }),
+          ),
+          SettingSlider(
+            label: 'Duration',
+            value: _flightMilliseconds,
+            min: 100,
+            max: 1200,
+            divisions: 22,
+            format: (v) => '${v.round()} ms',
+            onChanged: (v) => setState(() => _flightMilliseconds = v),
+          ),
+          SettingSlider(
+            label: 'Bounce',
+            hint: 'The TurnFlight.motion spring the prompt lands with.',
+            value: _flightBounce,
+            min: 0,
+            max: 0.5,
+            divisions: 20,
+            format: (v) => v.toStringAsFixed(2),
+            onChanged: (v) => setState(() => _flightBounce = v),
+          ),
+          SettingChoice<_Crossfade>(
+            key: const Key('assistant.crossfade'),
+            label: 'Crossfade',
+            hint: _crossfade.hint,
+            value: _crossfade,
+            options: {for (final c in _Crossfade.values) c: c.label},
+            onChanged: (v) => setState(() => _crossfade = v),
+          ),
+        ],
+        SettingToggle(
+          key: const Key('assistant.slow_motion'),
+          label: 'Slow motion',
+          hint: 'Plays every animation five times slower.',
+          value: _slowMotion,
+          onChanged: (v) => setState(() {
+            _slowMotion = v;
+            timeDilation = v ? 5 : 1;
+          }),
+        ),
+      ],
+    ),
+    SettingsSection(
       title: 'Reply',
       children: [
         SettingChoice<_StreamSpeed>(
@@ -598,6 +743,8 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
           timeLabel: message.time,
           child: TurnFlight(
             id: message.id,
+            motion: _flightMotion,
+            shuttleBuilder: _crossfade.builder,
             // A pasted code block reads as code; plain words stay plain.
             child: message.text.contains('```')
                 ? CoilMarkdown(message.text)
