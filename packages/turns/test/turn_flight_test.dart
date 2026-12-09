@@ -630,14 +630,15 @@ class _ChatLayout extends StatelessWidget {
           animation: progress,
           builder: (context, child) {
             onProgress?.call(progress);
-            return Opacity(
+            return _Bubble(
+              mine: mine,
               opacity: progress.value.clamp(0.0, 1.0),
-              child: child,
+              child: child!,
             );
           },
           child: child,
         ),
-        child: _Bubble(mine: mine, child: text),
+        child: text,
       );
     } else {
       // Through TurnFlightCarrier.of, deep inside.
@@ -667,29 +668,42 @@ class _ChatLayout extends StatelessWidget {
   }
 }
 
+/// A bubble whose decoration fades in with the text that lands in it, while
+/// the text itself shows as the flight shows it.
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.mine, required this.child, this.fades = false});
+  const _Bubble({
+    required this.mine,
+    required this.child,
+    this.fades = false,
+    this.opacity = 1,
+  });
 
   final bool mine;
   final bool fades;
+  final double opacity;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final bubble = DecoratedBox(
-      decoration: BoxDecoration(
-        color: mine ? const Color(0xFF1E88E5) : const Color(0xFF78909C),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: child,
-      ),
-    );
-    if (!fades) return bubble;
-    return FadeTransition(
-      opacity: TurnFlightCarrier.of(context),
-      child: bubble,
+    Widget bubble(double opacity) {
+      final color = mine ? const Color(0xFF1E88E5) : const Color(0xFF78909C);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: opacity),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: child,
+        ),
+      );
+    }
+
+    if (!fades) return bubble(opacity);
+    final progress = TurnFlightCarrier.of(context);
+    return AnimatedBuilder(
+      animation: progress,
+      builder: (context, _) => bubble(progress.value.clamp(0.0, 1.0)),
     );
   }
 }
