@@ -33,14 +33,14 @@ Motor requires the [Flutter SDK][flutter_install_link] (Flutter 3.32 / Dart 3.8 
 > **Note:** Code samples below use Dart 3.10 dot-shorthands (such as `.to(...)` or `.smoothSpring()`). On Dart 3.8–3.9, write the full form (`TrackStep.to(...)`, `Motion.smoothSpring()`, and so on).
 
 ```sh
-flutter pub add 'motor:^2.0.0-dev.0'
+flutter pub add motor
 ```
 
 Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  motor: ^2.0.0-dev.0
+  motor: ^2.0.0
 ```
 
 ## How Motor is built
