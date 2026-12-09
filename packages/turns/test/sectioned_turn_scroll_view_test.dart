@@ -313,4 +313,85 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'deep in a day taller than the screen, scrolled to from the newest '
+    'message, the sticky header names that day',
+    (tester) async {
+      const viewport = Size(390, 800);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = viewport;
+      addTearDown(tester.view.reset);
+
+      // 40 days of 60 messages: every day is several screens tall, so deep
+      // in one no inline header is on screen.
+      const perDay = 60;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: viewport),
+            child: TurnScrollView<int>.sectioned(
+              itemCount: 40 * perDay,
+              itemId: (i) => i,
+              sectionId: (i) => i ~/ perDay,
+              itemSpacing: 0,
+              sectionHeaderBuilder: (context, day) => SizedBox(
+                key: ValueKey(_sticky(context) ? 'pinned' : 'inline:$day'),
+                height: 32,
+                child: Text('day $day'),
+              ),
+              itemBuilder: (context, i) =>
+                  SizedBox(height: 80, child: Text('m$i')),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      int topItem() {
+        final visible = [
+          for (final element in find.textContaining('m').evaluate())
+            if ((element.widget as Text).data case final data?
+                when data.startsWith('m'))
+              (
+                index: int.parse(data.substring(1)),
+                rect: tester.getRect(find.byWidget(element.widget)),
+              ),
+        ].where((item) => item.rect.bottom > 40 && item.rect.top < 800);
+        return visible.reduce((a, b) => a.rect.top < b.rect.top ? a : b).index;
+      }
+
+      final inlineHeader = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith('inline:'),
+      );
+      bool inlineHeaderOnScreen() => inlineHeader.evaluate().any((element) {
+        final rect = tester.getRect(find.byWidget(element.widget));
+        return rect.bottom > 0 && rect.top < 800;
+      });
+
+      // Scroll back through the history, a screen at a time, and check the
+      // sticky header wherever no inline header is there to go by.
+      var checked = 0;
+      for (var drag = 0; drag < 60; drag++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, 700));
+        await tester.pumpAndSettle();
+        if (inlineHeaderOnScreen()) continue;
+        final day = topItem() ~/ perDay;
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('pinned')),
+            matching: find.text('day $day'),
+          ),
+          findsOneWidget,
+          reason: 'with m${topItem()} at the top',
+        );
+        checked++;
+      }
+      expect(checked, greaterThan(20));
+    },
+  );
 }

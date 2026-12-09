@@ -846,9 +846,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       }
       activeSection = sectionOf(next.index - 1);
     } else {
-      final anyItem = _anyBuiltItemIndex();
-      if (anyItem == null) return;
-      activeSection = sectionOf(anyItem);
+      final item = _itemAtStickyLine(pixels: pixels, pinY: pinY);
+      if (item == null) return;
+      activeSection = sectionOf(item);
     }
 
     final stickyHeight = _stickyHeaderHeight > 0
@@ -885,14 +885,38 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     );
   }
 
-  /// The index of any item that is built, or `null` when none is.
-  int? _anyBuiltItemIndex() {
+  /// The index of the built item nearest the sticky line, or `null` when
+  /// none is built.
+  ///
+  /// A sliver list keeps some items laid out far off screen, such as the
+  /// first item of the list the view is centered on, so not any built item
+  /// will do: far into the history, the newest message is still built.
+  int? _itemAtStickyLine({required double pixels, required double pinY}) {
+    int? nearest;
+    var distance = double.infinity;
     for (final MapEntry(key: id, value: box) in mountedBoxes.entries) {
       if (!box.attached || isKeptAliveOffscreen(box)) continue;
+      final extent = extents[id];
+      final top = extent == null
+          ? null
+          : laidOutTopOf(box, entryId: id, extent: extent);
       final index = _indexOfId(id, hint: _indexHints[id]);
-      if (index >= 0) return index;
+      if (index < 0) continue;
+      if (top == null || extent == null) {
+        // Where it is is unknown: only good when nothing better is built.
+        nearest ??= index;
+        continue;
+      }
+      final slotTop = top - pixels;
+      final gap = slotTop > pinY
+          ? slotTop - pinY
+          : math.max(0, pinY - (slotTop + extent)).toDouble();
+      if (gap < distance) {
+        distance = gap;
+        nearest = index;
+      }
     }
-    return null;
+    return nearest;
   }
 
   /// Whether a header has read a value that changes while scrolling
