@@ -11,8 +11,9 @@ void main() {
   const count = 3000;
 
   Future<({TurnScrollController controller, Set<int> built})> pump(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    double maxAnimatedViewports = 3,
+  }) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = viewport;
@@ -31,6 +32,7 @@ void main() {
             itemId: (i) => 'm$i',
             sectionId: (i) => i ~/ 40,
             autoScrollMotion: const CupertinoMotion.smooth(),
+            maxAnimatedViewports: maxAnimatedViewports,
             sectionHeaderBuilder: (context, day) =>
                 SizedBox(height: 28, child: Text('Day $day')),
             itemBuilder: (context, i) {
@@ -84,8 +86,8 @@ void main() {
     expect(built.length, lessThan(80));
   });
 
-  testWidgets('long animated scrollToBottom teleports, then glides one '
-      'viewport', (tester) async {
+  testWidgets('long animated scrollToBottom teleports, then glides the '
+      'rest', (tester) async {
     final (:controller, :built) = await pump(tester);
     await scrollToTop(tester, controller);
 
@@ -117,5 +119,38 @@ void main() {
     expect(await toMiddle, isTrue);
     expect(topOf(tester, 'm1500'), closeTo(28, 1));
     expect(built.length, lessThan(120));
+  });
+
+  testWidgets('the farther a far scrollTo may visibly travel, the more of the '
+      'way it animates, its first frame lays out one screen either way, and it '
+      'lands on its target', (
+    tester,
+  ) async {
+    final builtFor = <double, int>{};
+    final firstFrameFor = <double, int>{};
+    for (final maxAnimatedViewports in [0.0, 1.0, 6.0]) {
+      // A fresh view each time, at the bottom.
+      await tester.pumpWidget(const SizedBox());
+      final (:controller, :built) = await pump(
+        tester,
+        maxAnimatedViewports: maxAnimatedViewports,
+      );
+      built.clear();
+      final arrived = controller.scrollTo('m1500');
+      await tester.pump();
+      firstFrameFor[maxAnimatedViewports] = built.length;
+      await tester.pumpAndSettle();
+      expect(await arrived, isTrue);
+      expect(topOf(tester, 'm1500'), closeTo(28, 1));
+      builtFor[maxAnimatedViewports] = built.length;
+    }
+    // Every viewport it animates through is laid out on the way, and only
+    // those: none of the 1,500 items it skips.
+    expect(builtFor[0.0], lessThan(builtFor[1.0]!));
+    expect(builtFor[1.0], lessThan(builtFor[6.0]!));
+    expect(builtFor[6.0], lessThan(400));
+    // It skips ahead to where the animation starts and lays out only the
+    // screen there, however far it then animates.
+    expect(firstFrameFor[6.0], lessThan(firstFrameFor[1.0]! * 1.5));
   });
 }

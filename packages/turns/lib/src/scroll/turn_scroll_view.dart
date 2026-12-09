@@ -60,6 +60,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
     this.holdReadingAt = 0.5,
+    this.maxAnimatedViewports = 3,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -68,6 +69,10 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
        assert(
          holdReadingAt == null || (holdReadingAt >= 0 && holdReadingAt <= 1),
          'holdReadingAt must be null or in [0.0, 1.0]',
+       ),
+       assert(
+         maxAnimatedViewports >= 0,
+         'maxAnimatedViewports must be non-negative',
        ),
        sectionId = null,
        sectionHeaderBuilder = null,
@@ -120,6 +125,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
     this.holdReadingAt = 0.5,
+    this.maxAnimatedViewports = 3,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -128,6 +134,10 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
        assert(
          holdReadingAt == null || (holdReadingAt >= 0 && holdReadingAt <= 1),
          'holdReadingAt must be null or in [0.0, 1.0]',
+       ),
+       assert(
+         maxAnimatedViewports >= 0,
+         'maxAnimatedViewports must be non-negative',
        ),
        assert(
          sectionHeaderSpacing >= 0,
@@ -311,6 +321,18 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// Defaults to `0.5`, the middle of the screen.
   final double? holdReadingAt;
 
+  /// The farthest an animated [TurnScrollController.scrollTo] or
+  /// [TurnScrollController.scrollToBottom] visibly travels, in viewport
+  /// heights.
+  ///
+  /// An animated scroll lays out every item it passes. A longer one first
+  /// skips ahead to this far from its target, laying out only what lands on
+  /// screen, and animates the rest of the way, so it stays as cheap as a
+  /// short one however far it goes. Larger values look farther traveled and
+  /// build more items on the way; `0` jumps straight to the target and
+  /// settles there. Defaults to `3`.
+  final double maxAnimatedViewports;
+
   /// How the viewport clips its content (see [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
 
@@ -375,14 +397,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         TickerProviderStateMixin<TurnScrollView<S>>,
         TurnScrollEngineMixin<TurnScrollView<S>> {
   static const _maxInitialPasses = 4;
-
-  /// Animated flights longer than this many viewports teleport (recenter with
-  /// fresh lists) to [_glideViewports] short of the target before animating,
-  /// so a 3,000-item flight builds ~2 viewports of items, not all 3,000.
-  static const _maxFlightViewports = 3.0;
-
-  /// Distance, in viewports, left to animate after a long-flight teleport.
-  static const _glideViewports = 1.0;
 
   final _topKey = GlobalKey(debugLabel: 'TurnScrollView.top');
   final _belowKey = GlobalKey(debugLabel: 'TurnScrollView.below');
@@ -1049,15 +1063,14 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (pos != null && pos.hasViewportDimension && pos.hasContentDimensions) {
       pos.correctPixels(
         _estimatedOffsetFor(
-              index,
-              alignment: anchor.alignment,
-              minScrollExtent: pos.minScrollExtent,
-              maxScrollExtent: pos.maxScrollExtent,
-              viewportDimension: pos.viewportDimension,
-              centerIndex: index,
-              clamp: false,
-            ) -
-            anchor.lead,
+          index,
+          alignment: anchor.alignment,
+          minScrollExtent: pos.minScrollExtent,
+          maxScrollExtent: pos.maxScrollExtent,
+          viewportDimension: pos.viewportDimension,
+          centerIndex: index,
+          clamp: false,
+        ),
       );
     }
     _resetItemLists();
@@ -1364,17 +1377,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// Jumps to the bottom, teleporting when the last item isn't laid out.
   ///
   /// Cost is O(viewport) layout however far away the bottom is.
-  /// Jumps to the bottom, or [lead] short of it: where a long flight's glide
-  /// starts. The first frame shows that place, never the bottom.
-  Future<bool> _jumpToBottom(
-    TurnScrollPosition pos,
-    int epoch, {
-    double lead = 0,
-  }) async {
-    double landing() => (pos.maxScrollExtent - lead).clamp(
-      pos.minScrollExtent,
-      pos.maxScrollExtent,
-    );
+  Future<bool> _jumpToBottom(TurnScrollPosition pos, int epoch) async {
+    double landing() => pos.maxScrollExtent;
     // Near the bottom, jump: the lists lay out only what is in between. Far
     // from it, a jump would lay out everything in between, however exactly
     // the bottom is known: lay out fresh lists from the bottom instead.
@@ -1393,39 +1397,28 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       _centerItemId = widget.itemId(nextCenter);
       _builtWithAbove = nextCenter > 0;
       _pendingCenterShift = 0;
-      setAnchor(BottomAnchor(settling: true, lead: lead), sync: false);
+      setAnchor(BottomAnchor(settling: true), sync: false);
     });
     syncAutoScrolling();
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
     }
-    if (lead != 0) {
-      // Where the glide starts was shown; the flight takes it from there,
-      // aiming at the bottom as it is by then.
-      if (anchor case BottomAnchor(settling: true)) {
-        setAnchor(const FreeAnchor());
-      }
-      return true;
-    }
     programmaticJumpTo(pos, landing());
     return mounted && epoch == navEpoch;
   }
 
-  /// Jumps to [itemId] at [alignment], teleporting when it isn't laid out,
-  /// or [lead] short of it (in scroll offset): where a long flight's glide
-  /// starts. The first frame shows that place, never the item itself.
+  /// Jumps to [itemId] at [alignment], teleporting when it isn't laid out.
   ///
-  /// Cost is O(viewport) layout plus an O(distance) arithmetic estimate over
-  /// cached extents, however far away the item is.
+  /// Cost is O(viewport) layout plus an O(log n) estimate over cached
+  /// extents, however far away the item is.
   Future<bool> _jumpToItem(
     TurnScrollPosition pos,
     int epoch,
     Object itemId,
     int targetIndex,
-    double alignment, {
-    double lead = 0,
-  }) async {
+    double alignment,
+  ) async {
     double clamped(double offset) =>
         offset.clamp(pos.minScrollExtent, pos.maxScrollExtent);
     final exact = exactOffsetFor(
@@ -1436,32 +1429,86 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       viewportDimension: pos.viewportDimension,
     );
     if (exact != null) {
-      programmaticJumpTo(pos, clamped(exact - lead));
+      programmaticJumpTo(pos, clamped(exact));
       return true;
     }
 
     // The lists split on the item: its anchor places it exactly in the
     // layout that lays it out, and then holds it.
-    final target = ItemAnchor(itemId, alignment, lead: lead);
-    setState(() => _splitOn(targetIndex, target));
+    setState(() => _splitOn(targetIndex, ItemAnchor(itemId, alignment)));
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
     }
-    // Where a glide starts was shown: the flight takes it from there, aiming
-    // at the item as it is measured by then.
-    if (identical(anchor, target)) setAnchor(const FreeAnchor());
     syncAutoScrolling();
     return true;
   }
 
-  /// Where a long flight of [travel] lands its teleport: [_glideViewports]
-  /// short of the target, so the rest still reads as motion.
-  double _glideLead(TurnScrollPosition pos, double travel) =>
-      travel.sign * pos.viewportDimension * _glideViewports;
+  /// Teleports to where a long flight's animated stretch starts: fresh lists
+  /// split on item [index], shown at [alignment].
+  ///
+  /// The lists split on that item, not on the flight's target, so the first
+  /// frame lays out only what is on screen there, however far the flight
+  /// then animates: a split anywhere else would lay out everything between
+  /// the split and the screen in that one frame.
+  Future<bool> _teleportToFlightStart(
+    TurnScrollPosition pos,
+    int epoch,
+    int index,
+    double alignment,
+  ) async {
+    final start = ItemAnchor(
+      widget.itemId(index),
+      alignment,
+      startsFlight: true,
+    );
+    setState(() => _splitOn(index, start));
+    await nextFrame();
+    if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
+      return false;
+    }
+    // The start was shown: the flight takes it from there, aiming at its
+    // target as it is measured by then.
+    if (identical(anchor, start)) setAnchor(const FreeAnchor());
+    syncAutoScrolling();
+    return true;
+  }
+
+  /// How far a flight may visibly travel: see
+  /// [TurnScrollView.maxAnimatedViewports].
+  double _maxAnimated(TurnScrollPosition pos) =>
+      pos.viewportDimension * widget.maxAnimatedViewports;
+
+  /// The item a long flight of [travel] toward item [index] teleports to:
+  /// about as far from [index] as a flight may visibly travel, on the side
+  /// the flight comes from, so the rest still reads as motion.
+  ///
+  /// Teleporting (recentering with fresh lists) is what keeps a 3,000-item
+  /// flight from laying out all 3,000 items.
+  int _flightStartIndex(TurnScrollPosition pos, int index, double travel) {
+    final distance = _maxAnimated(pos);
+    final extents = _extents;
+    var start = index;
+    var covered = 0.0;
+    if (travel > 0) {
+      // Coming down from older items.
+      while (start > 0 && covered < distance) {
+        start--;
+        covered += extents.rangeExtent(start, start + 1);
+      }
+    } else {
+      // Coming up from newer items.
+      final last = widget.itemCount - 1;
+      while (start < last && covered < distance) {
+        covered += extents.rangeExtent(start, start + 1);
+        start++;
+      }
+    }
+    return start;
+  }
 
   bool _isLongFlight(TurnScrollPosition pos, double travel) =>
-      travel.abs() > pos.viewportDimension * _maxFlightViewports;
+      travel.abs() > _maxAnimated(pos);
 
   @override
   Future<bool> scrollToBottom({required bool animate, Motion? motion}) async {
@@ -1482,10 +1529,12 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     // it: a flight would lay out everything it passes.
     if (_isLongFlight(pos, travel)) {
       beginNavigation(epoch);
-      final landed = await _jumpToBottom(
+      // The newest item at the bottom of the screen is where the bottom is.
+      final landed = await _teleportToFlightStart(
         pos,
         epoch,
-        lead: _glideLead(pos, travel),
+        _flightStartIndex(pos, widget.itemCount - 1, travel),
+        1,
       );
       if (!landed) {
         endNavigation(epoch);
@@ -1600,13 +1649,11 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
           pos.pixels;
       if (_isLongFlight(pos, travel)) {
         beginNavigation(epoch);
-        final landed = await _jumpToItem(
+        final landed = await _teleportToFlightStart(
           pos,
           epoch,
-          itemId,
-          targetIndex,
+          _flightStartIndex(pos, targetIndex, travel),
           clampedAlignment,
-          lead: _glideLead(pos, travel),
         );
         if (!landed) {
           endNavigation(epoch);

@@ -71,13 +71,14 @@ it grows upward, and what resizes below it grows downward. Move that line with
 
 `controller.scrollTo(id)` flies to any message by id, even thousands of rows
 away. For long hops it recenters near the target, lays out only what lands on
-screen, and glides the last viewport on a Motor spring.
+screen, and animates the rest of the way on a Motor spring: at most
+`maxAnimatedViewports` screens (3 by default), so it still looks like travel.
 
-![Comparison of jumping to message 4,812 in a 10,000-message chat: ListView jumpTo built 3,951 rows in a 1,665 ms frame and landed 858 messages off, while TurnScrollView scrollTo built 23 rows in 15 ms and landed directly on 4,812.](doc/readme/jump_anywhere.png)
+![Comparison of jumping to message 4,812 in a 10,000-message chat: ListView jumpTo built 3,951 rows in a 1,714 ms frame and landed 858 messages off, while TurnScrollView scrollTo built 43 rows with no frame over 25 ms and landed directly on 4,812.](doc/readme/jump_anywhere.png)
 
-*10,000 messages: `ListView`'s guessed `jumpTo` built ~4,000 rows in a 1.6 s
-frame and landed ~850 messages off; `scrollTo` built 23 rows, took 15 ms, and
-landed on the exact message.*
+*10,000 messages: `ListView`'s guessed `jumpTo` built ~4,000 rows in a 1.7 s
+frame and landed ~850 messages off; `scrollTo` built 43 rows, with no frame over
+25 ms, and landed on the exact message.*
 
 `scrollTo` and `scrollToBottom` return a `TurnScrollFuture`: awaiting it waits
 for the spring to settle (`true` on arrival, `false` if interrupted), while

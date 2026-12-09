@@ -38,12 +38,7 @@ final class FreeAnchor extends TurnViewAnchor {
 @internal
 final class BottomAnchor extends TurnViewAnchor {
   /// Creates a bottom anchor.
-  BottomAnchor({required this.settling, this.lead = 0});
-
-  /// How far short of the bottom to settle: where a long flight's glide
-  /// starts, so the frame after a teleport already shows that place and never
-  /// the bottom itself.
-  final double lead;
+  BottomAnchor({required this.settling});
 
   /// Whether the bottom extent is still being measured.
   bool settling;
@@ -86,7 +81,7 @@ final class PinAnchor extends TurnViewAnchor {
 @internal
 final class ItemAnchor extends TurnViewAnchor {
   /// Creates an item anchor.
-  const ItemAnchor(this.id, this.alignment, {this.lead = 0});
+  const ItemAnchor(this.id, this.alignment, {this.startsFlight = false});
 
   /// Identity of the item.
   final Object id;
@@ -94,9 +89,10 @@ final class ItemAnchor extends TurnViewAnchor {
   /// Usable-viewport alignment, `0.0` top to `1.0` bottom.
   final double alignment;
 
-  /// How far short of the item to settle, in scroll offset (signed: the
-  /// direction the flight comes from): where a long flight's glide starts.
-  final double lead;
+  /// Whether the item is where a long flight's animated stretch starts,
+  /// after a teleport: the flight lets go of it, rather than it being held
+  /// as what the reader is looking at once it is laid out.
+  final bool startsFlight;
 }
 
 /// An item the reader is looking at, held where it is on screen while the
@@ -1072,12 +1068,11 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
               maxScrollExtent <= minScrollExtent ||
               bottom.passes >= maxBottomSettlePasses) {
             bottom.settling = false;
-            // Settled short of the bottom, a flight takes it from here.
-            if (!widgetFollowBottom || bottom.lead != 0) {
+            if (!widgetFollowBottom) {
               setAnchor(const FreeAnchor(), sync: false);
             }
           }
-          return maxScrollExtent - bottom.lead;
+          return maxScrollExtent;
         }
         // Following without a flight: the bottom, at once.
         if (followsInstantly) return maxScrollExtent;
@@ -1141,8 +1136,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// improves as what is around it is measured. Once it is laid out, the
   /// offset is exact and the anchor has done its job: the item is then held
   /// where it landed like anything the reader is looking at (or let go, when
-  /// the view does not hold the reading position). An anchor that settles
-  /// short of the item, for a flight to glide from, is let go by that flight.
+  /// the view does not hold the reading position). An anchor on the item a
+  /// flight starts from is let go by that flight.
   double? _resolveItemAnchor(
     ItemAnchor item, {
     required double minScrollExtent,
@@ -1156,11 +1151,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       viewportDimension: viewportDimension,
     );
     if (offset == null) return null;
-    final target = (offset - item.lead).clamp(
-      minScrollExtent,
-      maxScrollExtent,
-    );
-    if (laidOut != null && item.lead == 0) {
+    final target = offset.clamp(minScrollExtent, maxScrollExtent);
+    if (laidOut != null && !item.startsFlight) {
       setAnchor(
         widgetHoldReadingAt != null
             ? ReadingAnchor(item.id, laidOut.top - target)
