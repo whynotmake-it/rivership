@@ -201,7 +201,7 @@ const turnsChapters = <TurnsDemoEntry>[
     routeName: turnsHoldRouteName,
     path: 'chapters/hold-your-place',
     title: 'Hold your place',
-    primitive: 'holdReadingPosition',
+    primitive: 'holdReadingAt',
     headline: 'Stay put when messages resize',
     description:
         'Photos load and grow around you, while your message stays still.',

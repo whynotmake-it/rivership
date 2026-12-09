@@ -38,12 +38,7 @@ final class FreeAnchor extends TurnViewAnchor {
 @internal
 final class BottomAnchor extends TurnViewAnchor {
   /// Creates a bottom anchor.
-  BottomAnchor({required this.settling, this.lead = 0});
-
-  /// How far short of the bottom to settle: where a long flight's glide
-  /// starts, so the frame after a teleport already shows that place and never
-  /// the bottom itself.
-  final double lead;
+  BottomAnchor({required this.settling});
 
   /// Whether the bottom extent is still being measured.
   bool settling;
@@ -86,7 +81,7 @@ final class PinAnchor extends TurnViewAnchor {
 @internal
 final class ItemAnchor extends TurnViewAnchor {
   /// Creates an item anchor.
-  const ItemAnchor(this.id, this.alignment, {this.lead = 0});
+  const ItemAnchor(this.id, this.alignment, {this.startsFlight = false});
 
   /// Identity of the item.
   final Object id;
@@ -94,9 +89,10 @@ final class ItemAnchor extends TurnViewAnchor {
   /// Usable-viewport alignment, `0.0` top to `1.0` bottom.
   final double alignment;
 
-  /// How far short of the item to settle, in scroll offset (signed: the
-  /// direction the flight comes from): where a long flight's glide starts.
-  final double lead;
+  /// Whether the item is where a long flight's animated stretch starts,
+  /// after a teleport: the flight lets go of it, rather than it being held
+  /// as what the reader is looking at once it is laid out.
+  final bool startsFlight;
 }
 
 /// An item the reader is looking at, held where it is on screen while the
@@ -231,9 +227,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// user is at the bottom.
   bool get widgetFollowBottom;
 
-  /// Whether a view at rest away from the bottom holds what the reader is
-  /// looking at in place while content around it changes size.
-  bool get widgetHoldReadingPosition;
+  /// Where a view at rest away from the bottom holds what the reader is
+  /// looking at while content around it changes size, as an alignment in the
+  /// usable viewport, or `null` when it holds nothing.
+  double? get widgetHoldReadingAt;
 
   /// Whether the content moves with the bottom edge of the view when that
   /// edge moves (a keyboard, the view's own height, the safe area, padding).
@@ -398,6 +395,15 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
   }
 
+  /// Reconciles [widgetHoldReadingAt] changes during `didUpdateWidget`: a
+  /// view at rest lets go of what it held and holds what is at the new line
+  /// instead, or nothing.
+  void updateEngineHoldReadingAt(double? previous) {
+    if (widgetHoldReadingAt == previous) return;
+    if (_anchor is ReadingAnchor) setAnchor(const FreeAnchor());
+    _scheduleReadingHold();
+  }
+
   /// The scroll offset of item [id]'s top: as laid out when it is, as
   /// estimated from the measured extents when it is not, or `null` when the
   /// view cannot tell.
@@ -518,7 +524,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// where the view came to rest: the idle notice arrives before that layout,
   /// when the items built are still those of the last one.
   void _scheduleReadingHold() {
-    if (!widgetHoldReadingPosition) return;
+    if (widgetHoldReadingAt == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _holdReadingPosition();
     });
@@ -533,7 +539,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// away from the bottom and nothing else holds it: the item a navigation
   /// went to, or else the top item on screen.
   void _holdReadingPosition() {
-    if (!widgetHoldReadingPosition || _activeNavigationEpoch != null) return;
+    final readingAt = widgetHoldReadingAt;
+    if (readingAt == null || _activeNavigationEpoch != null) return;
     final pos = turnPosition;
     if (pos == null || !pos.hasPixels || !pos.hasContentDimensions) return;
     // Only at rest: a flight still underway lands first (and comes back here
@@ -550,12 +557,17 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       holdItem(arrivedAt);
       return;
     }
-    // The top item on screen: the first that starts below the top
-    // clearance. One cut off by it may be the one that resizes, a photo
-    // loading as it scrolls in, and held by its top it would push everything
-    // under it down. Only when none starts on screen, the one across it.
+    // The item at the reading line, of those that start on screen: the one
+    // across the line, or else the nearest to it. One cut off by the top
+    // clearance may be the one that resizes, a photo loading as it scrolls
+    // in, and held by its top it would push everything under it down. Only
+    // when none starts on screen, the one across the top clearance.
     final clearance = pos.pixels + effectiveTop + extraTopObstruction;
+    final bottom = pos.pixels + pos.viewportDimension - effectiveBottom;
+    final line =
+        clearance + readingAt * math.max(0, bottom - clearance).toDouble();
     Object? reading;
+    var readingDistance = double.infinity;
     var readingTop = double.infinity;
     Object? across;
     for (final id in mountedBoxes.keys) {
@@ -565,12 +577,22 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         across = id;
         continue;
       }
-      if (item.top >= readingTop) continue;
+      if (item.top >= bottom) continue;
+      final itemBottom = item.top + item.extent;
+      final distance = item.top > line
+          ? item.top - line
+          : itemBottom > line
+          ? 0.0
+          : line - itemBottom;
+      if (distance > readingDistance ||
+          (distance == readingDistance && item.top >= readingTop)) {
+        continue;
+      }
       reading = id;
+      readingDistance = distance;
       readingTop = item.top;
     }
-    final bottom = pos.pixels + pos.viewportDimension - effectiveBottom;
-    if (reading == null || readingTop >= bottom) reading = across;
+    reading ??= across;
     if (reading != null) holdItem(reading);
   }
 
@@ -1046,12 +1068,11 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
               maxScrollExtent <= minScrollExtent ||
               bottom.passes >= maxBottomSettlePasses) {
             bottom.settling = false;
-            // Settled short of the bottom, a flight takes it from here.
-            if (!widgetFollowBottom || bottom.lead != 0) {
+            if (!widgetFollowBottom) {
               setAnchor(const FreeAnchor(), sync: false);
             }
           }
-          return maxScrollExtent - bottom.lead;
+          return maxScrollExtent;
         }
         // Following without a flight: the bottom, at once.
         if (followsInstantly) return maxScrollExtent;
@@ -1115,8 +1136,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// improves as what is around it is measured. Once it is laid out, the
   /// offset is exact and the anchor has done its job: the item is then held
   /// where it landed like anything the reader is looking at (or let go, when
-  /// the view does not hold the reading position). An anchor that settles
-  /// short of the item, for a flight to glide from, is let go by that flight.
+  /// the view does not hold the reading position). An anchor on the item a
+  /// flight starts from is let go by that flight.
   double? _resolveItemAnchor(
     ItemAnchor item, {
     required double minScrollExtent,
@@ -1130,13 +1151,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       viewportDimension: viewportDimension,
     );
     if (offset == null) return null;
-    final target = (offset - item.lead).clamp(
-      minScrollExtent,
-      maxScrollExtent,
-    );
-    if (laidOut != null && item.lead == 0) {
+    final target = offset.clamp(minScrollExtent, maxScrollExtent);
+    if (laidOut != null && !item.startsFlight) {
       setAnchor(
-        widgetHoldReadingPosition
+        widgetHoldReadingAt != null
             ? ReadingAnchor(item.id, laidOut.top - target)
             : const FreeAnchor(),
         sync: false,

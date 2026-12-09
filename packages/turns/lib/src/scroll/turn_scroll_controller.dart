@@ -626,6 +626,29 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     return super.drag(details, dragCancelCallback);
   }
 
+  /// Stops a fling when fingers land on a trackpad, but lets the next
+  /// swipe carry its momentum.
+  ///
+  /// The platform reports the touch as a scroll of zero, which on its own
+  /// drops the fling's velocity, so a run of quick swipes keeps restarting
+  /// from rest instead of speeding up as it does on a touch screen. The
+  /// touch can also arrive after the next swipe has begun, where settling
+  /// would cut that swipe off, so anything but a fling is left alone.
+  void _catchFling() {
+    final current = activity;
+    if (current is IdleScrollActivity) {
+      super.pointerScroll(0);
+      return;
+    }
+    if (current is! BallisticScrollActivity) return;
+    final caught = _CaughtFling(this, current.velocity);
+    beginActivity(caught);
+    // Fingers that rest without swiping settle the position as before.
+    Timer(const Duration(milliseconds: 300), () {
+      if (identical(activity, caught)) goBallistic(0);
+    });
+  }
+
   /// Whether [pointerScroll] is moving the position.
   ///
   /// It goes idle before it moves the pixels, so coming to rest is only
@@ -635,7 +658,11 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   void pointerScroll(double delta) {
-    if (delta != 0) _onUserInterruption();
+    if (delta == 0) {
+      _catchFling();
+      return;
+    }
+    _onUserInterruption();
     _inPointerScroll = true;
     try {
       super.pointerScroll(delta);
@@ -792,6 +819,18 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
         ..onMetricsChanged(pixels, maxScrollExtent);
     }
   }
+}
+
+/// A fling stopped by fingers landing on a trackpad.
+///
+/// It holds the position still but keeps the fling's velocity, so a swipe
+/// that follows carries it on as the physics allow.
+class _CaughtFling extends HoldScrollActivity {
+  _CaughtFling(ScrollActivityDelegate delegate, this.velocity)
+    : super(delegate: delegate);
+
+  @override
+  final double velocity;
 }
 
 /// A [ScrollActivity] driven by a Motor [SingleMotionController] that tracks
