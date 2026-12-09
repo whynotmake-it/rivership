@@ -1,3 +1,8 @@
+## 0.1.0-dev.4
+
+ - **FEAT**(turns): fly composer text into its message with TurnFlight (#460).
+ - **FEAT**(turns): animate new messages and photo loads in the example chapters (#459).
+
 ## 0.1.0-dev.3
 
  - **PERF**(turns): incremental extent append and pixel-space scroll settle tolerance (#452).

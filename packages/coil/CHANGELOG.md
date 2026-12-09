@@ -1,3 +1,8 @@
+## 0.1.0-dev.4
+
+ - **FEAT**(coil): glide sidebar selection across groups and add Hover catalog page (#455).
+ - **FEAT**(coil): report drawer open changes from CoilSidebarScaffold (#458).
+
 ## 0.1.0-dev.3
 
 > Note: This release has breaking changes.
