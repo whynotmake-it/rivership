@@ -10,6 +10,7 @@ import 'package:turns/scroll.dart';
 import 'package:turns_example/src/course/chapter_page.dart';
 import 'package:turns_example/src/course/chat.dart';
 import 'package:turns_example/src/course/compare.dart';
+import 'package:turns_example/src/course/settings_panel.dart';
 import 'package:turns_example/src/shell/turns_shell.dart';
 
 /// Chapter 2: the same chat in a `ListView(reverse: true)` and a
@@ -63,6 +64,9 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
   var _loaded = false;
   var _busy = false;
 
+  /// Where on screen turns holds what you read: `holdReadingAt`.
+  var _readingAt = 0.5;
+
   final _probes = [ReadingProbe(), ReadingProbe()];
   final _moves = <ReadingMove?>[null, null];
   var _chats = [GlobalKey<_PhotoChatState>(), GlobalKey<_PhotoChatState>()];
@@ -97,6 +101,24 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
       for (var i = 0; i < moves.length; i++) {
         _moves[i] = moves[i];
       }
+    });
+  }
+
+  /// Moves the reading line. turns lets go of the message it held and holds
+  /// the one at the new line, and each pane outlines that one.
+  void _setReadingAt(double value) {
+    setState(() {
+      _readingAt = value;
+      _moves.fillRange(0, _moves.length, null);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _busy) return;
+      setState(() {
+        for (final (i, chat) in _chats.indexed) {
+          final reading = chat.currentState?.readingCandidate(_messages);
+          if (reading != null) _reading[i] = reading;
+        }
+      });
     });
   }
 
@@ -138,6 +160,20 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
           onPressed: _reset,
           child: const Text('Reset'),
         ),
+        SizedBox(
+          width: 240,
+          child: SettingSlider(
+            key: const Key('chapter.hold.line'),
+            label: 'holdReadingAt',
+            marker: _lineColor(context),
+            value: _readingAt,
+            min: 0,
+            max: 1,
+            divisions: 10,
+            format: (v) => v.toStringAsFixed(1),
+            onChanged: _setReadingAt,
+          ),
+        ),
       ],
       stage: ComparePanes(
         children: [
@@ -156,6 +192,7 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
                 messages: _messages,
                 loaded: _loaded,
                 reading: _reading[i],
+                readingAt: _readingAt,
               ),
             ),
         ],
@@ -164,17 +201,22 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
         text:
             'With reverse: true, ListView measures from the newest message '
             'and pushes your spot upward whenever anything below it grows.\n\n'
-            'TurnScrollView holds the message in the middle of the screen '
-            'by default (holdReadingAt: 0.5): photos above it grow upward and '
-            'photos below it grow downward. At the very bottom, it holds the '
-            'newest message instead and lets photos above grow upward.',
+            'TurnScrollView holds the message at the reading line, the middle '
+            'of the screen by default (holdReadingAt: 0.5): photos above it '
+            'grow upward and photos below it grow downward. Move the line to '
+            'where your readers read. At the very bottom, it holds the newest '
+            'message instead and lets photos above grow upward.',
       ),
-      code: ValueNotifier(_code),
+      code: ValueNotifier(_codeFor(_readingAt)),
     );
   }
 }
 
-const _code = '''
+/// The color of the reading line, on the stage and on its slider.
+Color _lineColor(BuildContext context) => CoilTheme.of(context).colors.brandInk;
+
+String _codeFor(double readingAt) =>
+    '''
 // A photo finishes loading, and its message grows:
 setState(() => photos[id] = image);
 
@@ -185,9 +227,10 @@ ListView.builder(reverse: true, ...);
 TurnScrollView<int>(
   itemCount: messages.length,
   itemId: (i) => messages[i].id,
-  // At rest, the message in the middle of the screen stays put
-  // while the messages around it change size. null holds nothing.
-  holdReadingAt: 0.5,
+  // At rest, the message at this line (0 top, 1 bottom) stays
+  // put while the messages around it change size. null holds
+  // nothing.
+  holdReadingAt: ${readingAt.toStringAsFixed(1)},
   itemBuilder: (context, i) => Bubble(messages[i]),
 );''';
 
@@ -210,6 +253,7 @@ class _PhotoChat extends StatefulWidget {
     required this.messages,
     required this.loaded,
     required this.reading,
+    required this.readingAt,
     super.key,
   });
 
@@ -218,6 +262,9 @@ class _PhotoChat extends StatefulWidget {
   final List<ChatLine> messages;
   final bool loaded;
   final int reading;
+
+  /// Where on screen the message you read is: `holdReadingAt`.
+  final double readingAt;
 
   @override
   State<_PhotoChat> createState() => _PhotoChatState();
@@ -241,13 +288,13 @@ class _PhotoChatState extends State<_PhotoChat> {
 
   /// The message you read now: the newest one at the bottom, otherwise the
   /// one turns holds: of those whose top is on screen, the one across the
-  /// middle of the screen, or else the nearest to it.
+  /// reading line, or else the nearest to it.
   int? readingCandidate(List<ChatLine> messages) {
     if (atBottom) return messages.last.id;
     final padding = _padding;
     final clearance = padding.top;
     final bottom = widget.probe.height - padding.bottom;
-    final middle = clearance + (bottom - clearance) / 2;
+    final middle = clearance + (bottom - clearance) * widget.readingAt;
     int? reading;
     var readingDistance = double.infinity;
     for (final line in messages) {
@@ -338,14 +385,29 @@ class _PhotoChatState extends State<_PhotoChat> {
         itemCount: messages.length,
         itemId: (i) => messages[i].id,
         controller: _controller,
-        // holdReadingAt: 0.5 by default keeps the message mid-screen still.
+        holdReadingAt: widget.readingAt,
         itemSpacing: 0,
         padding: padding,
         scrollCacheExtent: const ScrollCacheExtent.pixels(_cacheExtent),
         itemBuilder: (context, i) => _message(context, messages[i]),
       ),
     };
-    return KeyedSubtree(key: widget.probe.viewportKey, child: list);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        KeyedSubtree(key: widget.probe.viewportKey, child: list),
+        IgnorePointer(
+          child: CustomPaint(
+            painter: _ReadingLinePainter(
+              readingAt: widget.readingAt,
+              top: padding.top,
+              bottom: padding.bottom,
+              color: _lineColor(context),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -528,4 +590,52 @@ class _PhotoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PhotoPainter old) => old.photo != photo;
+}
+
+/// Draws the reading line across a pane: where `holdReadingAt` puts it in
+/// the space between the list's top and bottom padding.
+class _ReadingLinePainter extends CustomPainter {
+  const _ReadingLinePainter({
+    required this.readingAt,
+    required this.top,
+    required this.bottom,
+    required this.color,
+  });
+
+  final double readingAt;
+  final double top;
+  final double bottom;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final usable = size.height - top - bottom;
+    if (usable <= 0) return;
+    final y = top + usable * readingAt;
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, y - 5)
+        ..lineTo(7, y)
+        ..lineTo(0, y + 5)
+        ..close(),
+      Paint()..color = color,
+    );
+    final dash = Paint()
+      ..color = color.withValues(alpha: 0.35)
+      ..strokeWidth = 1;
+    for (var x = 10.0; x < size.width; x += 8) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(math.min(x + 4, size.width), y),
+        dash,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ReadingLinePainter old) =>
+      old.readingAt != readingAt ||
+      old.top != top ||
+      old.bottom != bottom ||
+      old.color != color;
 }
