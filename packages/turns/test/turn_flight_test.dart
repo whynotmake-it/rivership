@@ -184,21 +184,6 @@ void main() {
       );
     });
 
-    testWidgets('a bubble that leaves the tree flies to its new place', (
-      tester,
-    ) async {
-      final chat = _Chat(draft: '', sentLeft: ['Moves across']);
-      await _recordFlight(
-        tester,
-        'unmounted_source',
-        chat: chat,
-        build: (chat) => _ChatLayout(chat: chat, composer: false),
-        script: (frame) {
-          if (frame == 0) chat.moveAcross();
-        },
-      );
-    });
-
     testWidgets('text redirects when its bubble moves mid-flight', (
       tester,
     ) async {
@@ -215,7 +200,7 @@ void main() {
       );
     });
 
-    testWidgets('text fades where it was when its bubble leaves mid-flight', (
+    testWidgets('text goes with its bubble when the bubble leaves mid-flight', (
       tester,
     ) async {
       final chat = _Chat(draft: 'Deleted mid-flight');
@@ -442,17 +427,11 @@ class _Message {
 
 /// A chat: a composer whose draft id becomes the id of what it sends.
 class _Chat extends ChangeNotifier {
-  _Chat({
-    required String draft,
-    int history = 0,
-    List<String> sentLeft = const [],
-  }) : editor = TextEditingController(text: draft),
-       history = [
-         for (var i = 0; i < history; i++) _Message('old-$i', 'Earlier $i'),
-       ],
-       left = [
-         for (final (i, text) in sentLeft.indexed) _Message('left-$i', text),
-       ];
+  _Chat({required String draft, int history = 0})
+    : editor = TextEditingController(text: draft),
+      history = [
+        for (var i = 0; i < history; i++) _Message('old-$i', 'Earlier $i'),
+      ];
 
   static const composerKey = Key('composer');
 
@@ -462,7 +441,7 @@ class _Chat extends ChangeNotifier {
   final focus = FocusNode();
   final List<_Message> history;
   final sent = <_Message>[];
-  final List<_Message> left;
+  final left = <_Message>[];
   int draftId = 0;
   double header = 0;
 
@@ -480,11 +459,6 @@ class _Chat extends ChangeNotifier {
   void discard() => update(() {
     draftId++;
     editor.clear();
-  });
-
-  void moveAcross() => update(() {
-    sent.addAll(left);
-    left.clear();
   });
 
   void moveBack() => update(() {
@@ -511,7 +485,6 @@ class _ChatLayout extends StatelessWidget {
     this.text,
     this.editorLines,
     this.scrolls = false,
-    this.composer = true,
     this.bubbleScale = 1,
     this.carries = true,
     this.timestamp = false,
@@ -522,7 +495,6 @@ class _ChatLayout extends StatelessWidget {
   final Widget Function(_Message message)? text;
   final int? editorLines;
   final bool scrolls;
-  final bool composer;
   final double bubbleScale;
 
   /// Whether the bubbles fly with their text.
@@ -574,29 +546,28 @@ class _ChatLayout extends StatelessWidget {
             ],
           ),
         ),
-        if (composer)
-          Container(
-            key: _Chat.composerKey,
-            margin: const EdgeInsets.all(8),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFB0BEC5)),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: TurnFlight(
-              id: chat.draftId,
-              child: EditableText(
-                controller: chat.editor,
-                focusNode: chat.focus,
-                scrollController: chat.editorScroll,
-                style: _composerText,
-                cursorColor: const Color(0xFF000000),
-                backgroundCursorColor: const Color(0xFF000000),
-                maxLines: editorLines,
-                minLines: editorLines == null ? null : 1,
-              ),
+        Container(
+          key: _Chat.composerKey,
+          margin: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            border: Border.all(color: const Color(0xFFB0BEC5)),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: TurnFlight(
+            id: chat.draftId,
+            child: EditableText(
+              controller: chat.editor,
+              focusNode: chat.focus,
+              scrollController: chat.editorScroll,
+              style: _composerText,
+              cursorColor: const Color(0xFF000000),
+              backgroundCursorColor: const Color(0xFF000000),
+              maxLines: editorLines,
+              minLines: editorLines == null ? null : 1,
             ),
           ),
+        ),
       ],
     );
   }

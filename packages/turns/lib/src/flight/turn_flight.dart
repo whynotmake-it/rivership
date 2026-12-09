@@ -4,16 +4,16 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
-import 'package:turns/src/flight/text_layout.dart';
+import 'package:turns/src/flight/text_snapshot.dart';
 
 /// Builds what flies from one [TurnFlight] to another.
 ///
-/// [from] paints the text as it left, and [to] the text as it lands. Both
-/// fill the box the text flies in and paint their text from its top corner
-/// on the side the lines start, each growing or shrinking toward the font
-/// size of the other, so that the two line up. Compose them however the
-/// text should turn from one into the other, such as fading [from] out while
-/// [to] fades in.
+/// [from] paints the text as it left, at the size it had there. [to] is the
+/// child of the [TurnFlight] it lands on, laid out as it is there. Both sit
+/// in the top corner, on the side the lines start, of the box the text flies
+/// in, which springs from the size of one to the size of the other. Compose
+/// them however the text should turn from one into the other, such as
+/// fading [from] out while [to] fades in.
 ///
 /// [animation] is the progress of the flight: 0 where the text left and 1
 /// where it lands. It follows the [TurnFlight.motion] of the destination, so
@@ -34,12 +34,12 @@ typedef TurnFlightShuttleBuilder =
 
 /// Text that flies to wherever its [id] shows up next.
 ///
-/// When a [TurnFlight] gives up its [id], because it is built with another
-/// one or leaves the tree, and a [TurnFlight] with that [id] is built in the
-/// same frame or shortly after, the text of the first flies into the second
-/// on a Motor spring. The text flies as one block, and [shuttleBuilder]
-/// decides how it turns from the layout it left in into the one it lands in.
-/// By default, one fades out while the other fades in.
+/// When a [TurnFlight] is built with another [id], and a [TurnFlight] with
+/// the old [id] is built in the same frame or shortly after, the text of the
+/// first flies into the second on a Motor spring. The text flies as one
+/// block, and [shuttleBuilder] decides how it turns from the text it was
+/// into the text it lands as. By default, one fades out while the other
+/// fades in.
 ///
 /// Wrap any editor, and give it the id its text will be sent as:
 ///
@@ -74,30 +74,31 @@ typedef TurnFlightShuttleBuilder =
 ///
 /// ## What flies
 ///
-/// The text of an editor below the [TurnFlight] that leaves, or else of
-/// every paragraph below it at any depth, flies into the paragraphs or
-/// editor below the one it lands on. A [TurnFlight] inside another keeps its
-/// text to itself. Obscured text never flies.
+/// Text only flies when a [TurnFlight] changes its id, such as a composer
+/// that sends its draft, or one that saves an edit back into its message. A
+/// [TurnFlight] that leaves the tree, or moves to another place in it, takes
+/// its text along without flying.
 ///
-/// The text flies in a box that springs from the bounds of the text where it
-/// left to the bounds of the text where it lands, with its top corner on the
-/// side the lines start leading the way. What [shuttleBuilder] builds fills
-/// that box.
+/// What leaves is the text of an editor below the [TurnFlight], as far as it
+/// shows, or else of every paragraph below it at any depth. A [TurnFlight]
+/// inside another keeps its text to itself. Obscured text never flies.
 ///
-/// While text lands, the [TurnFlight] it lands on is hidden, at the size of
-/// its child. Inside a [TurnFlightCarrier], the whole carrier is hidden, and
-/// a copy of it flies with the text instead, as a [Hero] flies a copy of its
-/// child. In the copy, the [TurnFlight] takes the size of the text where it
-/// left, and springs from there to the size of its child, each dimension on
-/// its own, so whatever surrounds it, such as a bubble, a timestamp below
-/// the text or an avatar beside it, follows through its own layout.
+/// What lands is the child of the [TurnFlight] it lands on. While text
+/// lands, that [TurnFlight] is hidden, at the size of its child, and its
+/// child is built a second time to fly. Make it text, such as a [Text] or
+/// markdown, rather than an editor, whose focus node can't be built twice.
+/// Inside a [TurnFlightCarrier], the whole carrier is hidden, and a copy of
+/// it flies with the text instead, as a [Hero] flies a copy of its child.
+/// In the copy, the [TurnFlight] takes the size of the text where it left,
+/// and springs from there to the size of its child, each dimension on its
+/// own, so whatever surrounds it, such as a bubble, a timestamp below the
+/// text or an avatar beside it, follows through its own layout.
 ///
-/// Text only flies when a [TurnFlight] gives up its id. It lands on the
-/// newest [TurnFlight] with that id, which may have held it all along, such
-/// as a message whose edited text flies back into it, if one is laid out
-/// within a few frames, and else fades where it left. Key the items of a
-/// list by their ids, so that no [TurnFlight] takes over the id of its
-/// neighbor when an item is added.
+/// The text lands on the newest [TurnFlight] with its old id, which may have
+/// held it all along, such as a message whose edited text flies back into
+/// it, if one is laid out within a few frames, and else fades where it left.
+/// Key the items of a list by their ids, so that no [TurnFlight] takes over
+/// the id of its neighbor when an item is added.
 ///
 /// ## Where it flies
 ///
@@ -109,7 +110,9 @@ typedef TurnFlightShuttleBuilder =
 /// when a list scrolls or a layout moves the destination mid-flight, they
 /// move along with it. Where the scroll views around the destination cut it
 /// off, such as at the top of a list it has scrolled under, they cut off
-/// what flies too. While reduced motion is on, nothing flies.
+/// what flies too. When the destination leaves the tree mid-flight, the text
+/// goes with it, unless another [TurnFlight] with its id takes over. While
+/// reduced motion is on, nothing flies.
 class TurnFlight extends StatefulWidget {
   /// Makes [child]'s text fly to the next [TurnFlight] with [id].
   const TurnFlight({
@@ -124,9 +127,9 @@ class TurnFlight extends StatefulWidget {
   static const Motion defaultMotion = CupertinoMotion.smooth();
 
   /// The [shuttleBuilder] of a [TurnFlight] without one: the text as it left
-  /// fades out over the first 40% of the flight, while the text as it lands
-  /// fades in from 10% to 50%. Both are clipped to the box they fly in, so
-  /// they stay inside a bubble that grows or shrinks around them.
+  /// fades out while the text as it lands fades in, both clipped to the box
+  /// they fly in, so they stay inside a bubble that grows or shrinks around
+  /// them.
   static Widget defaultShuttleBuilder(
     BuildContext flightContext,
     Animation<double> animation,
@@ -135,16 +138,8 @@ class TurnFlight extends StatefulWidget {
   ) => ClipRect(
     child: Stack(
       children: [
-        FadeTransition(
-          opacity: ReverseAnimation(
-            animation.drive(CurveTween(curve: const _Window(0, .4))),
-          ),
-          child: from,
-        ),
-        FadeTransition(
-          opacity: animation.drive(CurveTween(curve: const _Window(.1, .5))),
-          child: to,
-        ),
+        FadeTransition(opacity: ReverseAnimation(animation), child: from),
+        FadeTransition(opacity: animation, child: to),
       ],
     ),
   );
@@ -166,20 +161,6 @@ class TurnFlight extends StatefulWidget {
 
   @override
   State<TurnFlight> createState() => _TurnFlightState();
-}
-
-/// Eases from 0 at [begin] to 1 at [end], and holds before and after, also
-/// beyond 0 and 1, where a spring may take the progress of a flight.
-class _Window extends Curve {
-  const _Window(this.begin, this.end);
-
-  final double begin;
-  final double end;
-
-  @override
-  double transform(double t) => Curves.easeInOut.transform(
-    ((t - begin) / (end - begin)).clamp(0.0, 1.0),
-  );
 }
 
 /// Runs [callback] now, or, while the tree builds, as the next frame begins,
@@ -205,28 +186,31 @@ class _FlyingCopy extends InheritedWidget {
       !identical(flight, oldWidget.flight);
 }
 
-class _TurnFlightState extends State<TurnFlight> {
+class _TurnFlightState extends State<TurnFlight>
+    with FixedTickerProviderStateMixin {
   _RenderTurnFlight? _box;
-  OverlayState? _overlay;
   _TurnFlightCarrierState? _carrier;
   var _reduceMotion = false;
   var _registered = false;
   var _direction = TextDirection.ltr;
   final _portal = OverlayPortalController(debugLabel: 'TurnFlight');
 
-  /// Whether this is a copy inside a flying [TurnFlightCarrier].
-  var _copy = false;
+  /// The flight this is a copy for, inside a flying [TurnFlightCarrier].
+  _Flight? _copyOf;
+  bool get _copy => _copyOf != null;
 
   /// The flight landing here.
   _Flight? _landing;
 
+  /// The flights whose text left here, which paint it here while it has no
+  /// place to land, until their controllers are disposed.
+  final _departures = <_Flight>{};
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _copy = context.getInheritedWidgetOfExactType<_FlyingCopy>() != null;
+    _copyOf = context.getInheritedWidgetOfExactType<_FlyingCopy>()?.flight;
     if (_copy) return;
-    // Read now: a widget that leaves the tree can't look up anymore.
-    _overlay = Overlay.maybeOf(context);
     final carrier = context
         .dependOnInheritedWidgetOfExactType<_CarrierScope>()
         ?.state;
@@ -257,67 +241,46 @@ class _TurnFlightState extends State<TurnFlight> {
 
   @override
   void deactivate() {
-    if (!_copy) {
-      _registry.remove(widget.id, this);
-      // Its text only flies to a TurnFlight that holds or takes its id in
-      // this frame: a message that a lazy list drops as it scrolls away
-      // goes nowhere. Until the frame ends, its text keeps its layout.
-      final id = widget.id;
-      final builder = widget.shuttleBuilder;
-      if (_registry.siteFor(id) != null) {
-        _depart(id, builder);
-      } else {
-        _registry.hold(id, this, () => _depart(id, builder));
-      }
-    }
+    if (!_copy) _registry.remove(widget.id, this);
     super.deactivate();
   }
 
   @override
   void activate() {
     super.activate();
-    if (_copy) return;
-    // Moved with a global key: it didn't leave.
-    _registry
-      ..unhold(this)
-      ..cancelFrom(this)
-      ..add(widget.id, this);
+    if (!_copy) _registry.add(widget.id, this);
   }
 
   @override
   void dispose() {
-    // The frame it left in is over: nothing took its id.
-    if (!_copy) _registry.unhold(this);
-    _box?.ghost = null;
+    for (final flight in _departures.toList()) {
+      flight
+        .._finish()
+        .._dispose();
+    }
     super.dispose();
   }
 
   void _depart(Object id, TurnFlightShuttleBuilder? builder) {
     final box = _box;
-    final overlay = _overlay;
-    if (box == null || overlay == null || _reduceMotion || !box.hasSize) {
-      return;
-    }
-    final transform = _paintedTransform(box);
-    if (transform == null) return;
-    final layout = TextLayout.capture(box);
-    if (layout.isEmpty) return;
+    if (box == null || !box.attached || !box.hasSize || _reduceMotion) return;
+    final from = TextSnapshot.capture(box);
+    if (from.isEmpty) return;
     final flight = _Flight(
       id: id,
-      from: layout,
-      fromTransform: transform,
-      overlay: overlay,
+      from: from,
+      fromTransform: box.getTransformTo(null),
       source: this,
-      direction: _direction,
       builder: builder,
     );
-    // Until the flight's overlay entry paints, the text stays where it was:
-    // painted by the box it left, or else by the one it lands on.
-    if (box.attached) {
-      box.ghost = flight;
-      flight._sourceGhost = true;
-    }
+    _departures.add(flight);
     _registry.depart(flight);
+    box.markNeedsPaint();
+  }
+
+  void _repaint() {
+    final box = _box;
+    if (box != null && box.attached) box.markNeedsPaint();
   }
 
   void _beginLanding(_Flight flight) {
@@ -346,27 +309,23 @@ class _TurnFlightState extends State<TurnFlight> {
     });
   }
 
-  /// The text landing here moved on.
-  void _progressed() => _carrier?._changed();
-
   Widget _buildFlying(BuildContext context) {
     final flight = _landing;
     if (flight == null || _carrier != null) return const SizedBox.shrink();
     return _FlightPlacement(
       flight: flight,
       frame: () => _box,
-      child: ExcludeSemantics(child: _FlyingSite(flight: flight)),
+      child: ExcludeSemantics(
+        child: _FlyingSite(flight: flight, child: widget.child),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_copy) {
-      final flight = context.getInheritedWidgetOfExactType<_FlyingCopy>()!;
-      if (flight.flight.id == widget.id) {
-        return _FlyingSite(flight: flight.flight);
-      }
-      return widget.child;
+    if (_copyOf case final flight?) {
+      if (flight.id != widget.id) return widget.child;
+      return _FlyingSite(flight: flight, child: widget.child);
     }
     _reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     _direction = Directionality.maybeOf(context) ?? TextDirection.ltr;
@@ -481,15 +440,14 @@ class TurnFlightCarrier extends StatefulWidget {
 }
 
 class _TurnFlightCarrierState extends State<TurnFlightCarrier> {
-  final _progress = _CarrierProgress();
+  /// The progress of the flight landing here, or complete while none does.
+  final _progress = ProxyAnimation(kAlwaysCompleteAnimation);
   final _portal = OverlayPortalController(debugLabel: 'TurnFlightCarrier');
   _RenderCarrier? _box;
 
   /// The [TurnFlight] text lands in, and its flight.
   _TurnFlightState? _site;
   _Flight? _flight;
-
-  var _publishScheduled = false;
 
   void _begin(_TurnFlightState site, _Flight flight) {
     assert(
@@ -499,56 +457,30 @@ class _TurnFlightCarrierState extends State<TurnFlightCarrier> {
     );
     _site = site;
     _flight = flight;
-    _changed();
-    _syncPortal();
+    _sync();
   }
 
   void _end(_TurnFlightState site) {
     if (!identical(_site, site)) return;
     _site = null;
     _flight = null;
-    _changed();
-    _syncPortal();
+    _sync();
   }
 
-  /// Shows the copy that flies while text lands here.
-  void _syncPortal() {
-    bool shows() => _flight != null;
-    if (shows() == _portal.isShowing) return;
-    _whenBuildable(() {
-      if (!mounted || shows() == _portal.isShowing) return;
-      shows() ? _portal.show() : _portal.hide();
-    });
-  }
-
-  /// The progress, or whether the carrier is hidden, changed.
-  void _changed() {
+  /// Hides the carrier and shows its flying copy while text lands here, and
+  /// hands its widgets the flight's progress.
+  void _sync() {
     final box = _box;
     if (box != null && box.attached) box.markNeedsPaint();
-    if (SchedulerBinding.instance.schedulerPhase !=
-        SchedulerPhase.persistentCallbacks) {
-      _publish();
-      return;
-    }
-    // Listeners may rebuild, which they can't while the tree builds: tell
-    // them as the next frame begins.
-    if (_publishScheduled) return;
-    _publishScheduled = true;
     _whenBuildable(() {
-      _publishScheduled = false;
-      if (mounted) _publish();
+      if (!mounted) return;
+      final flight = _flight;
+      // Listeners may rebuild, as may the portal, which they can't while
+      // the tree builds.
+      _progress.parent = flight?.progress ?? kAlwaysCompleteAnimation;
+      if ((flight != null) == _portal.isShowing) return;
+      flight != null ? _portal.show() : _portal.hide();
     });
-  }
-
-  void _publish() {
-    final flight = _flight;
-    _progress._set(flight?._carrierProgress ?? 1, landing: flight != null);
-  }
-
-  @override
-  void dispose() {
-    _progress.dispose();
-    super.dispose();
   }
 
   Widget _buildChild(BuildContext context) {
@@ -592,101 +524,6 @@ class _CarrierScope extends InheritedWidget {
       !identical(state, oldWidget.state);
 }
 
-/// The progress of the text landing in a [TurnFlightCarrier].
-class _CarrierProgress extends Animation<double>
-    with
-        AnimationEagerListenerMixin,
-        AnimationLocalListenersMixin,
-        AnimationLocalStatusListenersMixin {
-  var _value = 1.0;
-  var _status = AnimationStatus.completed;
-
-  @override
-  double get value => _value;
-
-  @override
-  AnimationStatus get status => _status;
-
-  void _set(double value, {required bool landing}) {
-    final status = landing
-        ? AnimationStatus.forward
-        : AnimationStatus.completed;
-    if (value != _value) {
-      _value = value;
-      notifyListeners();
-    }
-    if (status != _status) {
-      _status = status;
-      notifyStatusListeners(status);
-    }
-  }
-
-  @override
-  void dispose() {
-    clearListeners();
-    clearStatusListeners();
-    super.dispose();
-  }
-}
-
-/// The progress of a flight, for its shuttle: 0 until the text knows where
-/// it lands.
-class _FlightProgress extends Animation<double>
-    with
-        AnimationEagerListenerMixin,
-        AnimationLocalListenersMixin,
-        AnimationLocalStatusListenersMixin {
-  _FlightProgress(this.flight);
-
-  final _Flight flight;
-  var _status = AnimationStatus.forward;
-
-  @override
-  double get value => flight._controller?.value(_progress) ?? 0;
-
-  @override
-  AnimationStatus get status => _status;
-
-  void _ticked() => notifyListeners();
-
-  void _done() {
-    if (_status == AnimationStatus.completed) return;
-    _status = AnimationStatus.completed;
-    notifyStatusListeners(_status);
-  }
-
-  void _dispose() {
-    clearListeners();
-    clearStatusListeners();
-  }
-}
-
-/// Notifies its listeners whenever a flight moves on.
-class _Ticks extends ChangeNotifier {
-  void _tick() => notifyListeners();
-}
-
-/// The transform from [box] to global coordinates as it was last painted.
-///
-/// A box that just left the tree has no parent anymore, but the layers
-/// it was composited in last frame still lead to the root.
-Matrix4? _paintedTransform(_RenderTurnFlight box) {
-  if (box.attached) return box.getTransformTo(null);
-  final layer = box.compositedLayer;
-  if (layer is! OffsetLayer || !layer.attached) return null;
-  final chain = <Layer>[];
-  for (Layer? node = layer; node != null; node = node.parent) {
-    chain.add(node);
-  }
-  final transform = Matrix4.identity();
-  // As getTransformTo(null), leave out the root's transform to physical
-  // pixels.
-  for (var i = chain.length - 2; i > 0; i--) {
-    (chain[i] as ContainerLayer).applyTransform(chain[i - 1], transform);
-  }
-  return transform..translateByDouble(layer.offset.dx, layer.offset.dy, 0, 1);
-}
-
 final _registry = _Registry();
 
 /// The mounted [TurnFlight]s by id, and the flights looking for one.
@@ -694,29 +531,10 @@ class _Registry {
   final _sites = <Object, List<_TurnFlightState>>{};
   final _flights = <Object, _Flight>{};
 
-  /// Departures of [TurnFlight]s that left the tree this frame, which fly
-  /// once a [TurnFlight] takes their id before the frame ends, when they are
-  /// disposed.
-  final _held = <Object, (_TurnFlightState, VoidCallback)>{};
-
   void add(Object id, _TurnFlightState site) {
     (_sites[id] ??= []).add(site);
-    if (_held.remove(id) case (_, final depart)?) {
-      depart();
-      return;
-    }
     _flights[id]?._offer(site);
   }
-
-  void hold(Object id, _TurnFlightState source, VoidCallback depart) {
-    if (_held.isEmpty) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => _held.clear());
-    }
-    _held[id] = (source, depart);
-  }
-
-  void unhold(_TurnFlightState source) =>
-      _held.removeWhere((_, held) => identical(held.$1, source));
 
   void remove(Object id, _TurnFlightState site) {
     final sites = _sites[id];
@@ -730,16 +548,9 @@ class _Registry {
   _TurnFlightState? siteFor(Object id) => _sites[id]?.lastOrNull;
 
   void depart(_Flight flight) {
-    _flights.remove(flight.id)?._cancel();
+    _flights.remove(flight.id)?._finish();
     _flights[flight.id] = flight;
-    flight._start();
     if (siteFor(flight.id) case final site?) flight._offer(site);
-  }
-
-  void cancelFrom(_TurnFlightState source) {
-    for (final flight in _flights.values.toList()) {
-      if (identical(flight.source, source)) flight._cancel();
-    }
   }
 
   void finished(_Flight flight) {
@@ -786,60 +597,62 @@ const _fadeMotion = CupertinoMotion.smooth(
   duration: Duration(milliseconds: 250),
 );
 
-/// Where the text was last seen flying: `transform` takes the coordinates
-/// of the box it flies in, of `size`, to global ones.
-typedef _Seen = ({Matrix4 transform, Size size});
-
 /// One flight of text, from the moment it left until it landed or faded.
 ///
-/// It lives in its own [OverlayEntry], which owns its controller and shows
-/// the text while it has no place to fly to, so it outlives the [TurnFlight]
-/// it left. While it flies, the [TurnFlight] it lands on, or the carrier
-/// around that, shows it in the overlay instead.
+/// The [TurnFlight] it left owns its controller, and paints the text while
+/// it has no place to land. While it flies, the [TurnFlight] it lands on,
+/// or the carrier around that, shows it in the overlay.
 class _Flight {
   _Flight({
     required this.id,
     required this.from,
     required this.fromTransform,
-    required this.overlay,
     required this.source,
-    required TextDirection direction,
     required TurnFlightShuttleBuilder? builder,
-  }) : _fromPainter = TextLayoutPainter(from),
-       _sourceDirection = direction,
-       _sourceBuilder = builder;
+  }) : _sourceBuilder = builder,
+       controller = TrackController(
+         vsync: source,
+         initialValues: [
+           _progress.value(0),
+           _opacity.value(1),
+           _wait.value(0),
+           _size.value(Size.zero),
+           _shift.value(Offset.zero),
+         ],
+         debugLabel: 'TurnFlight',
+       ) {
+    controller
+      ..addListener(_tick)
+      ..addStatusListener(_onStatus)
+      ..animate([
+        _wait([const TrackStep.to(1, motion: _waitMotion)]),
+      ]);
+  }
 
   final Object id;
 
-  /// The text, in the source's coordinates.
-  final TextLayout from;
+  /// The text as it left, in the source's coordinates.
+  final TextSnapshot from;
 
-  /// From the source's coordinates to global ones, as last painted.
+  /// From the source's coordinates to global ones, as the text left.
   final Matrix4 fromTransform;
 
-  final OverlayState overlay;
+  /// The [TurnFlight] it left.
+  final _TurnFlightState source;
 
-  /// The [TurnFlight] it left, while it may still paint the text.
-  _TurnFlightState? source;
-
-  /// Whether [source] paints the text until the overlay entry does.
-  var _sourceGhost = false;
-
-  final TextLayoutPainter _fromPainter;
-  final TextDirection _sourceDirection;
   final TurnFlightShuttleBuilder? _sourceBuilder;
-  final _ticks = _Ticks();
-  late final _progressAnimation = _FlightProgress(this);
+  final TrackController controller;
+
+  /// The progress of the flight, for its shuttle and the carrier it lands
+  /// in.
+  late final Animation<double> progress = controller.animationOf(_progress);
 
   /// Where it lands, and whether the text flies there yet.
   _TurnFlightState? _site;
   _TurnFlightState? _resolvedFor;
 
-  /// The text where it lands, in the destination's coordinates, and the
-  /// size of the destination it was captured at.
-  TextLayout? _to;
-  TextLayoutPainter? _toPainter;
-  Size? _toNatural;
+  /// The size the box the text flies in springs to.
+  Size? _target;
 
   /// Whether it flies in the frame of the destination's carrier, in a copy
   /// of it, rather than in the frame of the destination itself.
@@ -848,33 +661,26 @@ class _Flight {
   /// The scale from the source's coordinates to the destination's.
   var _fromScale = 1.0;
 
-  /// The font size where the text lands over that where it left, in the
-  /// destination's coordinates.
-  var _fontRatio = 1.0;
-
   /// The box the text flies in, inside the copy of the destination's carrier
   /// or on its own.
   _RenderFlyingSite? _flyingBox;
 
-  /// Where the text was last seen flying.
-  _Seen? _seen;
+  /// Where the box the text flies in was last painted, in global
+  /// coordinates, so that it flies on from there when it is redirected.
+  Rect? _seen;
+
+  /// Whether the source painted the text last frame.
+  var _paintedAtSource = false;
 
   var _phase = _Phase.waiting;
-  OverlayEntry? _entry;
-  _FlightViewState? _view;
+  var _disposed = false;
 
-  TrackController? get _controller => _view?._controller;
-
-  TextDirection get _direction => _site?._direction ?? _sourceDirection;
+  TextDirection get _direction => _site?._direction ?? source._direction;
 
   TurnFlightShuttleBuilder get _builder =>
       _site?.widget.shuttleBuilder ??
       _sourceBuilder ??
       TurnFlight.defaultShuttleBuilder;
-
-  /// How far the text has come, for the carrier it lands in.
-  double get _carrierProgress =>
-      _phase == _Phase.flying ? _controller?.value(_progress) ?? 0 : 0;
 
   /// The box whose frame the text flies in: the destination's carrier, or
   /// else the destination.
@@ -896,47 +702,6 @@ class _Flight {
   Offset _startOf(Rect rect) =>
       _direction == TextDirection.rtl ? rect.topRight : rect.topLeft;
 
-  /// Where the text starts to fly from, in global coordinates: where it was
-  /// last seen flying, or else where it left.
-  Rect get _startRect {
-    if (_seen case final seen?) {
-      return MatrixUtils.transformRect(seen.transform, Offset.zero & seen.size);
-    }
-    return MatrixUtils.transformRect(fromTransform, from.bounds);
-  }
-
-  void _start() {
-    // The overlay can't rebuild while the tree builds: show the flight as
-    // the next frame begins, and until then, the text is painted where it
-    // left.
-    _whenBuildable(() {
-      if (_phase == _Phase.done) return;
-      if (!overlay.mounted) return _finish();
-      final entry = _entry = OverlayEntry(
-        builder: (context) => _FlightView(flight: this),
-      );
-      overlay.insert(entry);
-      _clearGhost();
-      final box = _site?._box;
-      if (box != null && box.attached) box.markNeedsPaint();
-      final carrier = _site?._carrier?._box;
-      if (carrier != null && carrier.attached) carrier.markNeedsPaint();
-    });
-  }
-
-  void _clearGhost() {
-    final box = source?._box;
-    if (box != null && identical(box.ghost, this)) box.ghost = null;
-    source = null;
-    _sourceGhost = false;
-  }
-
-  /// This flight, while the destination paints its text where it left,
-  /// because the box it left is gone and the overlay entry isn't showing
-  /// yet.
-  _Flight? get _ghostOnSite =>
-      _entry == null && _phase != _Phase.done && !_sourceGhost ? this : null;
-
   void _offer(_TurnFlightState site) {
     if (_phase == _Phase.done || _phase == _Phase.fading) return;
     final current = _site;
@@ -955,78 +720,42 @@ class _Flight {
     _resolvedFor = null;
     _carried = false;
     site._endLanding(this);
-    if (_phase == _Phase.done) return;
-    if (_registry.siteFor(id) case final other?) {
-      _offer(other);
-      return;
-    }
-    if (_phase == _Phase.flying) _fadeOut();
-  }
-
-  void _cancel() {
-    _clearGhost();
-    _finish();
-  }
-
-  void _attach(_FlightViewState view) {
-    _view = view;
-    view._controller
-      ..addListener(_tick)
-      ..addStatusListener(_onStatus)
-      ..animate([
-        _wait([const TrackStep.to(1, motion: _waitMotion)]),
-      ]);
-    // The destination was usually laid out in the frame the text left.
-    _resolve();
-  }
-
-  void _detach(_FlightViewState view) {
-    if (!identical(_view, view)) return;
-    view._controller
-      ..removeListener(_tick)
-      ..removeStatusListener(_onStatus);
-    _view = null;
-    // The overlay went away mid-flight.
-    _finish();
+    if (_phase == _Phase.done || _phase == _Phase.fading) return;
+    if (_registry.siteFor(id) case final other?) return _offer(other);
+    // The text goes with the destination it was flying into.
+    if (_phase == _Phase.flying) _finish();
   }
 
   void _tick() {
     if (_phase == _Phase.waiting) _resolve();
     _retarget();
-    _site?._progressed();
-    _progressAnimation._ticked();
-    _ticks._tick();
+    if (_paintedAtSource || !_shownAtSite) source._repaint();
   }
 
-  /// Captures where the text lands, once the destination is laid out, and
-  /// flies there from where the text is.
+  /// Flies to the destination once it is laid out, from where the text is.
   void _resolve() {
     final site = _site;
     final box = _laidOut(site?._box);
-    final controller = _controller;
-    if (site == null || box == null || controller == null) return;
-    final siteTransform = box.getTransformTo(null);
-    final siteInverse = Matrix4.tryInvert(siteTransform);
-    if (siteInverse == null) return;
-    final to = TextLayout.capture(box);
-    if (to.isEmpty) return;
+    if (site == null || box == null) return;
     final carrier = _laidOut(site._carrier?._box);
     final frame = carrier ?? box;
+    final siteTransform = box.getTransformTo(null);
+    final siteInverse = Matrix4.tryInvert(siteTransform);
     final frameInverse = Matrix4.tryInvert(frame.getTransformTo(null));
-    if (frameInverse == null) return;
-    _setTo(to, box.naturalSize);
-    final start = _startRect;
+    if (siteInverse == null || frameInverse == null) return;
+    final start =
+        _seen ?? MatrixUtils.transformRect(fromTransform, from.bounds);
     _fromScale =
         fromTransform.getMaxScaleOnAxis() / siteTransform.getMaxScaleOnAxis();
-    _fontRatio = _ratioOf(to);
     _carried = carrier != null;
     _resolvedFor = site;
+    _target = box.size;
     _phase = _Phase.flying;
     // The corner the lines start at starts where it is, and flies to where
     // it is in the destination.
     final lands = MatrixUtils.transformPoint(
       box.getTransformTo(frame),
-      _startOf(to.bounds),
+      _startOf(Offset.zero & box.size),
     );
     final shift =
         MatrixUtils.transformPoint(frameInverse, _startOf(start)) - lands;
@@ -1036,71 +765,32 @@ class _Flight {
       ..set([_size.value(size), _shift.value(shift)])
       ..animate([
         _progress([TrackStep.to(1, motion: motion)]),
-        _size([TrackStep.to(to.bounds.size, motion: motion)]),
+        _size([TrackStep.to(box.size, motion: motion)]),
         _shift([TrackStep.to(Offset.zero, motion: motion)]),
       ]);
-    _ticks._tick();
   }
 
-  void _setTo(TextLayout to, Size natural) {
-    _to = to;
-    _toNatural = natural;
-    _toPainter?.dispose();
-    _toPainter = TextLayoutPainter(to);
-  }
-
-  double _ratioOf(TextLayout to) {
-    final left = from.words.first.style.fontSize;
-    final lands = to.words.first.style.fontSize;
-    if (left == null || lands == null || left <= 0) return 1;
-    return lands / (left * _fromScale);
-  }
-
-  /// Captures the destination anew when its size changed, as its text may
-  /// have wrapped anew, and springs to its new size, keeping its velocity.
+  /// Springs on to the destination's new size when it changed, keeping its
+  /// velocity.
   void _retarget() {
     final box = _laidOut(_site?._box);
-    final controller = _controller;
-    if (_phase != _Phase.flying || box == null || controller == null) return;
-    if (box.naturalSize == _toNatural) return;
-    final next = TextLayout.capture(box);
-    if (next.isEmpty) return;
-    final previous = _to?.bounds.size;
-    _setTo(next, box.naturalSize);
-    if (next.bounds.size == previous) return;
+    if (_phase != _Phase.flying || box == null || box.size == _target) return;
+    _target = box.size;
     controller.animate([
-      _size([TrackStep.to(next.bounds.size, motion: _site!.widget.motion)]),
+      _size([TrackStep.to(box.size, motion: _site!.widget.motion)]),
     ]);
   }
 
-  /// The size the box the text flies in takes: that of the text as it flies,
-  /// with the room the destination leaves around its text.
+  /// The size the box the text flies in takes now.
   Size _flyingSize() {
-    final to = _to;
-    final natural = _toNatural;
-    final controller = _controller;
-    if (to == null || natural == null || controller == null) return Size.zero;
     final size = controller.value(_size);
-    return Size(
-      math.max(0, size.width + natural.width - to.bounds.width),
-      math.max(0, size.height + natural.height - to.bounds.height),
-    );
+    return Size(math.max(0, size.width), math.max(0, size.height));
   }
 
-  /// Where the text sits in the box it flies in while that box has [size],
-  /// with the room around it that the destination leaves around its text.
-  Rect _textRectIn(Size size) {
-    final to = _to;
-    final natural = _toNatural;
-    if (to == null || natural == null) return Offset.zero & size;
-    final bounds = to.bounds;
-    return Rect.fromLTRB(
-      bounds.left,
-      bounds.top,
-      math.max(bounds.left, size.width - (natural.width - bounds.right)),
-      math.max(bounds.top, size.height - (natural.height - bounds.bottom)),
-    );
-  }
+  /// The constraints the destination was laid out with, for the text where
+  /// it lands to lay out as it does there.
+  BoxConstraints get _siteConstraints =>
+      _laidOut(_site?._box)?.constraints ?? const BoxConstraints();
 
   /// The constraints of what flies in the frame [frame]: the carrier's own,
   /// so its copy lays out as it does, or none for the text on its own.
@@ -1113,37 +803,27 @@ class _Flight {
   /// that the box the text flies in, inside it, is where the text flies now.
   /// Null while the destination doesn't show the text flying.
   Matrix4? _transformOf(RenderBox content) {
-    final site = _site;
-    final box = _laidOut(site?._box);
+    final box = _laidOut(_site?._box);
     final frame = _frameBox;
     final flying = _laidOut(_flyingBox);
-    final to = _to;
-    final controller = _controller;
-    if (!_shownAtSite ||
-        box == null ||
-        frame == null ||
-        flying == null ||
-        to == null ||
-        controller == null) {
+    if (!_shownAtSite || box == null || frame == null || flying == null) {
       return null;
     }
     final lands = MatrixUtils.transformPoint(
       box.getTransformTo(frame),
-      _startOf(to.bounds),
+      _startOf(Offset.zero & box.size),
     );
-    final textRect = _textRectIn(flying.size);
     final flyingToContent = flying.getTransformTo(content);
     final corner = MatrixUtils.transformPoint(
       flyingToContent,
-      _startOf(textRect),
+      _startOf(Offset.zero & flying.size),
     );
     final at = lands + controller.value(_shift) - corner;
     final transform = frame.getTransformTo(null)
       ..translateByDouble(at.dx, at.dy, 0, 1);
-    _seen = (
-      transform: transform.multiplied(flyingToContent)
-        ..translateByDouble(textRect.left, textRect.top, 0, 1),
-      size: textRect.size,
+    _seen = MatrixUtils.transformRect(
+      transform.multiplied(flyingToContent),
+      Offset.zero & flying.size,
     );
     return transform;
   }
@@ -1177,25 +857,38 @@ class _Flight {
     );
   }
 
-  /// The scale [from] or the text where it lands is painted at, in the
-  /// destination's coordinates, so that both grow toward each other's font
-  /// size as the text flies.
-  double _scaleOf({required bool source}) {
-    final t = _controller?.value(_progress) ?? 0;
-    final ratio = _fontRatio;
-    return source
-        ? _fromScale * (1 + (ratio - 1) * t)
-        : 1 / ratio + (1 - 1 / ratio) * t;
+  /// Paints the text where it left, for the source [box] at [offset], while
+  /// no destination shows it: until one does, or as it fades.
+  void _paintAtSource(Canvas canvas, Offset offset, RenderBox box) {
+    _paintedAtSource = false;
+    if (_phase == _Phase.done || _shownAtSite) return;
+    // Redirected: it flies on from where it was once the new destination
+    // is laid out.
+    if (_phase == _Phase.waiting && _seen != null) return;
+    final opacity = controller.value(_opacity).clamp(0.0, 1.0);
+    final toBox = Matrix4.tryInvert(box.getTransformTo(null));
+    if (opacity <= 0 || toBox == null) return;
+    _paintedAtSource = true;
+    // Where it left on screen, even as the source moves or shrinks with
+    // its text gone.
+    canvas
+      ..save()
+      ..translate(offset.dx, offset.dy)
+      ..transform(toBox.multiplied(fromTransform).storage);
+    if (opacity < 1) {
+      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
+    }
+    from.paint(canvas);
+    if (opacity < 1) canvas.restore();
+    canvas.restore();
   }
 
   void _onStatus(AnimationStatus status) {
-    final controller = _controller;
-    if (controller == null || controller.status.isAnimating) return;
+    if (controller.status.isAnimating) return;
     switch (_phase) {
       case _Phase.waiting:
         _fadeOut();
       case _Phase.flying:
-        _finish();
       case _Phase.fading:
         _finish();
       case _Phase.done:
@@ -1209,7 +902,7 @@ class _Flight {
     _site = null;
     _resolvedFor = null;
     site?._endLanding(this);
-    _controller?.animate([
+    controller.animate([
       _opacity([const TrackStep.to(0, motion: _fadeMotion)]),
     ]);
   }
@@ -1218,190 +911,28 @@ class _Flight {
     if (_phase == _Phase.done) return;
     _phase = _Phase.done;
     _registry.finished(this);
-    _clearGhost();
     final site = _site;
     _site = null;
     _resolvedFor = null;
     site?._endLanding(this);
-    _progressAnimation._done();
-    final entry = _entry;
-    _entry = null;
-    if (entry != null) {
-      // Not while the tree builds, which may be why the flight ends.
-      final binding = SchedulerBinding.instance;
-      if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-        binding.addPostFrameCallback((_) => _remove(entry));
-      } else {
-        _remove(entry);
-      }
-    } else {
-      _dispose();
-    }
-  }
-
-  void _remove(OverlayEntry entry) {
-    entry
-      ..remove()
-      ..dispose();
-    _dispose();
+    source._repaint();
+    controller
+      ..removeListener(_tick)
+      ..removeStatusListener(_onStatus);
+    // What still shows the flight goes away with the frame that hides it.
+    SchedulerBinding.instance.addPostFrameCallback((_) => _dispose());
   }
 
   void _dispose() {
-    // What still shows the flight goes away with the frame that hides it.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _fromPainter.dispose();
-      _toPainter?.dispose();
-      _toPainter = null;
-      _ticks.dispose();
-      _progressAnimation._dispose();
-    });
+    if (_disposed) return;
+    _disposed = true;
+    source._departures.remove(this);
+    controller.dispose();
+    from.dispose();
   }
 
   static B? _laidOut<B extends RenderBox>(B? box) =>
       box != null && box.attached && box.hasSize ? box : null;
-
-  /// Paints the text where it left, on a canvas at [offset] in [box]'s
-  /// coordinates.
-  void _paintGhost(Canvas canvas, Offset offset, RenderBox box) {
-    final toBox = Matrix4.tryInvert(box.getTransformTo(null));
-    if (toBox == null) return;
-    canvas
-      ..save()
-      ..translate(offset.dx, offset.dy)
-      ..transform(toBox.multiplied(fromTransform).storage);
-    _fromPainter.paint(canvas);
-    canvas.restore();
-  }
-}
-
-class _FlightView extends StatefulWidget {
-  const _FlightView({required this.flight});
-
-  final _Flight flight;
-
-  @override
-  State<_FlightView> createState() => _FlightViewState();
-}
-
-/// Owns the controller of a flight, and shows the text while no destination
-/// does: where it left, or where it was last seen as it fades.
-class _FlightViewState extends State<_FlightView>
-    with SingleFixedTickerProviderStateMixin {
-  late final TrackController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TrackController(
-      vsync: this,
-      initialValues: [
-        _progress.value(0),
-        _opacity.value(1),
-        _wait.value(0),
-        _size.value(Size.zero),
-        _shift.value(Offset.zero),
-      ],
-      debugLabel: 'TurnFlight',
-    );
-    widget.flight._attach(this);
-  }
-
-  @override
-  void dispose() {
-    widget.flight._detach(this);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Positioned.fill(
-    child: IgnorePointer(
-      child: ExcludeSemantics(
-        child: _StillText(flight: widget.flight),
-      ),
-    ),
-  );
-}
-
-class _StillText extends LeafRenderObjectWidget {
-  const _StillText({required this.flight});
-
-  final _Flight flight;
-
-  @override
-  _RenderStillText createRenderObject(BuildContext context) =>
-      _RenderStillText(flight);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderStillText renderObject) {
-    renderObject.flight = flight;
-  }
-}
-
-/// Paints the text of a flight while no destination shows it flying.
-class _RenderStillText extends RenderBox {
-  _RenderStillText(this._flight);
-
-  _Flight get flight => _flight;
-  _Flight _flight;
-  set flight(_Flight value) {
-    if (identical(value, _flight)) return;
-    if (attached) {
-      _flight._ticks.removeListener(markNeedsPaint);
-      value._ticks.addListener(markNeedsPaint);
-    }
-    _flight = value;
-    markNeedsPaint();
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _flight._ticks.addListener(markNeedsPaint);
-  }
-
-  @override
-  void detach() {
-    _flight._ticks.removeListener(markNeedsPaint);
-    super.detach();
-  }
-
-  @override
-  bool get sizedByParent => true;
-
-  @override
-  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final flight = _flight;
-    final controller = flight._controller;
-    final toThis = Matrix4.tryInvert(getTransformTo(null));
-    if (flight._shownAtSite || controller == null || toThis == null) return;
-    final opacity = controller.value(_opacity).clamp(0.0, 1.0);
-    if (opacity <= 0) return;
-    final canvas = context.canvas
-      ..save()
-      ..translate(offset.dx, offset.dy);
-    if (opacity < 1) {
-      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
-    }
-    final seen = flight._seen;
-    final to = flight._to;
-    final toPainter = flight._toPainter;
-    if (seen != null && to != null && toPainter != null) {
-      // Where it was last seen flying, as it lands there.
-      canvas
-        ..transform(toThis.multiplied(seen.transform).storage)
-        ..translate(-to.bounds.left, -to.bounds.top);
-      toPainter.paint(canvas);
-    } else {
-      canvas.transform(toThis.multiplied(flight.fromTransform).storage);
-      flight._fromPainter.paint(canvas);
-    }
-    if (opacity < 1) canvas.restore();
-    canvas.restore();
-  }
 }
 
 class _FlightPlacement extends SingleChildRenderObjectWidget {
@@ -1431,38 +962,48 @@ class _FlightPlacement extends SingleChildRenderObjectWidget {
   }
 }
 
-/// Fills the overlay, lays out what flies as its destination is laid out,
-/// and paints it where the text flies now.
-class _RenderFlightPlacement extends RenderProxyBox {
-  _RenderFlightPlacement({
-    required _Flight flight,
-    required this.frame,
-  }) : _flight = flight;
+/// Relays out [flight]'s render objects whenever it moves on.
+mixin _FollowsFlight on RenderObject {
+  _Flight get flight;
+  set flight(_Flight value);
 
-  RenderBox? Function() frame;
-
-  _Flight get flight => _flight;
-  _Flight _flight;
-  set flight(_Flight value) {
-    if (identical(value, _flight)) return;
+  void _follow(_Flight? from, _Flight to) {
+    if (identical(from, to)) return;
     if (attached) {
-      _flight._ticks.removeListener(markNeedsLayout);
-      value._ticks.addListener(markNeedsLayout);
+      from?.controller.removeListener(markNeedsLayout);
+      to.controller.addListener(markNeedsLayout);
     }
-    _flight = value;
     markNeedsLayout();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _flight._ticks.addListener(markNeedsLayout);
+    flight.controller.addListener(markNeedsLayout);
   }
 
   @override
   void detach() {
-    _flight._ticks.removeListener(markNeedsLayout);
+    flight.controller.removeListener(markNeedsLayout);
     super.detach();
+  }
+}
+
+/// Fills the overlay, lays out what flies as its destination is laid out,
+/// and paints it where the text flies now.
+class _RenderFlightPlacement extends RenderProxyBox with _FollowsFlight {
+  _RenderFlightPlacement({required _Flight flight, required this.frame})
+    : _flight = flight;
+
+  RenderBox? Function() frame;
+
+  @override
+  _Flight get flight => _flight;
+  _Flight _flight;
+  @override
+  set flight(_Flight value) {
+    _follow(_flight, value);
+    _flight = value;
   }
 
   @override
@@ -1481,18 +1022,12 @@ class _RenderFlightPlacement extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
-    final controller = _flight._controller;
     final frame = this.frame();
     final toGlobal = getTransformTo(null);
     final toThis = Matrix4.tryInvert(toGlobal);
-    if (child == null || controller == null || frame == null) return;
-    if (toThis == null) return;
+    if (child == null || frame == null || toThis == null) return;
     final transform = _flight._transformOf(child);
     if (transform == null) return;
-    final alpha = Color.getAlphaFromOpacity(
-      controller.value(_opacity).clamp(0.0, 1.0),
-    );
-    if (alpha == 0) return;
     final clip = _Flight._clipOf(
       frame,
       MatrixUtils.transformRect(toGlobal, Offset.zero & size),
@@ -1504,45 +1039,35 @@ class _RenderFlightPlacement extends RenderProxyBox {
           toThis.multiplied(transform),
           (context, offset) => context.paintChild(child, offset),
         );
-    void paintClipped(PaintingContext context, Offset offset) {
-      if (clip == null) return paintChild(context, offset);
-      context.pushClipRect(
-        needsCompositing,
-        offset,
-        MatrixUtils.transformRect(toThis, clip),
-        paintChild,
-      );
-    }
-
-    if (alpha == 255) return paintClipped(context, offset);
-    context.pushOpacity(offset, alpha, paintClipped);
+    if (clip == null) return paintChild(context, offset);
+    context.pushClipRect(
+      needsCompositing,
+      offset,
+      MatrixUtils.transformRect(toThis, clip),
+      paintChild,
+    );
   }
 }
 
+/// The [TurnFlight] text lands on, as it flies: the box it flies in, with
+/// what the shuttle builder built from the text it was and [child], the text
+/// it lands as.
 class _FlyingSite extends StatelessWidget {
-  const _FlyingSite({required this.flight});
+  const _FlyingSite({required this.flight, required this.child});
 
   final _Flight flight;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    Widget text({required bool source}) => OverflowBox(
-      alignment: AlignmentDirectional.topStart,
-      maxWidth: double.infinity,
-      maxHeight: double.infinity,
-      fit: OverflowBoxFit.deferToChild,
-      child: _TextView(flight: flight, source: source),
-    );
-    return _FlyingSiteBox(
-      flight: flight,
-      child: flight._builder(
-        context,
-        flight._progressAnimation,
-        text(source: true),
-        text(source: false),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _FlyingSiteBox(
+    flight: flight,
+    child: flight._builder(
+      context,
+      flight.progress,
+      _FromView(flight: flight),
+      _LandingView(flight: flight, child: child),
+    ),
+  );
 }
 
 class _FlyingSiteBox extends SingleChildRenderObjectWidget {
@@ -1563,51 +1088,39 @@ class _FlyingSiteBox extends SingleChildRenderObjectWidget {
   }
 }
 
-/// The [TurnFlight] text lands on, as it flies: it springs from the size of
-/// the text where it left to its own, and shows what the shuttle builder
-/// built where its text sits.
-class _RenderFlyingSite extends RenderProxyBox {
+/// The box the text flies in: it springs from the size of the text where it
+/// left to the size of the [TurnFlight] it lands on.
+class _RenderFlyingSite extends RenderProxyBox with _FollowsFlight {
   _RenderFlyingSite(this._flight);
 
+  @override
   _Flight get flight => _flight;
   _Flight _flight;
+  @override
   set flight(_Flight value) {
     if (identical(value, _flight)) return;
-    if (attached) {
-      _detachFrom(_flight);
-      _attachTo(value);
-    }
+    if (identical(_flight._flyingBox, this)) _flight._flyingBox = null;
+    _follow(_flight, value);
     _flight = value;
-    markNeedsLayout();
-  }
-
-  void _attachTo(_Flight flight) {
-    flight
-      .._flyingBox = this
-      .._ticks.addListener(markNeedsLayout);
-  }
-
-  void _detachFrom(_Flight flight) {
-    if (identical(flight._flyingBox, this)) flight._flyingBox = null;
-    flight._ticks.removeListener(markNeedsLayout);
+    if (attached) value._flyingBox = this;
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _attachTo(_flight);
+    _flight._flyingBox = this;
   }
 
   @override
   void detach() {
-    _detachFrom(_flight);
+    if (identical(_flight._flyingBox, this)) _flight._flyingBox = null;
     super.detach();
   }
 
   @override
   void performLayout() {
     size = constraints.constrain(_flight._flyingSize());
-    child?.layout(BoxConstraints.tight(_flight._textRectIn(size).size));
+    child?.layout(BoxConstraints.tight(size));
   }
 
   @override
@@ -1627,99 +1140,104 @@ class _RenderFlyingSite extends RenderProxyBox {
   @override
   double computeMaxIntrinsicHeight(double width) =>
       _flight._flyingSize().height;
-
-  @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final at = _flight._textRectIn(size).topLeft;
-    transform.translateByDouble(at.dx, at.dy, 0, 1);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final child = this.child;
-    if (child == null) return;
-    context.paintChild(child, offset + _flight._textRectIn(size).topLeft);
-  }
 }
 
-class _TextView extends LeafRenderObjectWidget {
-  const _TextView({required this.flight, required this.source});
+class _FromView extends LeafRenderObjectWidget {
+  const _FromView({required this.flight});
 
   final _Flight flight;
-  final bool source;
 
   @override
-  _RenderTextView createRenderObject(BuildContext context) =>
-      _RenderTextView(flight: flight, source: source);
+  _RenderFromView createRenderObject(BuildContext context) =>
+      _RenderFromView(flight);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderTextView renderObject) {
-    renderObject
-      ..flight = flight
-      ..source = source;
+  void updateRenderObject(BuildContext context, _RenderFromView renderObject) {
+    renderObject.flight = flight;
   }
 }
 
-/// The text where it left, or where it lands, at the size of its bounds,
-/// scaled as it flies.
-class _RenderTextView extends RenderBox {
-  _RenderTextView({required _Flight flight, required this.source})
-    : _flight = flight;
+/// The text as it left, at the size it had there.
+class _RenderFromView extends RenderBox with _FollowsFlight {
+  _RenderFromView(this._flight);
 
-  bool source;
-
+  @override
   _Flight get flight => _flight;
   _Flight _flight;
+  @override
   set flight(_Flight value) {
-    if (identical(value, _flight)) return;
-    if (attached) {
-      _flight._ticks.removeListener(markNeedsLayout);
-      value._ticks.addListener(markNeedsLayout);
-    }
+    _follow(_flight, value);
     _flight = value;
-    markNeedsLayout();
-  }
-
-  TextLayout? get _layout => source ? _flight.from : _flight._to;
-  TextLayoutPainter? get _painter =>
-      source ? _flight._fromPainter : _flight._toPainter;
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _flight._ticks.addListener(markNeedsLayout);
-  }
-
-  @override
-  void detach() {
-    _flight._ticks.removeListener(markNeedsLayout);
-    super.detach();
   }
 
   @override
   void performLayout() {
-    final layout = _layout;
-    size = constraints.constrain(
-      layout == null
-          ? Size.zero
-          : layout.bounds.size * _flight._scaleOf(source: source),
-    );
+    size = constraints.constrain(_flight.from.bounds.size * _flight._fromScale);
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final layout = _layout;
-    final painter = _painter;
-    if (layout == null || painter == null) return;
-    final scale = _flight._scaleOf(source: source);
+    final from = _flight.from;
     final canvas = context.canvas
       ..save()
       ..translate(offset.dx, offset.dy)
-      ..scale(scale)
-      ..translate(-layout.bounds.left, -layout.bounds.top);
-    painter.paint(canvas);
+      ..scale(_flight._fromScale)
+      ..translate(-from.bounds.left, -from.bounds.top);
+    from.paint(canvas);
     canvas.restore();
   }
+}
+
+class _LandingView extends SingleChildRenderObjectWidget {
+  const _LandingView({required this.flight, required super.child});
+
+  final _Flight flight;
+
+  @override
+  _RenderLandingView createRenderObject(BuildContext context) =>
+      _RenderLandingView(flight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLandingView renderObject,
+  ) {
+    renderObject.flight = flight;
+  }
+}
+
+/// The text as it lands: the destination's child, laid out as it is there,
+/// from the top corner on the side the lines start.
+class _RenderLandingView extends RenderShiftedBox with _FollowsFlight {
+  _RenderLandingView(this._flight) : super(null);
+
+  @override
+  _Flight get flight => _flight;
+  _Flight _flight;
+  @override
+  set flight(_Flight value) {
+    _follow(_flight, value);
+    _flight = value;
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(_flight._siteConstraints, parentUsesSize: true);
+    size = constraints.constrain(child.size);
+    (child.parentData! as BoxParentData).offset =
+        _flight._direction == TextDirection.rtl
+        ? Offset(size.width - child.size.width, 0)
+        : Offset.zero;
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      false;
 }
 
 class _CarrierBox extends SingleChildRenderObjectWidget {
@@ -1746,9 +1264,7 @@ class _RenderCarrier extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final flight = state._flight;
-    if (flight == null) return super.paint(context, offset);
-    flight._ghostOnSite?._paintGhost(context.canvas, offset, this);
+    if (state._flight == null) super.paint(context, offset);
   }
 }
 
@@ -1775,9 +1291,9 @@ class _TurnFlightBox extends SingleChildRenderObjectWidget {
   }
 }
 
-/// The text of a [TurnFlight]: hidden while text lands on it, and composited
-/// in its own layer, so it can tell where it was painted after it left.
-class _RenderTurnFlight extends RenderProxyBox implements TextLayoutBoundary {
+/// The text of a [TurnFlight]: hidden while text lands on it, and painting
+/// the text that left it while that has no place to land.
+class _RenderTurnFlight extends RenderProxyBox implements TextSnapshotBoundary {
   _RenderTurnFlight({required this.state, required bool hidden})
     : _hidden = hidden;
 
@@ -1791,33 +1307,11 @@ class _RenderTurnFlight extends RenderProxyBox implements TextLayoutBoundary {
     markNeedsPaint();
   }
 
-  _Flight? get ghost => _ghost;
-  _Flight? _ghost;
-  set ghost(_Flight? value) {
-    if (identical(value, _ghost)) return;
-    _ghost = value;
-    if (attached) markNeedsPaint();
-  }
-
-  /// The layer this box was last composited in.
-  ContainerLayer? get compositedLayer => layer;
-
-  /// The size of its child.
-  Size get naturalSize {
-    final child = this.child;
-    return child != null && child.hasSize ? child.size : size;
-  }
-
-  @override
-  bool get isRepaintBoundary => true;
-
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!_hidden) super.paint(context, offset);
-    (_ghost ?? state._landing?._ghostOnSite)?._paintGhost(
-      context.canvas,
-      offset,
-      this,
-    );
+    for (final flight in state._departures) {
+      flight._paintAtSource(context.canvas, offset, this);
+    }
   }
 }
