@@ -22,7 +22,7 @@ export 'src/primitives/edge_fade.dart';
 export 'src/primitives/field_scope.dart';
 export 'src/primitives/focus_ring.dart';
 export 'src/primitives/focus_within.dart' hide CoilFocusAlwaysVisible;
-export 'src/primitives/hover.dart' hide CoilHoverSuspend;
+export 'src/primitives/hover.dart' hide CoilHoverItemHost, CoilHoverSuspend;
 export 'src/primitives/icon_presence.dart';
 export 'src/primitives/input_slot.dart';
 export 'src/primitives/intents.dart';

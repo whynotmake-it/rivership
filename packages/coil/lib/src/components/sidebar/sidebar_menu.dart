@@ -182,6 +182,10 @@ class CoilSidebarItem {
 /// or enters it, Left closes it or returns to the parent, Enter and Space
 /// pick. The selected row is the tab stop. In a phone drawer, a pick closes
 /// the drawer.
+///
+/// Hover defaults to direct hits plus a 4 px seam hold (`nearest: false`).
+/// Wrap in [CoilHoverScope] with `nearest: true` to split wider gaps and
+/// disabled rows between adjacent items and route gap clicks to the lit row.
 class CoilSidebarMenu extends StatefulWidget {
   /// Creates a sidebar menu.
   const CoilSidebarMenu({
@@ -243,6 +247,7 @@ class _Entry {
 class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
   final _nodes = <FocusNode>[];
   final _rowIds = <int>[];
+  CoilSidebarMenuHost? _host;
 
   /// The row the keyboard focused, for the ring.
   int? _focused;
@@ -259,6 +264,7 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
 
   @override
   void dispose() {
+    _host?.unregister(this);
     CoilInputModality.instance.removeListener(_onModality);
     for (final node in _nodes) {
       node.dispose();
@@ -366,12 +372,44 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
         decoration: fill(colors.selection.fill),
       );
       final shared = CoilHoverHighlight.hasAncestor(context);
+      final host = shared ? CoilSidebarMenuHost.maybeOf(context) : null;
+      if (host != _host) {
+        _host?.unregister(this);
+        _host = host;
+      }
       int targetId(int i) => shared ? _rowIds[i] : i;
       final selectedTop = selectedAt(nested: false);
       final selectedNested = selectedAt(nested: true);
       final focusedTarget = keyboard && _focused != null
           ? targetId(_focused!)
           : null;
+      final rows = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final entry in entries.where((e) => !e.nested))
+            _group(context, entry, entries, shared: shared),
+        ],
+      );
+      if (host != null) {
+        final collapsed = CoilSidebarMenuHost.isGroupCollapsed(context);
+        host.report(
+          this,
+          top: collapsed || selectedTop == null ? null : targetId(selectedTop),
+          nested: collapsed || selectedNested == null
+              ? null
+              : targetId(selectedNested),
+          focused: collapsed || widget.focus != CoilSidebarMenuFocus.ring
+              ? null
+              : focusedTarget,
+        );
+        return CoilRovingFocus(
+          nodes: _nodes,
+          tabStop: tabStop,
+          axis: Axis.vertical,
+          child: rows,
+        );
+      }
       final background = [
         selection(
           'CoilSidebarMenu.selected',
@@ -401,14 +439,6 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
             ),
           ),
       ];
-      final rows = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final entry in entries.where((e) => !e.nested))
-            _group(context, entry, entries, shared: shared),
-        ],
-      );
       return CoilRovingFocus(
         nodes: _nodes,
         tabStop: tabStop,
@@ -423,10 +453,6 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
                 followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
                 child: CoilHoverHighlight(
                   radius: radii.item,
-                  selected: {
-                    ?selectedTop,
-                    ?selectedNested,
-                  },
                   motion: widget.motion,
                   glideMotion: _motionFor(
                     CoilSidebarTrack.highlight,
@@ -486,7 +512,6 @@ class _CoilSidebarMenuState extends State<CoilSidebarMenu> {
     final row = CoilHoverItem(
       index: shared ? _rowIds[i] : i,
       enabled: item._enabled && entry.visible,
-      selected: item._selected,
       followFocus: widget.focus == CoilSidebarMenuFocus.highlight,
       child: Semantics(
         container: true,
@@ -649,28 +674,17 @@ class _Row extends StatelessWidget {
     ).merge(CoilTheme.styleOf<CoilSidebarStyle>(context)).merge(style);
     final touch = metrics.tier == CoilTier.touch;
     final selected = item._selected;
-    final color = selected
+    final targetColor = selected
         ? colors.selection.on
         : lit || touch
         ? colors.foreground
         : colors.mutedForeground;
-    final quiet = selected ? colors.selection.onMuted : colors.mutedForeground;
+    final targetQuiet = selected
+        ? colors.selection.onMuted
+        : colors.mutedForeground;
     final height = nested
         ? math.max(coilSidebarRowHeight(metrics) - 4, metrics.minHitTarget)
         : coilSidebarRowHeight(metrics);
-    final leading =
-        item.leading ??
-        switch (item.status) {
-          null => null,
-          CoilSidebarStatus.idle => IconTheme.merge(
-            data: IconThemeData(color: quiet),
-            child: const CoilSidebarDot(CoilSidebarDotStyle.ring),
-          ),
-          _ => IconTheme.merge(
-            data: IconThemeData(color: quiet),
-            child: const CoilSidebarDot(CoilSidebarDotStyle.filled),
-          ),
-        };
     // Open, the chevron only shows while the row is active (always on
     // touch); folded, it stays as the cue to open.
     final showChevron =
@@ -680,101 +694,134 @@ class _Row extends StatelessWidget {
           touch ||
           item.actionsVisibility == CoilSidebarActionsVisibility.always ||
           active,
-      builder: (context, reveal, _) => Opacity(
-        opacity: item._enabled ? 1 : metrics.disabledOpacity,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: height),
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              start: metrics.itemPaddingX,
-              end: item.actions.isEmpty && item.trailing == null
-                  ? metrics.itemPaddingX
-                  : 6,
-            ),
-            child: IconTheme(
-              data: IconThemeData(
-                size: metrics.iconSize,
-                applyTextScaling: true,
-                color: color,
-                weight: lit ? CoilIconWeight.emphasis : CoilIconWeight.rest,
-              ),
-              child: Row(
-                spacing: metrics.gap,
-                children: [
-                  ?leading,
-                  Expanded(
-                    child: DefaultTextStyle(
-                      style: text.body.copyWith(
-                        fontWeight: item._selected ? text.emphasis : null,
-                        color: color,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      child: ExcludeSemantics(child: item.label),
-                    ),
+      builder: (context, reveal, _) => MotionBuilder<Color>(
+        value: targetColor,
+        motion: tokens.fade,
+        converter: MotionConverter.colorRgb,
+        builder: (context, color, _) => MotionBuilder<Color>(
+          value: targetQuiet,
+          motion: tokens.fade,
+          converter: MotionConverter.colorRgb,
+          builder: (context, quiet, _) {
+            final leading =
+                item.leading ??
+                switch (item.status) {
+                  null => null,
+                  CoilSidebarStatus.idle => IconTheme.merge(
+                    data: IconThemeData(color: quiet),
+                    child: const CoilSidebarDot(CoilSidebarDotStyle.ring),
                   ),
-                  if (showChevron)
-                    SizedBox.square(
-                      dimension: look.actionSize,
-                      child: SingleMotionBuilder(
-                        value: item.expanded ? 1 : 0,
-                        motion: tokens.quick,
-                        builder: (context, turn, child) => Transform.rotate(
-                          angle:
-                              turn *
-                              (Directionality.of(context) == TextDirection.rtl
-                                  ? -1
-                                  : 1) *
-                              math.pi /
-                              2,
-                          child: child,
-                        ),
-                        child: IconTheme.merge(
-                          data: IconThemeData(
-                            size: 16,
-                            color: quiet,
-                          ),
-                          child: const CoilIcon(CoilIconRole.chevronEnd),
-                        ),
-                      ),
+                  _ => IconTheme.merge(
+                    data: IconThemeData(color: quiet),
+                    child: const CoilSidebarDot(CoilSidebarDotStyle.filled),
+                  ),
+                };
+            return Opacity(
+              opacity: item._enabled ? 1 : metrics.disabledOpacity,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: height),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: metrics.itemPaddingX,
+                    end: item.actions.isEmpty && item.trailing == null
+                        ? metrics.itemPaddingX
+                        : 6,
+                  ),
+                  child: IconTheme(
+                    data: IconThemeData(
+                      size: metrics.iconSize,
+                      applyTextScaling: true,
+                      color: color,
+                      weight: lit
+                          ? CoilIconWeight.emphasis
+                          : CoilIconWeight.rest,
                     ),
-                  if (reveal && item.actions.isNotEmpty)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: look.actionGap!,
+                    child: Row(
+                      spacing: metrics.gap,
                       children: [
-                        for (final action
-                            in touch
-                                ? item.actions.sublist(item.actions.length - 1)
-                                : item.actions)
-                          if (selected)
-                            CoilSidebarSelectedRow(
-                              child: _ActionButton(action),
-                            )
-                          else
-                            _ActionButton(action),
+                        ?leading,
+                        Expanded(
+                          child: DefaultTextStyle(
+                            style: text.body.copyWith(
+                              fontWeight: item._selected ? text.emphasis : null,
+                              color: color,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            child: ExcludeSemantics(child: item.label),
+                          ),
+                        ),
+                        if (showChevron)
+                          SizedBox.square(
+                            dimension: look.actionSize,
+                            child: SingleMotionBuilder(
+                              value: item.expanded ? 1 : 0,
+                              motion: tokens.quick,
+                              builder: (context, turn, child) =>
+                                  Transform.rotate(
+                                    angle:
+                                        turn *
+                                        (Directionality.of(context) ==
+                                                TextDirection.rtl
+                                            ? -1
+                                            : 1) *
+                                        math.pi /
+                                        2,
+                                    child: child,
+                                  ),
+                              child: IconTheme.merge(
+                                data: IconThemeData(
+                                  size: 16,
+                                  color: quiet,
+                                ),
+                                child: const CoilIcon(CoilIconRole.chevronEnd),
+                              ),
+                            ),
+                          ),
+                        if (reveal && item.actions.isNotEmpty)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: look.actionGap!,
+                            children: [
+                              for (final action
+                                  in touch
+                                      ? item.actions.sublist(
+                                          item.actions.length - 1,
+                                        )
+                                      : item.actions)
+                                if (selected)
+                                  CoilSidebarSelectedRow(
+                                    child: _ActionButton(action),
+                                  )
+                                else
+                                  _ActionButton(action),
+                            ],
+                          ),
+                        if (item.trailing case final trailing?)
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: look.actionSize!,
+                            ),
+                            child: Center(
+                              widthFactor: 1,
+                              child: DefaultTextStyle(
+                                style: text.muted.caption.copyWith(
+                                  color: quiet,
+                                ),
+                                child: IconTheme.merge(
+                                  data: IconThemeData(color: quiet),
+                                  child: trailing,
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
-                  if (item.trailing case final trailing?)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minWidth: look.actionSize!,
-                      ),
-                      child: Center(
-                        widthFactor: 1,
-                        child: DefaultTextStyle(
-                          style: text.muted.caption.copyWith(color: quiet),
-                          child: IconTheme.merge(
-                            data: IconThemeData(color: quiet),
-                            child: trailing,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

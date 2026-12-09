@@ -57,7 +57,7 @@ void main() => runApp(
 | Layout & display | `CoilAccordion`, `CoilCard`, `CoilTable`, `CoilDataTable`, `CoilBanner`, `CoilBreadcrumb`, `CoilScrollArea`, `CoilCarouselDots`, `CoilFileThumbnail`, `CoilReveal`, `CoilSidebarScaffold` (with `CoilSidebar`) |
 | Chat | `CoilChatMessage`, `CoilInputMessage`, `CoilQueuedStack`, `CoilThinkingSteps`, `CoilThinkingIndicator`, `CoilAskUserQuestions` |
 
-The underlying building blocks — `CoilHoverHighlight`, `CoilHoverRegion`, `CoilHoverItem`, `CoilHoverExclude`, `CoilInteraction`, `CoilFocusRing`, `CoilPopover`, `CoilSheetRoute`, `CoilTextFieldCore`, and friends — are public in `package:coil/primitives.dart` (and re-exported from `package:coil/coil.dart`) so you can build custom components with the same behavior. Browse every component live in [`example/`](example) or [online](https://whynotmake-it.github.io/rivership/#/coil).
+The underlying building blocks — `CoilHoverHighlight`, `CoilHoverRegion`, `CoilHoverScope`, `CoilHoverItem`, `CoilHoverExclude`, `CoilInteraction`, `CoilFocusRing`, `CoilPopover`, `CoilSheetRoute`, `CoilTextFieldCore`, and friends — are public in `package:coil/primitives.dart` (and re-exported from `package:coil/coil.dart`) so you can build custom components with the same behavior. Browse every component live in [`example/`](example) or [online](https://whynotmake-it.github.io/rivership/#/coil).
 
 ## Theming
 
@@ -154,7 +154,7 @@ You can also rename copies on the first eject — for example, `dart run coil_cl
 ## Documentation
 
 - [`DESIGN.md`](DESIGN.md) — Coil's design specification: color, typography, spacing, shape, motion, interaction rules, and component anatomy.
-- [`doc/hover.md`](doc/hover.md) — Gliding hover primitives (`CoilHoverHighlight`, `CoilHoverItem`, `CoilHoverRegion`, `CoilHoverExclude`), dead-space reduction, and multi-section sharing.
+- [`doc/hover.md`](doc/hover.md) — Gliding hover primitives (`CoilHoverHighlight`, `CoilHoverItem`, `CoilHoverRegion`, `CoilHoverScope`, `CoilHoverExclude`), dead-space reduction, and multi-section sharing.
 - [`doc/icons.md`](doc/icons.md) — Icon role map, Lucide and Material Symbols setups, and animated icons.
 - [`SKILL.md`](SKILL.md) — End-to-end guide to using, theming, ejecting, updating, and testing Coil (for developers and coding agents).
 

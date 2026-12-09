@@ -2,6 +2,7 @@ import 'package:coil/coil.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:motor/motor.dart';
 
 import 'src/golden_sheet.dart';
 import 'src/paint_probe.dart';
@@ -173,9 +174,11 @@ void main() {
   );
 
   testWidgets(
-    'standalone CoilHoverHighlight uses selectedColor for selected items, '
-    'rebuilds only affected items, and isolates nested highlights',
+    'CoilHoverHighlight masks selectedColor strictly onto selection '
+    'background pixels even mid-glide, rebuilds only affected items, and '
+    'isolates nested highlights',
     (tester) async {
+      const selectionGreen = Color(0xFF00AA00);
       final builds = <String, int>{};
       var firstSelected = false;
       late StateSetter setOuterState;
@@ -190,13 +193,29 @@ void main() {
                 child: CoilHoverHighlight(
                   color: _hoverRed,
                   selectedColor: _selectedBlue,
+                  glideMotion: const Motion.linear(Duration(milliseconds: 200)),
+                  background: [
+                    CoilHighlight(
+                      key: const ValueKey('selection'),
+                      target: firstSelected ? 0 : null,
+                      fadeIn: false,
+                      motion: const Motion.instant(),
+                      exitMotion: const Motion.instant(),
+                      exitTravelMotion: const Motion.instant(),
+                      fade: const Motion.instant(),
+                      decoration: const ShapeDecoration(
+                        color: selectionGreen,
+                        shape: RoundedSuperellipseBorder(),
+                      ),
+                    ),
+                  ],
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final name in ['One', 'Two', 'Three'])
+                      for (final (i, name) in ['One', 'Two', 'Three'].indexed)
                         CoilHoverItem(
-                          selected: name == 'One' && firstSelected,
+                          index: i,
                           builder: (context, active, child) {
                             builds[name] = (builds[name] ?? 0) + 1;
                             return SizedBox(
@@ -242,11 +261,11 @@ void main() {
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: const Offset(400, 400));
 
+      Rect rectOf(String key) => tester.getRect(find.byKey(ValueKey(key)));
       Offset rightOf(String key) =>
-          tester.getRect(find.byKey(ValueKey(key))).centerRight -
-          const Offset(4, 0);
+          rectOf(key).centerRight - const Offset(4, 0);
 
-      // Hover One: neutral hover color paints behind it.
+      // Hover One (unselected): neutral hover color paints behind it.
       await mouse.moveTo(rightOf('item-One'));
       await settle(tester);
       expect(
@@ -257,7 +276,8 @@ void main() {
         isTrue,
       );
 
-      // Selecting One while hovered switches its highlight to selectedColor.
+      // Selecting One paints its selection pill and composites selectedColor
+      // onto it via srcATop.
       setOuterState(() => firstSelected = true);
       await settle(tester);
       expect(
@@ -275,6 +295,50 @@ void main() {
       expect(builds['One'], 1);
       expect(builds['Two'], 1);
       expect(builds['Three'], isNull);
+
+      // Settled on Two (unselected): Two gets neutral hover, One returns to
+      // its unhovered selection fill.
+      await settle(tester);
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, rightOf('item-Two')),
+          _hoverRed,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, rightOf('item-One')),
+          selectionGreen,
+        ),
+        isTrue,
+      );
+
+      // Mid-glide from Two (unselected) back to One (selected): the half of
+      // the gliding box still over Two stays neutral _hoverRed (never flashes
+      // _selectedBlue), while the half crossing onto One paints _selectedBlue.
+      await mouse.moveTo(rightOf('item-One'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final one = rectOf('item-One');
+      final two = rectOf('item-Two');
+      final probeX = one.right - 4;
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, two.top + 6)),
+          _hoverRed,
+        ),
+        isTrue,
+        reason: 'unselected item never flashes selection.hover mid-glide',
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, one.bottom - 6)),
+          _selectedBlue,
+        ),
+        isTrue,
+        reason: 'selected item receives selection.hover where box overlaps it',
+      );
 
       // Moving into the nested CoilHoverHighlight clears the outer region and
       // lights the nested item instead.
@@ -294,11 +358,13 @@ void main() {
   );
 
   testWidgets(
-    'CoilSidebar shares one gliding hover across groups, separators, static '
-    'labels, and disabled rows while excluding collapsible headers, header '
+    'CoilSidebar defaults to nearest: false and shares one gliding hover '
+    'across groups, separators, static labels, and disabled rows when opted '
+    'in via CoilHoverScope while excluding collapsible headers, header '
     'actions, and collapsed groups',
     (tester) async {
       var archiveOpen = true;
+      var scopeNearest = false;
       late StateSetter setOuterState;
 
       await tester.pumpWidget(
@@ -306,76 +372,76 @@ void main() {
           StatefulBuilder(
             builder: (context, setState) {
               setOuterState = setState;
-              return SizedBox(
-                width: 256,
-                height: 520,
-                child: CoilSidebar(
-                  children: [
-                    CoilSidebarGroup(
-                      label: const Text('Workspace'),
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Chat'),
-                            selected: true,
-                            onPressed: () {},
-                          ),
-                          const CoilSidebarItem(label: Text('Archived')),
-                          CoilSidebarItem(
-                            label: const Text('Agents'),
-                            onPressed: () {},
-                          ),
-                        ],
-                      ),
-                    ),
-                    const CoilSidebarSeparator(),
-                    CoilSidebarGroup(
-                      label: const Text('Projects'),
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Rivership'),
-                            actions: [
-                              CoilAction(
-                                label: const Text('Pin'),
-                                searchText: 'Pin',
-                                leading: const TestIcon(TestGlyph.plus),
-                                onPressed: () {},
-                              ),
-                            ],
-                            onPressed: () {},
-                          ),
-                          CoilSidebarItem(
-                            label: const Text('Motor'),
-                            onPressed: () {},
-                          ),
-                        ],
-                      ),
-                    ),
-                    CoilSidebarGroup(
-                      label: const Text('Archive'),
-                      expanded: archiveOpen,
-                      onExpandedChanged: (open) =>
-                          setState(() => archiveOpen = open),
-                      actions: [
-                        CoilSidebarAction(
-                          icon: const TestIcon(TestGlyph.plus),
-                          semanticLabel: 'New archive',
+              Widget sidebar = CoilSidebar(
+                children: [
+                  CoilSidebarGroup(
+                    label: const Text('Workspace'),
+                    child: CoilSidebarMenu(
+                      items: [
+                        CoilSidebarItem(
+                          label: const Text('Chat'),
+                          selected: true,
+                          onPressed: () {},
+                        ),
+                        const CoilSidebarItem(label: Text('Archived')),
+                        CoilSidebarItem(
+                          label: const Text('Agents'),
                           onPressed: () {},
                         ),
                       ],
-                      child: CoilSidebarMenu(
-                        items: [
-                          CoilSidebarItem(
-                            label: const Text('Old thread'),
-                            onPressed: () {},
-                          ),
-                        ],
-                      ),
                     ),
-                  ],
-                ),
+                  ),
+                  const CoilSidebarSeparator(),
+                  CoilSidebarGroup(
+                    label: const Text('Projects'),
+                    child: CoilSidebarMenu(
+                      items: [
+                        CoilSidebarItem(
+                          label: const Text('Rivership'),
+                          actions: [
+                            CoilAction(
+                              label: const Text('Pin'),
+                              searchText: 'Pin',
+                              leading: const TestIcon(TestGlyph.plus),
+                              onPressed: () {},
+                            ),
+                          ],
+                          onPressed: () {},
+                        ),
+                        CoilSidebarItem(
+                          label: const Text('Motor'),
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                  CoilSidebarGroup(
+                    label: const Text('Archive'),
+                    expanded: archiveOpen,
+                    onExpandedChanged: (open) =>
+                        setState(() => archiveOpen = open),
+                    actions: [
+                      CoilSidebarAction(
+                        icon: const TestIcon(TestGlyph.plus),
+                        semanticLabel: 'New archive',
+                        onPressed: () {},
+                      ),
+                    ],
+                    child: CoilSidebarMenu(
+                      items: [
+                        CoilSidebarItem(
+                          label: const Text('Old thread'),
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               );
+              if (scopeNearest) {
+                sidebar = CoilHoverScope(nearest: true, child: sidebar);
+              }
+              return SizedBox(width: 256, height: 520, child: sidebar);
             },
           ),
         ),
@@ -416,14 +482,33 @@ void main() {
             .first,
       );
 
-      // Hover Chat, then sweep across the disabled Archived row to Agents:
-      // upper half keeps Chat lit, lower half glides to Agents in one session.
+      // Without CoilHoverScope, CoilSidebar defaults to nearest: false — the
+      // disabled row and cross-group separator stay unlit.
+      final disabledMid = (chatRect.bottom + agentsRect.top) / 2;
+      final groupMid = (agentsRect.bottom + rivershipRect.top) / 2;
+      await mouse.moveTo(chatRect.center);
+      await tester.pump();
+      expect(isLit('Chat'), isTrue);
+      await mouse.moveTo(Offset(chatRect.center.dx, disabledMid));
+      await tester.pump();
+      expect(isLit('Chat'), isFalse);
+      expect(isLit('Agents'), isFalse);
+      await mouse.moveTo(Offset(agentsRect.center.dx, groupMid));
+      await tester.pump();
+      expect(isLit('Agents'), isFalse);
+      expect(isLit('Rivership'), isFalse);
+
+      // Opt in via CoilHoverScope(nearest: true): hovering Chat then sweeping
+      // across the disabled Archived row glides straight to Agents in one
+      // session.
+      setOuterState(() => scopeNearest = true);
+      await tester.pumpAndSettle();
+
       await mouse.moveTo(chatRect.center);
       await tester.pump();
       expect(isLit('Chat'), isTrue);
       final session = sessionOf('Chat');
 
-      final disabledMid = (chatRect.bottom + agentsRect.top) / 2;
       await mouse.moveTo(Offset(chatRect.center.dx, disabledMid - 2));
       await tester.pump();
       expect(isLit('Chat'), isTrue);
@@ -434,7 +519,6 @@ void main() {
 
       // Sweep across the separator and static "Projects" heading into group 2:
       // shared hover glides directly from Agents to Rivership without reset.
-      final groupMid = (agentsRect.bottom + rivershipRect.top) / 2;
       await mouse.moveTo(Offset(agentsRect.center.dx, groupMid - 2));
       await tester.pump();
       expect(isLit('Agents'), isTrue);
@@ -487,6 +571,7 @@ void main() {
             width: 400,
             child: CoilHoverHighlight(
               axis: CoilHoverAxis.x,
+              nearest: true,
               child: Row(
                 children: [
                   CoilHoverItem(
@@ -545,6 +630,585 @@ void main() {
       await mouse.moveTo(Offset(short.right + 40, wide.center.dy));
       await tester.pump();
       expect(active['Short'], isFalse);
+    },
+  );
+
+  testWidgets(
+    'CoilSidebar glides selection across groups without flashing '
+    'selection.hover early on a hovered target and keeps simultaneous '
+    'multi-group selections',
+    (tester) async {
+      const selectionFill = Color(0xFF0000FF);
+      const selectionHover = Color(0xFF00FFFF);
+      var selected = 'Alpha';
+      var secondarySelected = false;
+      late StateSetter setOuterState;
+
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xFF000000),
+          builder: (context, _) => CoilTheme(
+            data: CoilThemeData.light.copyWith(
+              tier: CoilTier.pointer,
+              colors: CoilThemeData.light.colors.copyWith(
+                hover: _hoverRed,
+                selection: const CoilColorRole(
+                  fill: selectionFill,
+                  hover: selectionHover,
+                  pressed: selectionFill,
+                  on: _white,
+                  onMuted: _white,
+                ),
+              ),
+            ),
+            child: RepaintBoundary(
+              key: const ValueKey('boundary'),
+              child: ColoredBox(
+                color: _white,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 240,
+                    height: 360,
+                    child: StatefulBuilder(
+                      builder: (context, setState) {
+                        setOuterState = setState;
+                        return CoilSidebar(
+                          style: CoilSidebarStyle(
+                            motions: {
+                              CoilSidebarTrack.selection: const Motion.linear(
+                                Duration(milliseconds: 200),
+                              ),
+                            },
+                          ),
+                          children: [
+                            CoilSidebarGroup(
+                              label: const Text('First'),
+                              child: CoilSidebarMenu(
+                                items: [
+                                  CoilSidebarItem(
+                                    label: const Text('Alpha'),
+                                    selected: selected == 'Alpha',
+                                    onPressed: () =>
+                                        setState(() => selected = 'Alpha'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            CoilSidebarGroup(
+                              label: const Text('Second'),
+                              child: CoilSidebarMenu(
+                                items: [
+                                  CoilSidebarItem(
+                                    label: const Text('Beta'),
+                                    selected:
+                                        selected == 'Beta' || secondarySelected,
+                                    onPressed: () =>
+                                        setState(() => selected = 'Beta'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Rect rowRect(String label) => tester.getRect(
+        find
+            .ancestor(
+              of: find.text(label),
+              matching: find.byType(CoilHoverItem),
+            )
+            .first,
+      );
+
+      final alpha = rowRect('Alpha');
+      final beta = rowRect('Beta');
+      final probeX = alpha.right - 6;
+
+      // Initially Alpha has the selection fill and Beta does not.
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, alpha.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          _white,
+        ),
+        isTrue,
+      );
+
+      // Hover Beta (unselected) so its neutral hover plate is lit, then select
+      // Beta: halfway through the 200ms selection glide the pill sits at the
+      // midpoint and Beta stays calm neutral hover (no premature selection
+      // hover flash). Once landed, Beta illuminates to selectionHover.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+      await mouse.moveTo(beta.center);
+      await tester.pumpAndSettle();
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          _hoverRed,
+        ),
+        isTrue,
+      );
+
+      setOuterState(() => selected = 'Beta');
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final midpoint = Offset(probeX, (alpha.center.dy + beta.center.dy) / 2);
+      expect(
+        isNear(await colorAt(tester, _boundary, midpoint), selectionFill),
+        isTrue,
+        reason: 'selection pill glides across groups instead of jumping',
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          _hoverRed,
+        ),
+        isTrue,
+        reason: 'hovered target stays neutral until the selection pill lands',
+      );
+
+      await tester.pumpAndSettle();
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          selectionHover,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, alpha.center.dy)),
+          _white,
+        ),
+        isTrue,
+      );
+
+      // Move pointer away and select items in both groups simultaneously.
+      await mouse.moveTo(const Offset(400, 400));
+      setOuterState(() {
+        selected = 'Alpha';
+        secondarySelected = true;
+      });
+      await tester.pumpAndSettle();
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, alpha.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
+      expect(
+        isNear(
+          await colorAt(tester, _boundary, Offset(probeX, beta.center.dy)),
+          selectionFill,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'default nearest: false holds across 4 px seams and routes seam clicks, '
+    'while nearest: true routes gap, divider, disabled-row, and sidebar clicks '
+    'to the lit item without double-firing or stealing excluded controls',
+    (tester) async {
+      final hits = <String>[];
+      var buttonHits = 0;
+
+      Widget buildList({
+        bool nearest = false,
+        bool gapClick = true,
+        double? gapClickMaxDistance,
+      }) => _app(
+        SizedBox(
+          width: 240,
+          child: CoilHoverHighlight(
+            nearest: nearest,
+            gapClick: gapClick,
+            gapClickMaxDistance: gapClickMaxDistance,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CoilHoverItem(
+                  child: CoilInteraction(
+                    onPressed: () => hits.add('A'),
+                    builder: (context, states, _) => const SizedBox(
+                      key: ValueKey('gap-A'),
+                      height: 32,
+                      child: Text('A'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                CoilHoverItem(
+                  child: CoilInteraction(
+                    onPressed: () => hits.add('B'),
+                    builder: (context, states, _) => const SizedBox(
+                      key: ValueKey('gap-B'),
+                      height: 32,
+                      child: Text('B'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                CoilHoverItem(
+                  enabled: false,
+                  child: CoilInteraction(
+                    onPressed: null,
+                    builder: (context, states, _) => const SizedBox(
+                      key: ValueKey('gap-disabled'),
+                      height: 28,
+                      child: Text('Disabled'),
+                    ),
+                  ),
+                ),
+                CoilHoverItem(
+                  child: CoilInteraction(
+                    onPressed: () => hits.add('C'),
+                    builder: (context, states, _) => const SizedBox(
+                      key: ValueKey('gap-C'),
+                      height: 32,
+                      child: Text('C'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CoilButton(
+                  onPressed: () => buttonHits++,
+                  child: const Text('Independent'),
+                ),
+                const SizedBox(height: 8),
+                CoilHoverItem(
+                  child: CoilInteraction(
+                    onPressed: () => hits.add('D'),
+                    builder: (context, states, _) => const SizedBox(
+                      key: ValueKey('gap-D'),
+                      height: 32,
+                      child: Text('D'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildList());
+
+      Rect rectOf(String key) => tester.getRect(find.byKey(ValueKey(key)));
+      bool isLit(String text) =>
+          CoilHoverItem.isActiveOf(tester.element(find.text(text)));
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(400, 400));
+
+      Future<void> mouseClick(Offset at) async {
+        await mouse.moveTo(at);
+        await tester.pump();
+        await mouse.down(at);
+        await tester.pump();
+        await mouse.up();
+        await tester.pumpAndSettle();
+      }
+
+      final rectA = rectOf('gap-A');
+      final rectB = rectOf('gap-B');
+      final rectDisabled = rectOf('gap-disabled');
+      final rectC = rectOf('gap-C');
+      final seamAB = Offset(rectA.center.dx, (rectA.bottom + rectB.top) / 2);
+      final wideGapBC = Offset(rectB.center.dx, rectB.bottom + 12);
+
+      // Default nearest: false — hovering A then moving into the 2 px seam
+      // between A and B keeps A lit and routes a click in the seam to A.
+      await mouse.moveTo(rectA.center);
+      await tester.pump();
+      expect(isLit('A'), isTrue);
+      await mouse.moveTo(seamAB);
+      await tester.pump();
+      expect(isLit('A'), isTrue, reason: '4 px seam holds active item');
+
+      await mouseClick(seamAB);
+      expect(hits, ['A']);
+
+      // Direct click inside B invokes B once (no double-firing from region).
+      hits.clear();
+      await mouseClick(rectB.center);
+      expect(hits, ['B']);
+
+      // Wider 24 px gap clears highlight under default nearest: false and
+      // clicking there does nothing.
+      hits.clear();
+      await mouse.moveTo(wideGapBC);
+      await tester.pump();
+      expect(isLit('B'), isFalse);
+      expect(isLit('C'), isFalse);
+      await mouseClick(wideGapBC);
+      expect(hits, isEmpty);
+
+      // With nearest: true — gap and disabled row split to nearest enabled
+      // item AND clicks there activate that lit item.
+      await tester.pumpWidget(buildList(nearest: true));
+      await tester.pump();
+
+      hits.clear();
+      await mouseClick(Offset(rectB.center.dx, rectB.bottom + 6));
+      expect(hits, ['B'], reason: 'upper half of gap clicks B');
+
+      hits.clear();
+      await mouseClick(Offset(rectDisabled.center.dx, rectDisabled.bottom - 4));
+      expect(hits, ['C'], reason: 'lower half of disabled row clicks C');
+
+      // Direct click on C still fires only once.
+      hits.clear();
+      await mouseClick(rectC.center);
+      expect(hits, ['C']);
+
+      // Excluded independent CoilButton keeps its own click.
+      hits.clear();
+      buttonHits = 0;
+      await mouseClick(tester.getCenter(find.text('Independent')));
+      expect(buttonHits, 1);
+      expect(hits, isEmpty);
+
+      // Touch taps in a gap never route through gapClick.
+      hits.clear();
+      await tester.tapAt(Offset(rectB.center.dx, rectB.bottom + 6));
+      await tester.pumpAndSettle();
+      expect(hits, isEmpty);
+
+      // gapClickMaxDistance caps reach while keeping close gaps clickable.
+      await tester.pumpWidget(
+        buildList(nearest: true, gapClickMaxDistance: 4),
+      );
+      await tester.pump();
+      hits.clear();
+      await mouseClick(Offset(rectB.center.dx, rectB.bottom + 10));
+      expect(hits, isEmpty);
+      await mouseClick(Offset(rectB.center.dx, rectB.bottom + 2));
+      expect(hits, ['B']);
+
+      // gapClick: false keeps gaps non-clickable even when nearest: true.
+      await tester.pumpWidget(buildList(nearest: true, gapClick: false));
+      await tester.pump();
+      hits.clear();
+      await mouseClick(Offset(rectB.center.dx, rectB.bottom + 2));
+      expect(hits, isEmpty);
+
+      // CoilHoverScope propagates into standalone CoilHoverHighlight, nested
+      // scopes merge unset fields, and explicit region parameters win.
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 240,
+            child: CoilHoverScope(
+              nearest: true,
+              child: CoilHoverScope(
+                gapClick: false,
+                child: CoilHoverHighlight(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      CoilHoverItem(
+                        child: CoilInteraction(
+                          onPressed: () => hits.add('S1'),
+                          builder: (context, states, _) => const SizedBox(
+                            key: ValueKey('scope-1'),
+                            height: 32,
+                            child: Text('S1'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      CoilHoverItem(
+                        child: CoilInteraction(
+                          onPressed: () => hits.add('S2'),
+                          builder: (context, states, _) => const SizedBox(
+                            key: ValueKey('scope-2'),
+                            height: 32,
+                            child: Text('S2'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final rectS1 = rectOf('scope-1');
+      final scopeGap = Offset(rectS1.center.dx, rectS1.bottom + 4);
+      hits.clear();
+      await mouse.moveTo(scopeGap);
+      await tester.pump();
+      expect(
+        isLit('S1'),
+        isTrue,
+        reason: 'inner CoilHoverScope inherits outer nearest: true',
+      );
+      await mouseClick(scopeGap);
+      expect(
+        hits,
+        isEmpty,
+        reason: 'inner CoilHoverScope overrides gapClick: false',
+      );
+
+      // Explicit nearest: false on CoilHoverHighlight overrides an enclosing
+      // CoilHoverScope(nearest: true).
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 240,
+            child: CoilHoverScope(
+              nearest: true,
+              child: CoilHoverHighlight(
+                nearest: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CoilHoverItem(
+                      child: CoilInteraction(
+                        onPressed: () => hits.add('S1'),
+                        builder: (context, states, _) => const SizedBox(
+                          key: ValueKey('scope-1'),
+                          height: 32,
+                          child: Text('S1'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    CoilHoverItem(
+                      child: CoilInteraction(
+                        onPressed: () => hits.add('S2'),
+                        builder: (context, states, _) => const SizedBox(
+                          key: ValueKey('scope-2'),
+                          height: 32,
+                          child: Text('S2'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await mouse.moveTo(scopeGap);
+      await tester.pump();
+      expect(isLit('S1'), isFalse);
+      expect(isLit('S2'), isFalse);
+
+      // CoilSidebar defaults to nearest: false; wrapping in
+      // CoilHoverScope(nearest: true) opts into cross-group gap clicks.
+      var picked = 'First';
+      var actionHits = 0;
+      var sidebarNearest = false;
+      late StateSetter setSidebarState;
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 240,
+            height: 300,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                setSidebarState = setState;
+                Widget sidebar = CoilSidebar(
+                  children: [
+                    CoilSidebarGroup(
+                      label: const Text('Group One'),
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('First'),
+                            selected: picked == 'First',
+                            actions: [
+                              CoilAction(
+                                label: const Text('Pin'),
+                                searchText: 'Pin',
+                                leading: const TestIcon(TestGlyph.plus),
+                                onPressed: () => actionHits++,
+                              ),
+                            ],
+                            onPressed: () => setState(() => picked = 'First'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const CoilSidebarSeparator(),
+                    CoilSidebarGroup(
+                      label: const Text('Group Two'),
+                      child: CoilSidebarMenu(
+                        items: [
+                          CoilSidebarItem(
+                            label: const Text('Second'),
+                            selected: picked == 'Second',
+                            onPressed: () => setState(() => picked = 'Second'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+                if (sidebarNearest) {
+                  sidebar = CoilHoverScope(nearest: true, child: sidebar);
+                }
+                return sidebar;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Without CoilHoverScope, clicking Group Two's static label does nothing.
+      final groupTwoLabel = tester.getCenter(find.text('Group Two'));
+      await mouseClick(groupTwoLabel);
+      expect(picked, 'First');
+
+      // Opt in via CoilHoverScope(nearest: true): clicking Group Two's static
+      // label now lights and picks Second.
+      setSidebarState(() => sidebarNearest = true);
+      await tester.pumpAndSettle();
+      await mouseClick(groupTwoLabel);
+      expect(picked, 'Second');
+
+      // Clicking a row's own inline action button activates the action (not
+      // the row selection).
+      final firstRow = tester.getCenter(find.text('First'));
+      await mouse.moveTo(firstRow);
+      await tester.pumpAndSettle();
+      await mouseClick(tester.getCenter(find.bySemanticsLabel('Pin')));
+      expect(actionHits, 1);
+      expect(picked, 'Second');
     },
   );
 }

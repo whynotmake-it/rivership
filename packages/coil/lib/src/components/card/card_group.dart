@@ -18,6 +18,11 @@ enum CoilCardGroupLayout {
 /// Lays out [CoilCard]s as one divided block or as separate cards, in
 /// [columns], with one hover highlight gliding between the cards that have
 /// an action.
+///
+/// Hover defaults to direct hits plus a 4 px seam hold (`nearest: false`).
+/// Wrap in [CoilHoverScope] (for example `CoilHoverScope(nearest: true,
+/// gapClickMaxDistance: 16, child: CoilCardGroup(...))`) to opt into
+/// dead-space splitting and gap clicks across separated card gaps.
 class CoilCardGroup extends StatefulWidget {
   /// Creates a card group.
   const CoilCardGroup({

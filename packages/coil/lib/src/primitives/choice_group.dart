@@ -241,7 +241,6 @@ class _CoilChoiceGroupState<T> extends State<CoilChoiceGroup<T>>
       child: CoilHoverRegion(
         axis: horizontal ? CoilHoverAxis.x : CoilHoverAxis.y,
         child: CoilHoverHighlight(
-          selected: selected,
           background: [selection],
           foreground: [ring],
           color: widget.highlightColor,

@@ -45,6 +45,19 @@ abstract class CoilLayerPainter extends ChangeNotifier {
     }
   }
 
+  /// Whether [paintBackgroundOverlay] has visible content to composite onto
+  /// the layer's background on this frame.
+  bool get hasBackgroundOverlay => false;
+
+  /// Paints an overlay composited onto the layer's background pixels inside an
+  /// offscreen layer scoped to [bounds].
+  void paintBackgroundOverlay(
+    Canvas canvas,
+    Offset offset,
+    CoilLayerGeometry geometry,
+    Rect bounds,
+  ) {}
+
   @override
   void notifyListeners() {
     if (_painting) return;
@@ -56,10 +69,10 @@ abstract class CoilLayerPainter extends ChangeNotifier {
 /// highlight, a tab pill, merged selection blocks, a travelling ring.
 ///
 /// It wraps a group of [CoilMotionTarget]s. While painting it reads each
-/// target's rect, then paints [background], the child and [foreground]. A
-/// decoration follows a target that resizes or reflows in the same frame,
-/// with no measuring pass and no rebuild. Put the layer inside a scroll
-/// view's content so it moves with the items.
+/// target's rect, then paints [underlay], [background], the child and
+/// [foreground]. A decoration follows a target that resizes or reflows in the
+/// same frame, with no measuring pass and no rebuild. Put the layer inside a
+/// scroll view's content so it moves with the items.
 ///
 /// Components use [CoilMotionLayer], which takes immutable layer items;
 /// this widget takes the painters it owns.
@@ -68,9 +81,14 @@ class CoilPainterLayer extends SingleChildRenderObjectWidget {
   const CoilPainterLayer({
     required super.child,
     super.key,
+    this.underlay = const [],
     this.background = const [],
     this.foreground = const [],
   });
+
+  /// Painted behind [background] and contributed backgrounds (for example, a
+  /// neutral hover plate underneath selection fills).
+  final List<CoilLayerPainter> underlay;
 
   /// Painted behind the child.
   final List<CoilLayerPainter> background;
@@ -81,6 +99,7 @@ class CoilPainterLayer extends SingleChildRenderObjectWidget {
   @override
   RenderCoilMotionLayer createRenderObject(BuildContext context) =>
       RenderCoilMotionLayer(
+        underlay: underlay,
         background: background,
         foreground: foreground,
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
@@ -92,6 +111,7 @@ class CoilPainterLayer extends SingleChildRenderObjectWidget {
     RenderCoilMotionLayer renderObject,
   ) {
     renderObject
+      ..underlay = underlay
       ..background = background
       ..foreground = foreground
       ..textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
@@ -103,6 +123,7 @@ class RenderCoilMotionLayer extends RenderProxyBox
     implements CoilLayerGeometry {
   /// Creates the render object.
   RenderCoilMotionLayer({
+    this._underlay = const [],
     this._background = const [],
     this._foreground = const [],
     this._textDirection = TextDirection.ltr,
@@ -119,6 +140,16 @@ class RenderCoilMotionLayer extends RenderProxyBox
 
   final _targets = <int, RenderBox>{};
   final _contributions = <RenderCoilLayerContribution>[];
+
+  /// Painters behind [background] and contributed backgrounds.
+  List<CoilLayerPainter> get underlay => _underlay;
+  List<CoilLayerPainter> _underlay;
+  set underlay(List<CoilLayerPainter> value) {
+    if (listEquals(value, _underlay)) return;
+    _relisten(_underlay, value);
+    _underlay = value;
+    markNeedsPaint();
+  }
 
   /// Painters behind the child.
   List<CoilLayerPainter> get background => _background;
@@ -179,7 +210,7 @@ class RenderCoilMotionLayer extends RenderProxyBox
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    for (final p in [..._background, ..._foreground]) {
+    for (final p in [..._underlay, ..._background, ..._foreground]) {
       p.addListener(markNeedsPaint);
     }
     for (final c in _contributions) {
@@ -191,7 +222,7 @@ class RenderCoilMotionLayer extends RenderProxyBox
 
   @override
   void detach() {
-    for (final p in [..._background, ..._foreground]) {
+    for (final p in [..._underlay, ..._background, ..._foreground]) {
       p.removeListener(markNeedsPaint);
     }
     for (final c in _contributions) {
@@ -222,15 +253,42 @@ class RenderCoilMotionLayer extends RenderProxyBox
     );
   }
 
-  @override
-  void paint(PaintingContext context, Offset offset) {
+  void _paintBackground(Canvas canvas, Offset offset) {
     for (final c in _contributions) {
       for (final p in c._background) {
-        p.paintLayer(context.canvas, offset, this);
+        p.paintLayer(canvas, offset, this);
       }
     }
     for (final p in _background) {
+      p.paintLayer(canvas, offset, this);
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (final p in _underlay) {
       p.paintLayer(context.canvas, offset, this);
+    }
+    final hasBackground =
+        _background.isNotEmpty ||
+        _contributions.any((c) => c._background.isNotEmpty);
+    if (hasBackground) {
+      final hasOverlay = _underlay.any((p) => p.hasBackgroundOverlay);
+      if (!hasOverlay) {
+        _paintBackground(context.canvas, offset);
+      } else {
+        // Generous margin so bouncy spring overshoots are never clipped by the
+        // offscreen compositing buffer.
+        final bounds = (offset & size).inflate(32);
+        context.canvas.saveLayer(bounds, Paint());
+        _paintBackground(context.canvas, offset);
+        for (final p in _underlay) {
+          if (p.hasBackgroundOverlay) {
+            p.paintBackgroundOverlay(context.canvas, offset, this, bounds);
+          }
+        }
+        context.canvas.restore();
+      }
     }
     super.paint(context, offset);
     for (final p in _foreground) {

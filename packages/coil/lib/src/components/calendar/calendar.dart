@@ -1089,6 +1089,7 @@ class _CoilCalendarState extends State<CoilCalendar> {
               builder: (context, child) => CoilHoverHighlight(
                 radius: radius,
                 motion: widget.motion,
+                selectedColor: colors.primary.hover,
                 background: [
                   CoilHighlight(
                     debugLabel: 'CoilCalendar.selected',
