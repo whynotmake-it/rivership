@@ -161,6 +161,11 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
   String? _streamingId;
   Timer? _timer;
   var _turn = 0;
+
+  /// The id the composer's draft is sent as, so its text flies into the
+  /// prompt it becomes.
+  var _draft = 0;
+  String get _draftId => 'draft-$_draft';
   var _fallback = 0;
   final _fresh = <String>{};
   final _freshTimers = <Timer>[];
@@ -222,7 +227,9 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     dismissKeyboardOnMobile();
     final reply = assistantFallbacks[_fallback++ % assistantFallbacks.length]
         .replaceAll('{prompt}', prompt.replaceAll('\n', ' '));
-    _startTurn(prompt, reply, assistantFallbackSteps);
+    final id = _draftId;
+    _draft++;
+    _startTurn(prompt, reply, assistantFallbackSteps, draftId: id);
   }
 
   /// Animates [id] in when it first builds.
@@ -236,14 +243,21 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     _freshTimers.add(timer);
   }
 
-  void _startTurn(String prompt, String reply, List<AssistantStep> given) {
+  /// Starts a turn. A typed prompt passes the [draftId] it was drafted as:
+  /// its text flies in from the composer instead of the bubble rising in.
+  void _startTurn(
+    String prompt,
+    String reply,
+    List<AssistantStep> given, {
+    String? draftId,
+  }) {
     _stop();
     final steps = _thinking ? given : const <AssistantStep>[];
     final turn = _turn++;
     final time = _clock(turn);
-    final promptId = 'turn-$turn-q';
     final replyId = 'turn-$turn-a';
-    _markFresh(promptId);
+    final promptId = draftId ?? 'turn-$turn-q';
+    if (draftId == null) _markFresh(promptId);
     _markFresh(replyId);
     _expanded[replyId] = true;
     setState(() {
@@ -543,6 +557,7 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
                 child: _HeightObserver(
                   onHeight: _onComposerHeight,
                   child: _Composer(
+                    draftId: _draftId,
                     gutter: gutter,
                     streaming: _streaming,
                     controller: _composer,
@@ -573,15 +588,22 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     CoilChatMessageEntrance entrance,
   ) {
     if (message.role == _Role.user) {
-      return CoilChatMessage(
-        sender: CoilChatSender.user,
-        entrance: entrance,
-        time: Text(message.time),
-        timeLabel: message.time,
-        // A pasted code block reads as code; plain words stay plain.
-        child: message.text.contains('```')
-            ? CoilMarkdown(message.text)
-            : Text(message.text),
+      // A typed prompt's words fly in from the composer, and its bubble
+      // grows around them on the way.
+      return TurnFlightCarrier(
+        child: CoilChatMessage(
+          sender: CoilChatSender.user,
+          entrance: entrance,
+          time: Text(message.time),
+          timeLabel: message.time,
+          child: TurnFlight(
+            id: message.id,
+            // A pasted code block reads as code; plain words stay plain.
+            child: message.text.contains('```')
+                ? CoilMarkdown(message.text)
+                : Text(message.text),
+          ),
+        ),
       );
     }
 
@@ -669,6 +691,7 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
 /// The suggestions and the message field, docked to the bottom.
 class _Composer extends StatelessWidget {
   const _Composer({
+    required this.draftId,
     required this.gutter,
     required this.streaming,
     required this.controller,
@@ -678,6 +701,8 @@ class _Composer extends StatelessWidget {
     required this.onStop,
   });
 
+  /// The id of the prompt the draft becomes once sent.
+  final Object draftId;
   final double gutter;
   final bool streaming;
   final TextEditingController controller;
@@ -750,15 +775,18 @@ class _Composer extends StatelessWidget {
               gutter,
               12 + MediaQuery.paddingOf(context).bottom,
             ),
-            child: CoilInputMessage(
-              controller: controller,
-              focusNode: focusNode,
-              placeholder: Text('Ask anything', style: text.muted.field),
-              status: streaming
-                  ? CoilMessageStatus.streaming
-                  : CoilMessageStatus.idle,
-              onSend: onSend,
-              onStop: onStop,
+            child: TurnFlight(
+              id: draftId,
+              child: CoilInputMessage(
+                controller: controller,
+                focusNode: focusNode,
+                placeholder: Text('Ask anything', style: text.muted.field),
+                status: streaming
+                    ? CoilMessageStatus.streaming
+                    : CoilMessageStatus.idle,
+                onSend: onSend,
+                onStop: onStop,
+              ),
             ),
           ),
         ),
