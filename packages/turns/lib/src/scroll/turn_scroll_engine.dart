@@ -231,9 +231,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// user is at the bottom.
   bool get widgetFollowBottom;
 
-  /// Whether a view at rest away from the bottom holds what the reader is
-  /// looking at in place while content around it changes size.
-  bool get widgetHoldReadingPosition;
+  /// Where a view at rest away from the bottom holds what the reader is
+  /// looking at while content around it changes size, as an alignment in the
+  /// usable viewport, or `null` when it holds nothing.
+  double? get widgetHoldReadingAt;
 
   /// Whether the content moves with the bottom edge of the view when that
   /// edge moves (a keyboard, the view's own height, the safe area, padding).
@@ -398,6 +399,15 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
   }
 
+  /// Reconciles [widgetHoldReadingAt] changes during `didUpdateWidget`: a
+  /// view at rest lets go of what it held and holds what is at the new line
+  /// instead, or nothing.
+  void updateEngineHoldReadingAt(double? previous) {
+    if (widgetHoldReadingAt == previous) return;
+    if (_anchor is ReadingAnchor) setAnchor(const FreeAnchor());
+    _scheduleReadingHold();
+  }
+
   /// The scroll offset of item [id]'s top: as laid out when it is, as
   /// estimated from the measured extents when it is not, or `null` when the
   /// view cannot tell.
@@ -518,7 +528,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// where the view came to rest: the idle notice arrives before that layout,
   /// when the items built are still those of the last one.
   void _scheduleReadingHold() {
-    if (!widgetHoldReadingPosition) return;
+    if (widgetHoldReadingAt == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _holdReadingPosition();
     });
@@ -533,7 +543,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// away from the bottom and nothing else holds it: the item a navigation
   /// went to, or else the top item on screen.
   void _holdReadingPosition() {
-    if (!widgetHoldReadingPosition || _activeNavigationEpoch != null) return;
+    final readingAt = widgetHoldReadingAt;
+    if (readingAt == null || _activeNavigationEpoch != null) return;
     final pos = turnPosition;
     if (pos == null || !pos.hasPixels || !pos.hasContentDimensions) return;
     // Only at rest: a flight still underway lands first (and comes back here
@@ -550,12 +561,17 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       holdItem(arrivedAt);
       return;
     }
-    // The top item on screen: the first that starts below the top
-    // clearance. One cut off by it may be the one that resizes, a photo
-    // loading as it scrolls in, and held by its top it would push everything
-    // under it down. Only when none starts on screen, the one across it.
+    // The item at the reading line, of those that start on screen: the one
+    // across the line, or else the nearest to it. One cut off by the top
+    // clearance may be the one that resizes, a photo loading as it scrolls
+    // in, and held by its top it would push everything under it down. Only
+    // when none starts on screen, the one across the top clearance.
     final clearance = pos.pixels + effectiveTop + extraTopObstruction;
+    final bottom = pos.pixels + pos.viewportDimension - effectiveBottom;
+    final line =
+        clearance + readingAt * math.max(0, bottom - clearance).toDouble();
     Object? reading;
+    var readingDistance = double.infinity;
     var readingTop = double.infinity;
     Object? across;
     for (final id in mountedBoxes.keys) {
@@ -565,12 +581,22 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         across = id;
         continue;
       }
-      if (item.top >= readingTop) continue;
+      if (item.top >= bottom) continue;
+      final itemBottom = item.top + item.extent;
+      final distance = item.top > line
+          ? item.top - line
+          : itemBottom > line
+          ? 0.0
+          : line - itemBottom;
+      if (distance > readingDistance ||
+          (distance == readingDistance && item.top >= readingTop)) {
+        continue;
+      }
       reading = id;
+      readingDistance = distance;
       readingTop = item.top;
     }
-    final bottom = pos.pixels + pos.viewportDimension - effectiveBottom;
-    if (reading == null || readingTop >= bottom) reading = across;
+    reading ??= across;
     if (reading != null) holdItem(reading);
   }
 
@@ -1136,7 +1162,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     );
     if (laidOut != null && item.lead == 0) {
       setAnchor(
-        widgetHoldReadingPosition
+        widgetHoldReadingAt != null
             ? ReadingAnchor(item.id, laidOut.top - target)
             : const FreeAnchor(),
         sync: false,

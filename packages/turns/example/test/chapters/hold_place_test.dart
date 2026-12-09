@@ -143,7 +143,23 @@ void main() {
       await _loadPhotos(tester);
 
       expect((_topIn(tester, turns, under) - before).abs(), lessThan(0.5));
-      expect(tester.widget<ChatBubble>(_reading(turns)).line.id, photo + 1);
+      // The outlined message is the one turns holds: the one in the middle
+      // of the pane.
+      final pane = tester.getRect(_pane(turns));
+      double offMiddle(ChatBubble b) =>
+          (tester.getRect(find.byWidget(b)).center.dy - pane.center.dy).abs();
+      final onScreen = find
+          .descendant(of: find.byType(turns), matching: find.byType(ChatBubble))
+          .evaluate()
+          .map((e) => e.widget as ChatBubble)
+          .where((b) => pane.contains(tester.getRect(find.byWidget(b)).center));
+      final middle = onScreen.reduce(
+        (a, b) => offMiddle(a) <= offMiddle(b) ? a : b,
+      );
+      expect(
+        tester.widget<ChatBubble>(_reading(turns)).line.id,
+        middle.line.id,
+      );
     },
   );
 

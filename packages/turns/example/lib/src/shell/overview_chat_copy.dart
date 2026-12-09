@@ -25,7 +25,7 @@ A chat view has a weird layout problem compared to a normal feed: **it grows at 
 `turns` fixes that by anchoring the viewport to a message in the middle instead of the top or bottom edge. On top of that core scroll view, the package handles the messy details every chat app runs into:
 
 - **Pinned prompts** that stay put while an AI reply fills in below.
-- **Stable reading position** via `holdReadingPosition`, keeping your spot still even as images load and resize around it.
+- **Stable reading position** via `holdReadingAt`, keeping your spot still even as images load and resize around it.
 - **Fast jumps** with `scrollTo(id)`, reaching any message in a 10,000+ item chat while only building about one screen of widgets.
 - **Sticky day headers** through `TurnScrollView.sectioned`, plus `MarkdownSession` for streaming markdown that parses only the last block on each token.
 

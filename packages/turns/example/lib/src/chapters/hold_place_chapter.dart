@@ -68,8 +68,8 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
   var _chats = [GlobalKey<_PhotoChatState>(), GlobalKey<_PhotoChatState>()];
 
   /// The message you are reading in each pane: the one it opened on, until
-  /// you scroll it; then the first one whose top is on screen, which is
-  /// what turns holds, or the newest one while the pane rests at the bottom.
+  /// you scroll it; then the one in the middle of the screen, which is what
+  /// turns holds, or the newest one while the pane rests at the bottom.
   final _reading = <int>[_startReading, _startReading];
 
   late final List<ChatLine> _messages = [
@@ -164,10 +164,10 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
         text:
             'With reverse: true, ListView measures from the newest message '
             'and pushes your spot upward whenever anything below it grows.\n\n'
-            'TurnScrollView enables holdReadingPosition by default, holding '
-            'the first message whose top is on screen while neighbors resize. '
-            'At the very bottom, it holds the newest message instead and lets '
-            'photos above grow upward.',
+            'TurnScrollView holds the message in the middle of the screen '
+            'by default (holdReadingAt: 0.5): photos above it grow upward and '
+            'photos below it grow downward. At the very bottom, it holds the '
+            'newest message instead and lets photos above grow upward.',
       ),
       code: ValueNotifier(_code),
     );
@@ -185,9 +185,9 @@ ListView.builder(reverse: true, ...);
 TurnScrollView<int>(
   itemCount: messages.length,
   itemId: (i) => messages[i].id,
-  // On by default: at rest, the message you read stays put
-  // while the messages around it change size.
-  holdReadingPosition: true,
+  // At rest, the message in the middle of the screen stays put
+  // while the messages around it change size. null holds nothing.
+  holdReadingAt: 0.5,
   itemBuilder: (context, i) => Bubble(messages[i]),
 );''';
 
@@ -240,18 +240,32 @@ class _PhotoChatState extends State<_PhotoChat> {
   };
 
   /// The message you read now: the newest one at the bottom, otherwise the
-  /// first one whose top is below the list's top padding, as turns holds.
+  /// one turns holds: of those whose top is on screen, the one across the
+  /// middle of the screen, or else the nearest to it.
   int? readingCandidate(List<ChatLine> messages) {
     if (atBottom) return messages.last.id;
-    final clearance = _padding.top;
+    final padding = _padding;
+    final clearance = padding.top;
+    final bottom = widget.probe.height - padding.bottom;
+    final middle = clearance + (bottom - clearance) / 2;
+    int? reading;
+    var readingDistance = double.infinity;
     for (final line in messages) {
       final rect = widget.probe.rectOf(line.id);
-      if (rect == null) continue;
-      if (rect.top >= clearance - 0.5 && rect.top < widget.probe.height) {
-        return line.id;
+      if (rect == null || rect.top < clearance - 0.5 || rect.top >= bottom) {
+        continue;
+      }
+      final distance = rect.top > middle
+          ? rect.top - middle
+          : rect.bottom > middle
+          ? 0.0
+          : middle - rect.bottom;
+      if (distance < readingDistance) {
+        reading = line.id;
+        readingDistance = distance;
       }
     }
-    return null;
+    return reading;
   }
 
   EdgeInsets get _padding => PaneScale.compactOf(context)
@@ -324,7 +338,7 @@ class _PhotoChatState extends State<_PhotoChat> {
         itemCount: messages.length,
         itemId: (i) => messages[i].id,
         controller: _controller,
-        // holdReadingPosition is on by default: it keeps your message still.
+        // holdReadingAt: 0.5 by default keeps the message mid-screen still.
         itemSpacing: 0,
         padding: padding,
         scrollCacheExtent: const ScrollCacheExtent.pixels(_cacheExtent),

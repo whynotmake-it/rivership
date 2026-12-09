@@ -24,7 +24,11 @@ class _Thread {
     version.value++;
   }
 
-  Future<void> pump(List<String> initial, {Object? initialItemId}) async {
+  Future<void> pump(
+    List<String> initial, {
+    Object? initialItemId,
+    double? holdReadingAt = 0,
+  }) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = _viewport;
@@ -44,6 +48,7 @@ class _Thread {
               itemId: (i) => ids.value[i],
               initialItemId: initialItemId,
               initialAlignment: 0.25,
+              holdReadingAt: holdReadingAt,
               autoScrollMotion: const Motion.instant(),
               itemBuilder: (context, i) {
                 final id = ids.value[i];
@@ -181,6 +186,58 @@ void main() {
         thread.resize('m${index - 2}', 300);
         await tester.pump();
         expect(thread.topOf(target), closeTo(top, 1));
+      }
+    },
+  );
+
+  testWidgets(
+    'by default the message in the middle of the screen stays put: what '
+    'resizes above it grows up, what resizes below it grows down, and a '
+    'view that holds nothing lets everything move',
+    (tester) async {
+      for (final holdReadingAt in [0.5, null]) {
+        final thread = _Thread(tester);
+        await thread.pump([
+          for (var i = 0; i < 80; i++) 'm$i',
+        ], holdReadingAt: holdReadingAt);
+        await tester.drag(find.byType(TurnScrollView), const Offset(0, 1600));
+        await tester.pumpAndSettle();
+
+        // The message in the middle of the screen, and the ones on screen
+        // on either side of it.
+        final onScreen = [
+          for (var i = 0; i < 80; i++)
+            if (find.byKey(ValueKey('box:m$i')).evaluate().isNotEmpty)
+              (
+                id: 'm$i',
+                rect: tester.getRect(find.byKey(ValueKey('box:m$i'))),
+              ),
+        ].where((m) => m.rect.bottom > 0 && m.rect.top < _viewport.height);
+        double offCenter(Rect rect) =>
+            (rect.center.dy - _viewport.height / 2).abs();
+        final middle = onScreen.reduce(
+          (a, b) => offCenter(a.rect) <= offCenter(b.rect) ? a : b,
+        );
+        final index = int.parse(middle.id.substring(1));
+        final above = 'm${index - 2}';
+        final below = 'm${index + 2}';
+        final middleTop = thread.topOf(middle.id);
+        final aboveTop = thread.topOf(above);
+        final belowTop = thread.topOf(below);
+
+        // A link preview loads above the middle, then below it.
+        thread.resize(above, 300);
+        await tester.pump();
+        thread.resize(below, 300);
+        await tester.pump();
+
+        if (holdReadingAt == null) {
+          expect(thread.topOf(middle.id), isNot(closeTo(middleTop, 1)));
+        } else {
+          expect(thread.topOf(middle.id), closeTo(middleTop, 1));
+          expect(thread.topOf(above), lessThan(aboveTop - 100));
+          expect(thread.topOf(below), closeTo(belowTop, 1));
+        }
       }
     },
   );

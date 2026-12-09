@@ -59,12 +59,16 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.scrollCacheExtent,
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
-    this.holdReadingPosition = true,
+    this.holdReadingAt = 0.5,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
   }) : assert(itemCount >= 0, 'itemCount must be non-negative'),
        assert(itemSpacing >= 0, 'itemSpacing must be non-negative'),
+       assert(
+         holdReadingAt == null || (holdReadingAt >= 0 && holdReadingAt <= 1),
+         'holdReadingAt must be null or in [0.0, 1.0]',
+       ),
        sectionId = null,
        sectionHeaderBuilder = null,
        stuckSectionHeaderBuilder = null,
@@ -115,12 +119,16 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.scrollCacheExtent,
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
-    this.holdReadingPosition = true,
+    this.holdReadingAt = 0.5,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
   }) : assert(itemCount >= 0, 'itemCount must be non-negative'),
        assert(itemSpacing >= 0, 'itemSpacing must be non-negative'),
+       assert(
+         holdReadingAt == null || (holdReadingAt >= 0 && holdReadingAt <= 1),
+         'holdReadingAt must be null or in [0.0, 1.0]',
+       ),
        assert(
          sectionHeaderSpacing >= 0,
          'sectionHeaderSpacing must be non-negative',
@@ -287,16 +295,21 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// flings continue uninterrupted.
   final bool shiftWithBottomEdge;
 
-  /// Whether a resting view away from the bottom holds the reader's item in
-  /// place when surrounding content resizes.
+  /// Where on screen the reader is assumed to read, held in place while
+  /// content around it resizes, or `null` to hold nothing.
   ///
-  /// Locks onto the first item whose top is on screen (or the
-  /// [TurnScrollController.scrollTo] or [initialItemId] target) during image
-  /// loads, edits, or streaming replies until another scroll starts. An item
-  /// cut off at the top may grow without pushing what is under it. At the
-  /// bottom, the newest item stays put; see also [followBottom]. Defaults to
-  /// `true`.
-  final bool holdReadingPosition;
+  /// An alignment in the usable viewport, from `0.0` (top) to `1.0`
+  /// (bottom). When the view comes to rest away from the bottom, it holds the
+  /// item at that line (or the [TurnScrollController.scrollTo] or
+  /// [initialItemId] target) while images load, messages are edited or
+  /// replies stream, until another scroll starts: what resizes above the
+  /// line grows upward, and what resizes below it grows downward. An item cut
+  /// off at the top is never held, so a photo loading there does not push
+  /// everything under it down.
+  ///
+  /// At the bottom, the newest item stays put; see also [followBottom].
+  /// Defaults to `0.5`, the middle of the screen.
+  final double? holdReadingAt;
 
   /// How the viewport clips its content (see [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
@@ -459,7 +472,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   bool get widgetShiftWithBottomEdge => widget.shiftWithBottomEdge;
 
   @override
-  bool get widgetHoldReadingPosition => widget.holdReadingPosition;
+  double? get widgetHoldReadingAt => widget.holdReadingAt;
 
   @override
   int get maxBottomSettlePasses => _maxInitialPasses;
@@ -533,6 +546,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _reconcileCenter(oldWidget);
     updateEnginePinnedId(oldWidget.pinnedId);
     updateEngineFollowBottom(wasFollowing: oldWidget.followBottom);
+    updateEngineHoldReadingAt(oldWidget.holdReadingAt);
     syncAutoScrolling();
     if (_hasStickyHeaders) {
       if (widget.itemCount == 0) {

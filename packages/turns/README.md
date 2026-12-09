@@ -61,9 +61,11 @@ rest at the bottom (or calling `scrollToBottom`) re-arms it.
 
 ### Hold your place
 
-`holdReadingPosition` is on by default. Scrolled up, the message you are reading
-stays put when images load, link previews expand, or earlier messages change
-size. At the very bottom, it keeps the newest message in place.
+Scrolled up, the message in the middle of the screen stays put when images
+load, link previews expand, or other messages change size: what resizes above
+it grows upward, and what resizes below it grows downward. Move that line with
+`holdReadingAt` (`0.0` is the top of the screen, `1.0` the bottom), or pass
+`null` to hold nothing. At the very bottom, the newest message stays in place.
 
 ### Jump anywhere
 
