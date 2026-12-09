@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:coil/coil.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:motor/motor.dart';
 import 'package:turns_example/src/course/chat.dart';
 
 /// Finds the messages inside one pane of a comparison, so a chapter can
@@ -95,17 +97,34 @@ class ReadingMove {
   };
 }
 
+/// The motion a chapter's change plays on, such as a message arriving or a
+/// photo finishing loading: slower than Coil's tokens, so you can follow
+/// where each list moves. Instant under reduced motion; the panes still say
+/// how far the message you read moved.
+Motion changeMotionOf(BuildContext context) =>
+    MediaQuery.maybeDisableAnimationsOf(context) ?? false
+    ? const Motion.instant()
+    : const Motion.smoothSpring(duration: Duration(milliseconds: 450));
+
+/// The most frames [measureReadingMoves] waits for animations to settle, in
+/// case something keeps ticking, such as a fling you started meanwhile.
+const _maxSettleFrames = 240;
+
 /// Runs [change] and measures, in every probe, how far the message you are
 /// reading moved: [reading] for that probe while it is on screen, otherwise
 /// the message across the pane's middle.
 ///
 /// Waits [frames] frames after the change, so lists that correct their
-/// position in the frames after a change are measured once they have.
+/// position in the frames after a change are measured once they have. With
+/// [untilSettled], it also waits for the animations the change started
+/// (a message growing in on [changeMotionOf]) to come to rest, so the move
+/// is measured where the message ends up.
 Future<List<ReadingMove?>> measureReadingMoves(
   List<ReadingProbe> probes,
   VoidCallback change, {
   List<Object?> reading = const [],
   int frames = 2,
+  bool untilSettled = false,
 }) async {
   final references = [
     for (final (i, probe) in probes.indexed)
@@ -122,7 +141,12 @@ Future<List<ReadingMove?>> measureReadingMoves(
       },
   ];
   change();
-  for (var i = 0; i < frames; i++) {
+  bool animating() => SchedulerBinding.instance.transientCallbackCount > 0;
+  for (
+    var i = 0;
+    i < frames || (untilSettled && animating() && i < _maxSettleFrames);
+    i++
+  ) {
     WidgetsBinding.instance.scheduleFrame();
     await WidgetsBinding.instance.endOfFrame;
   }

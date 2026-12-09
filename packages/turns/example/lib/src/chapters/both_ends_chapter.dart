@@ -4,6 +4,7 @@ import 'package:coil/coil.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:motor/motor.dart';
 import 'package:turns/scroll.dart';
 import 'package:turns_example/src/course/chapter_page.dart';
 import 'package:turns_example/src/course/chat.dart';
@@ -98,6 +99,9 @@ List<ChatLine> _day(int day) => [
     ChatLine(id: _idOf(day, i), text: text, mine: mine, day: day),
 ];
 
+/// The id of the [i]th message to arrive below.
+int _incomingId(int i) => 1000 + i;
+
 enum _Change { older, newer }
 
 class _BothEndsChapterState extends State<BothEndsChapter> {
@@ -105,6 +109,9 @@ class _BothEndsChapterState extends State<BothEndsChapter> {
   var _arrived = 0;
   var _generation = 0;
   var _busy = false;
+
+  /// The message that just arrived, growing in, until it has settled.
+  int? _entering;
 
   final _probes = [ReadingProbe(), ReadingProbe(), ReadingProbe()];
   final _moves = <ReadingMove?>[null, null, null];
@@ -124,7 +131,7 @@ class _BothEndsChapterState extends State<BothEndsChapter> {
     for (var day = _firstDay; day < _week.length; day++) ..._day(day),
     for (var i = 0; i < _arrived; i++)
       ChatLine(
-        id: 1000 + i,
+        id: _incomingId(i),
         text: _incoming[i],
         mine: i.isOdd,
         day: _week.length - 1,
@@ -134,20 +141,27 @@ class _BothEndsChapterState extends State<BothEndsChapter> {
   Future<void> _apply(_Change change) async {
     if (_busy) return;
     _busy = true;
-    final moves = await measureReadingMoves(reading: _reading, _probes, () {
-      setState(() {
-        switch (change) {
-          case _Change.older:
-            _firstDay--;
-          case _Change.newer:
-            _arrived++;
-        }
-        _messages = _build();
-      });
-    });
+    final moves = await measureReadingMoves(
+      reading: _reading,
+      _probes,
+      untilSettled: true,
+      () {
+        setState(() {
+          switch (change) {
+            case _Change.older:
+              _firstDay--;
+            case _Change.newer:
+              _entering = _incomingId(_arrived);
+              _arrived++;
+          }
+          _messages = _build();
+        });
+      },
+    );
     _busy = false;
     if (!mounted) return;
     setState(() {
+      _entering = null;
       for (var i = 0; i < moves.length; i++) {
         _moves[i] = moves[i];
       }
@@ -157,6 +171,7 @@ class _BothEndsChapterState extends State<BothEndsChapter> {
   void _reset() => setState(() {
     _firstDay = _week.length - _initialDays;
     _arrived = 0;
+    _entering = null;
     _generation++;
     _moves.fillRange(0, _moves.length, null);
     for (final probe in _probes) {
@@ -219,6 +234,7 @@ class _BothEndsChapterState extends State<BothEndsChapter> {
                 probe: _probes[i],
                 messages: _messages,
                 reading: _reading[i],
+                entering: _entering,
               ),
             ),
         ],
@@ -270,6 +286,7 @@ class _ChatList extends StatefulWidget {
     required this.probe,
     required this.messages,
     required this.reading,
+    required this.entering,
     super.key,
   });
 
@@ -277,6 +294,10 @@ class _ChatList extends StatefulWidget {
   final ReadingProbe probe;
   final List<ChatLine> messages;
   final int reading;
+
+  /// The message that just arrived: it grows in, so you see each list make
+  /// room for it.
+  final int? entering;
 
   @override
   State<_ChatList> createState() => _ChatListState();
@@ -306,13 +327,17 @@ class _ChatListState extends State<_ChatList> {
     super.dispose();
   }
 
-  Widget _message(BuildContext context, ChatLine line) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: KeyedSubtree(
-      key: widget.probe.keyFor(line.id),
-      child: ChatBubble(line: line, reading: line.id == widget.reading),
-    ),
-  );
+  Widget _message(BuildContext context, ChatLine line) {
+    final message = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: KeyedSubtree(
+        key: widget.probe.keyFor(line.id),
+        child: ChatBubble(line: line, reading: line.id == widget.reading),
+      ),
+    );
+    if (line.id != widget.entering) return message;
+    return _GrowIn(child: message);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -348,4 +373,30 @@ class _ChatListState extends State<_ChatList> {
     };
     return KeyedSubtree(key: widget.probe.viewportKey, child: list);
   }
+}
+
+/// Grows [child] in from no height as it is first built, fading it in, so
+/// the list makes room for it over a moment instead of in one frame.
+class _GrowIn extends StatelessWidget {
+  const _GrowIn({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SingleMotionBuilder(
+    from: 0,
+    value: 1,
+    motion: changeMotionOf(context),
+    child: child,
+    builder: (context, value, child) {
+      final shown = value.clamp(0.0, 1.0);
+      return ClipRect(
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: shown,
+          child: Opacity(opacity: shown, child: child),
+        ),
+      );
+    },
+  );
 }

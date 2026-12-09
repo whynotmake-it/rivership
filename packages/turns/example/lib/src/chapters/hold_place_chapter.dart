@@ -5,6 +5,7 @@ import 'package:coil/coil.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:motor_widgets/motor_widgets.dart';
 import 'package:turns/scroll.dart';
 import 'package:turns_example/src/course/chapter_page.dart';
 import 'package:turns_example/src/course/chat.dart';
@@ -87,6 +88,7 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
     final moves = await measureReadingMoves(
       reading: _reading,
       _probes,
+      untilSettled: true,
       () => setState(() => _loaded = true),
     );
     _busy = false;
@@ -333,7 +335,9 @@ class _PhotoChatState extends State<_PhotoChat> {
   }
 }
 
-/// A photo: a one-line "loading" strip until [loaded], then the picture.
+/// A photo: a one-line "loading" strip until [loaded], then the picture,
+/// which cross-fades in while the message grows to fit it, so you can watch
+/// each list make room.
 class _PhotoView extends StatelessWidget {
   const _PhotoView({required this.photo, required this.loaded});
 
@@ -346,36 +350,56 @@ class _PhotoView extends StatelessWidget {
     final colors = CoilTheme.of(context).colors;
     final compact = PaneScale.compactOf(context);
     final radius = BorderRadius.circular(compact ? 6 : 10);
-    if (!loaded) {
-      return ClipRSuperellipse(
-        borderRadius: radius,
-        child: ColoredBox(
-          color: colors.foreground.withValues(alpha: 0.06),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  LucideIcons.image,
-                  size: compact ? 11 : 13,
-                  color: colors.mutedForeground,
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    compact ? 'Loading…' : '${photo.name} · loading…',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.muted.micro,
-                  ),
-                ),
-              ],
+    return MotionSizeSwitcher(
+      motion: changeMotionOf(context),
+      exitMotion: CoilTheme.motionOf(context).fadeExit,
+      alignment: AlignmentDirectional.topStart,
+      immediateResize: true,
+      transitionBuilder: CoilBlurFade.transition(scale: 1),
+      child: KeyedSubtree(
+        key: ValueKey(loaded),
+        child: loaded
+            ? _picture(text, compact, radius)
+            : _loading(text, colors, compact, radius),
+      ),
+    );
+  }
+
+  Widget _loading(
+    CoilTextTheme text,
+    CoilColors colors,
+    bool compact,
+    BorderRadius radius,
+  ) => ClipRSuperellipse(
+    borderRadius: radius,
+    child: ColoredBox(
+      color: colors.foreground.withValues(alpha: 0.06),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              LucideIcons.image,
+              size: compact ? 11 : 13,
+              color: colors.mutedForeground,
             ),
-          ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                compact ? 'Loading…' : '${photo.name} · loading…',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.muted.micro,
+              ),
+            ),
+          ],
         ),
-      );
-    }
+      ),
+    ),
+  );
+
+  Widget _picture(CoilTextTheme text, bool compact, BorderRadius radius) {
     // Every photo its own height, so the growth differs message to message.
     final height = (compact ? 70.0 : 120.0) + (photo.seed % 3) * 22;
     return ClipRSuperellipse(
