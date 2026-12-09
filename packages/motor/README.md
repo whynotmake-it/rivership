@@ -154,7 +154,7 @@ final opacity = Track(.single, initial: 0.0, motion: .smoothSpring());
 
 A track is identified by its object instance, not its fields. Declare each track once (as a `final` field or top-level variable) and reuse it — don't construct tracks inline inside `build`.
 
-If `initial` is omitted, a controller looks up the starting value in this order: the controller's `initialValues`, the animation's `from:`, the track's `initial`, and finally a zero value matching the first target's dimensions.
+If `initial` is omitted, a controller looks up the starting value in this order: the controller's `initialValues`, the animation's `from:`, the track's `initial`, and finally the animation's first target.
 
 ### Give a track a list of steps
 
