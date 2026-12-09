@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:coil/coil.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snaptest/snaptest.dart';
@@ -142,7 +143,74 @@ Future<void> _smoothDrag(
   await tester.pump(stepDuration);
 }
 
+/// Types [text] into the composer a few letters at a time.
+Future<void> _type(WidgetTester tester, String text) async {
+  for (var end = 3; end < text.length + 3; end += 3) {
+    tester.testTextInput.enterText(
+      text.substring(0, end.clamp(0, text.length)),
+    );
+    await _pumpSmooth(tester, const Duration(milliseconds: 33));
+  }
+}
+
+/// Types a prompt and sends it: its words fly from the composer into the
+/// bubble, which grows around them. [slowdown] stretches the flight.
+Future<void> _recordPromptFlight(
+  WidgetTester tester, {
+  required String name,
+  double slowdown = 1,
+}) async {
+  await tester.pumpWidget(
+    _buildPhoneDemoHost(padSafeArea: true, child: const AssistantShowcase()),
+  );
+  await _pumpSmooth(tester, const Duration(milliseconds: 500));
+
+  final recording = await snap.recordVideo(
+    name: name,
+    settings: _videoSettings,
+  );
+  await _smoothTap(tester, find.byType(CoilInputMessage));
+  await _pumpSmooth(tester, const Duration(milliseconds: 300));
+  await _type(
+    tester,
+    'Plan a slow Saturday in Lisbon: good coffee, a long lunch, and '
+    'somewhere to watch the sunset',
+  );
+  await _pumpSmooth(tester, const Duration(milliseconds: 500));
+
+  timeDilation = slowdown;
+  addTearDown(() => timeDilation = 1);
+  await _smoothTap(tester, find.byKey(const ValueKey('send')));
+  await _pumpSmooth(tester, Duration(milliseconds: (900 * slowdown).round()));
+  timeDilation = 1;
+  await _pumpSmooth(tester, const Duration(milliseconds: 1200));
+
+  final mp4 = await recording.stop();
+  expect(mp4.existsSync(), isTrue);
+  await tester.pumpWidget(const SizedBox.shrink());
+}
+
 void main() {
+  snapTest(
+    'record ai_prompt_flight video',
+    devices: {Devices.ios.iPhone16Pro},
+    skip: !_recordVideos,
+    timeout: const Timeout(Duration(minutes: 4)),
+    (tester) => _recordPromptFlight(tester, name: 'ai_prompt_flight'),
+  );
+
+  snapTest(
+    'record ai_prompt_flight_slow video',
+    devices: {Devices.ios.iPhone16Pro},
+    skip: !_recordVideos,
+    timeout: const Timeout(Duration(minutes: 4)),
+    (tester) => _recordPromptFlight(
+      tester,
+      name: 'ai_prompt_flight_slow',
+      slowdown: 5,
+    ),
+  );
+
   snapTest(
     'record ai_turn_pin video',
     devices: {Devices.ios.iPhone16Pro},
