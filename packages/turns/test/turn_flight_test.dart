@@ -87,12 +87,15 @@ void main() {
               children: [
                 TextSpan(
                   text: 'Bold',
-                  style: TextStyle(color: Color(0xFFFFD54F)),
+                  style: TextStyle(backgroundColor: Color(0xFFFFD54F)),
                 ),
                 TextSpan(text: ' words '),
                 TextSpan(
                   text: 'lean',
-                  style: TextStyle(color: Color(0xFF80DEEA), fontSize: 12),
+                  style: TextStyle(
+                    backgroundColor: Color(0xFF80DEEA),
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -366,15 +369,19 @@ void main() {
 
 const _frame = Size(300, 240);
 const _interval = Duration(microseconds: 16667);
+// Glyphs rasterize differently on macOS and Linux, so the sheets paint each
+// run of text as a solid block instead: invisible glyphs on a background.
 const _composerText = TextStyle(
   fontFamily: 'FlutterTest',
   fontSize: 13,
-  color: Color(0xFF263238),
+  color: Color(0x00000000),
+  backgroundColor: Color(0xFF263238),
 );
 const _bubbleText = TextStyle(
   fontFamily: 'FlutterTest',
   fontSize: 17,
-  color: Color(0xFFFFFFFF),
+  color: Color(0x00000000),
+  backgroundColor: Color(0xFFFFFFFF),
 );
 
 /// Records a flight into a golden sheet: one frame before [script] first
@@ -614,7 +621,7 @@ class _ChatLayout extends StatelessWidget {
                 '12:04',
                 style: _bubbleText.copyWith(
                   fontSize: 10,
-                  color: const Color(0xB3FFFFFF),
+                  backgroundColor: const Color(0xB3FFFFFF),
                 ),
               ),
             ],
