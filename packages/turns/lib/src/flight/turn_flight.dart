@@ -1148,10 +1148,10 @@ class _Flight {
     return transform;
   }
 
-  /// Where what flies in [frame] can be seen, in global coordinates: cut
-  /// off along the edges where the scroll views around [frame] cut off
-  /// [frame] itself, and nowhere else. Null when they don't cut it off.
-  static Rect? _clipOf(RenderBox frame) {
+  /// Where what flies in [frame] can be seen, in global coordinates: [area]
+  /// cut off along the edges where the scroll views around [frame] cut off
+  /// [frame] itself. Null when they don't cut it off.
+  static Rect? _clipOf(RenderBox frame, Rect area) {
     Rect? visible;
     for (var node = frame.parent; node != null; node = node.parent) {
       if (node is RenderAbstractViewport && node is RenderBox) {
@@ -1169,12 +1169,11 @@ class _Flight {
       Offset.zero & frame.size,
     );
     if (visible.intersect(lands) == lands) return null;
-    const far = 1e9;
     return Rect.fromLTRB(
-      lands.left < visible.left ? visible.left : -far,
-      lands.top < visible.top ? visible.top : -far,
-      lands.right > visible.right ? visible.right : far,
-      lands.bottom > visible.bottom ? visible.bottom : far,
+      lands.left < visible.left ? visible.left : area.left,
+      lands.top < visible.top ? visible.top : area.top,
+      lands.right > visible.right ? visible.right : area.right,
+      lands.bottom > visible.bottom ? visible.bottom : area.bottom,
     );
   }
 
@@ -1484,7 +1483,8 @@ class _RenderFlightPlacement extends RenderProxyBox {
     final child = this.child;
     final controller = _flight._controller;
     final frame = this.frame();
-    final toThis = Matrix4.tryInvert(getTransformTo(null));
+    final toGlobal = getTransformTo(null);
+    final toThis = Matrix4.tryInvert(toGlobal);
     if (child == null || controller == null || frame == null) return;
     if (toThis == null) return;
     final transform = _flight._transformOf(child);
@@ -1493,7 +1493,10 @@ class _RenderFlightPlacement extends RenderProxyBox {
       controller.value(_opacity).clamp(0.0, 1.0),
     );
     if (alpha == 0) return;
-    final clip = _Flight._clipOf(frame);
+    final clip = _Flight._clipOf(
+      frame,
+      MatrixUtils.transformRect(toGlobal, Offset.zero & size),
+    );
     void paintChild(PaintingContext context, Offset offset) =>
         context.pushTransform(
           needsCompositing,
