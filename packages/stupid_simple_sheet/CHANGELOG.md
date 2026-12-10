@@ -1,3 +1,9 @@
+## 1.0.0-dev.11
+
+> Note: This release has breaking changes.
+
+ - **BREAKING** **FEAT**(scroll_drag_detector): bring a handed-off drag back to rest without configuration (#465).
+
 ## 1.0.0-dev.10
 
  - Update a dependency to the latest release.

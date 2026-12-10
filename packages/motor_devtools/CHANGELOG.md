@@ -1,14 +1,6 @@
-## 0.1.0-dev.2
+## 0.1.0
 
- - Update a dependency to the latest release.
-
-## 0.1.0-dev.1
-
- - **DEPS**: Update `motor` to `^2.0.0-dev.1`.
-
-## 0.1.0-dev.0
-
-First preview of `motor_devtools`. Works with [Motor](https://pub.dev/packages/motor) 2.0 pre-releases.
+First release of `motor_devtools`: an optional in-app inspector and motion tuner for [Motor](https://pub.dev/packages/motor) 2.0.
 
 - **FEAT**: Add `MotorDevTools`, a draggable floating bubble that opens a live list of every Motor controller in your app.
 - **FEAT**: Pause, replay, scrub, and slow down individual controllers or `MotorInspectionScope` groups without changing Flutter's global `timeDilation`.

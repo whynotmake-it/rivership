@@ -1,3 +1,9 @@
+## 1.0.0-dev.5
+
+> Note: This release has breaking changes.
+
+ - **BREAKING** **FEAT**(scroll_drag_detector): bring a handed-off drag back to rest without configuration (#465).
+
 ## 1.0.0-dev.4
 
  - **FEAT**: Add `ExcludeScrollDrag` to opt nested draggable content (such as maps, canvases, or horizontal carousels) out of ancestor `ScrollDragDetector`s on selected axes (#384).

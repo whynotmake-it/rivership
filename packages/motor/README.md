@@ -33,14 +33,14 @@ Motor requires the [Flutter SDK][flutter_install_link] (Flutter 3.32 / Dart 3.8 
 > **Note:** Code samples below use Dart 3.10 dot-shorthands (such as `.to(...)` or `.smoothSpring()`). On Dart 3.8–3.9, write the full form (`TrackStep.to(...)`, `Motion.smoothSpring()`, and so on).
 
 ```sh
-flutter pub add 'motor:^2.0.0-dev.0'
+flutter pub add motor
 ```
 
 Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  motor: ^2.0.0-dev.0
+  motor: ^2.0.0
 ```
 
 ## How Motor is built
@@ -154,7 +154,7 @@ final opacity = Track(.single, initial: 0.0, motion: .smoothSpring());
 
 A track is identified by its object instance, not its fields. Declare each track once (as a `final` field or top-level variable) and reuse it — don't construct tracks inline inside `build`.
 
-If `initial` is omitted, a controller looks up the starting value in this order: the controller's `initialValues`, the animation's `from:`, the track's `initial`, and finally a zero value matching the first target's dimensions.
+If `initial` is omitted, a controller looks up the starting value in this order: the controller's `initialValues`, the animation's `from:`, the track's `initial`, and finally the animation's first target.
 
 ### Give a track a list of steps
 

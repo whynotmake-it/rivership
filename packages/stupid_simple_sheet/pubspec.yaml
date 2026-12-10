@@ -1,6 +1,6 @@
 name: stupid_simple_sheet
 description: A simple sheet widget for Flutter.
-version: 1.0.0-dev.10
+version: 1.0.0-dev.11
 resolution: workspace
 
 repository: https://github.com/whynotmake-it/rivership/tree/main/packages/stupid_simple_sheet
@@ -16,9 +16,9 @@ dependencies:
   flutter:
     sdk: flutter
   meta: ">=1.15.0 <2.0.0" 
-  motor: ^2.0.0-dev.2
-  motor_widgets: ^0.1.0-dev.2
-  scroll_drag_detector: ^1.0.0-dev.4
+  motor: ^2.0.0
+  motor_widgets: ^0.1.0
+  scroll_drag_detector: ^1.0.0-dev.5
 
 dev_dependencies:
   flutter_test:

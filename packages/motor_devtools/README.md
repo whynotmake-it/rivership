@@ -14,7 +14,7 @@ Add `motor_devtools` alongside `motor`:
 flutter pub add motor_devtools
 ```
 
-`motor_devtools` is a pre-release and requires a Motor 2.0 pre-release.
+`motor_devtools` requires Motor 2.0.
 
 Wrap your app with `MotorDevTools`:
 

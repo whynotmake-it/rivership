@@ -5,14 +5,13 @@ parser.
 
 [Try the interactive gallery in your browser](https://whynotmake-it.github.io/rivership/#/turns).
 
-> Pre-release: `turns` is in active development and builds on
-> [Motor](https://pub.dev/packages/motor) 2.0 pre-releases. APIs may change
-> before `1.0.0`.
+> `turns` builds on [Motor](https://pub.dev/packages/motor) 2.0. Its API may
+> still change before `1.0.0`.
 
 ## Install
 
 ```sh
-flutter pub add 'turns:^0.1.0-dev.0'
+flutter pub add turns
 ```
 
 ## The idea
