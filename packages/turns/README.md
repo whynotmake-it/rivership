@@ -292,3 +292,10 @@ The example app is a seven-chapter course comparing `ListView` and
 cd packages/turns/example
 flutter run
 ```
+
+## Thanks
+
+A big shoutout to [Matej Knopp](https://x.com/MatejKnopp). His
+[`super_sliver_list`](https://pub.dev/packages/super_sliver_list) showed how a
+Flutter list can jump anywhere in thousands of items it hasn't laid out yet, and
+it inspired much of how `turns` scrolls.
