@@ -12,6 +12,9 @@ dependencies:
   auto_route: ^10.0.1
   coil:
     path: ../../coil
+  # Only for the fonts the launch demo sets its type in.
+  coil_example:
+    path: ../../coil/example
   fixed_ticker:
     path: ../../fixed_ticker
   flutter:
@@ -33,3 +36,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: false
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: packages/coil_example/fonts/inter/InterVariable.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: packages/coil_example/fonts/jetbrains_mono/JetBrainsMonoVariable.ttf
