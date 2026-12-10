@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
+import 'package:turns/src/scroll/seeking_sliver_list.dart';
 import 'package:turns/src/scroll/turn_child_delegate.dart';
 import 'package:turns/src/scroll/turn_extent_estimator.dart';
 import 'package:turns/src/scroll/turn_scroll_controller.dart';
@@ -1804,7 +1805,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       SliverPadding(
         key: ValueKey(('TurnScrollView.above', _listGeneration)),
         padding: horizontal,
-        sliver: SliverList(
+        sliver: SeekingSliverList(
           delegate: TurnChildDelegate(
             // Local reverse indices `[from, to)` are the global indices
             // `[centerIndex - to, centerIndex - from)`.
@@ -1840,7 +1841,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         children: [
           SliverPadding(
             padding: horizontal,
-            sliver: SliverList(
+            sliver: SeekingSliverList(
               key: _belowListKey,
               delegate: TurnChildDelegate(
                 // The last item of the list has no gap below it.

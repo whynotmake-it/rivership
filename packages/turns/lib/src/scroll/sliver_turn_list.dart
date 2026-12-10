@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:turns/src/scroll/seeking_sliver_list.dart';
 import 'package:turns/src/scroll/turn_child_delegate.dart';
 import 'package:turns/src/scroll/turn_extent_estimator.dart';
 import 'package:turns/src/scroll/turn_sliver.dart';
@@ -168,7 +169,7 @@ class _SliverTurnListState extends State<SliverTurnList>
     final spacing = widget.itemSpacing;
     final count = widget.itemCount;
     final scope = TurnScrollScope.maybeOf(context);
-    return SliverList(
+    return SeekingSliverList(
       key: _listKey,
       delegate: TurnChildDelegate(
         unbuiltExtent: estimateExtent,
