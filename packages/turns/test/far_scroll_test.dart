@@ -12,12 +12,18 @@ void main() {
 
   /// Heights that vary, and grow along the conversation, so an estimate
   /// from the messages measured so far is off in both directions.
-  double heightOf(int i) => 40.0 + (i * 37) % 90 + i ~/ 500;
+  double growing(int i) => 40.0 + (i * 37) % 90 + i ~/ 500;
+
+  /// Heights whose mean over the first messages is far from the mean over
+  /// all of them, so a far jump's estimate is off by thousands of pixels.
+  double biased(int i) => 40.0 + (i % 7) * 20;
 
   Future<({TurnScrollController controller, List<int> builtPerFrame})> pump(
     WidgetTester tester, {
     bool atNewest = true,
+    double Function(int)? heights,
   }) async {
+    final heightOf = heights ?? growing;
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = viewport;
@@ -142,57 +148,67 @@ void main() {
     );
   });
 
-  for (final fromNewest in [true, false]) {
-    testWidgets(
-      'wheeling ${fromNewest ? 'down' : 'up'} from far '
-      '${fromNewest ? 'up in the history' : 'down the conversation'} moves '
-      'every message by exactly each tick, all the way to the '
-      '${fromNewest ? 'newest' : 'first'} message',
-      (tester) async {
-        final (:controller, :builtPerFrame) = await pump(
-          tester,
-          atNewest: fromNewest,
-        );
-        final position = controller.position;
-        final tick = fromNewest ? 300.0 : -300.0;
-        final end = fromNewest ? count - 1 : 0;
-        // Far away, by an estimate: nothing in between is laid out.
-        position.jumpTo(position.pixels - 60 * tick * 3);
-        await tester.pump();
-        expectUnbroken(tester, 'after the jump');
-        expect(onScreen(tester).map((m) => m.id), isNot(contains(end)));
+  for (final (name, heights) in [('growing', growing), ('biased', biased)]) {
+    for (final fromNewest in [true, false]) {
+      testWidgets(
+        'wheeling ${fromNewest ? 'down' : 'up'} after a jump of thousands of '
+        'messages with $name heights moves every message by exactly each '
+        'tick and lays out about a screen a frame, all the way to the '
+        '${fromNewest ? 'newest' : 'first'} message',
+        (tester) async {
+          final (:controller, :builtPerFrame) = await pump(
+            tester,
+            atNewest: fromNewest,
+            heights: heights,
+          );
+          final position = controller.position;
+          final tick = fromNewest ? 600.0 : -600.0;
+          final end = fromNewest ? count - 1 : 0;
+          double edge() =>
+              fromNewest ? position.maxScrollExtent : position.minScrollExtent;
+          // Over 5,000 messages away, by an estimate: nothing in between is
+          // laid out.
+          position.jumpTo(position.pixels - tick * 1000);
+          await tester.pump();
+          expectUnbroken(tester, 'after the jump');
+          expect(
+            onScreen(tester).first.id - end,
+            isNot(inInclusiveRange(-5000, 5000)),
+          );
 
-        final pointer = TestPointer(1, PointerDeviceKind.mouse)
-          ..hover(const Offset(200, 400));
-        for (var ticks = 0; ; ticks++) {
-          final before = {for (final m in onScreen(tester)) m.id: m.rect.top};
-          builtPerFrame.add(0);
-          await tester.sendEventToBinding(pointer.scroll(Offset(0, tick)));
-          await tester.pump(const Duration(milliseconds: 16));
-          expectUnbroken(tester, 'tick $ticks');
-          expectAboutAScreen(tester, builtPerFrame.last, 'tick $ticks');
-          final shown = onScreen(tester);
-          // The last tick stops at the end.
-          if (shown.any((m) => m.id == end)) break;
-          for (final m in shown) {
-            if (before[m.id] case final top?) {
-              expect(
-                m.rect.top,
-                moreOrLessEquals(top - tick),
-                reason: 'message ${m.id} on tick $ticks',
-              );
+          final pointer = TestPointer(1, PointerDeviceKind.mouse)
+            ..hover(const Offset(200, 400));
+          for (var ticks = 0; position.pixels != edge(); ticks++) {
+            final before = {
+              for (final m in onScreen(tester)) m.id: m.rect.top,
+            };
+            builtPerFrame.add(0);
+            await tester.sendEventToBinding(pointer.scroll(Offset(0, tick)));
+            await tester.pump(const Duration(milliseconds: 16));
+            expectUnbroken(tester, 'tick $ticks');
+            expectAboutAScreen(tester, builtPerFrame.last, 'tick $ticks');
+            // The last tick stops short, at the end.
+            if (position.pixels == edge()) break;
+            for (final m in onScreen(tester)) {
+              if (before[m.id] case final top?) {
+                expect(
+                  m.rect.top,
+                  moreOrLessEquals(top - tick),
+                  reason: 'message ${m.id} on tick $ticks',
+                );
+              }
             }
+            if (ticks > 2000) fail('never reached message $end');
           }
-          if (ticks > 400) fail('never reached message $end');
-        }
-        await tester.pumpAndSettle();
-        expectUnbroken(tester, 'at rest');
-        final edge = tester.getRect(find.byKey(ValueKey(end)));
-        expect(
-          fromNewest ? edge.bottom : edge.top,
-          moreOrLessEquals(fromNewest ? viewport.height : 0),
-        );
-      },
-    );
+          await tester.pumpAndSettle();
+          expectUnbroken(tester, 'at rest');
+          final rect = tester.getRect(find.byKey(ValueKey(end)));
+          expect(
+            fromNewest ? rect.bottom : rect.top,
+            moreOrLessEquals(fromNewest ? viewport.height : 0),
+          );
+        },
+      );
+    }
   }
 }

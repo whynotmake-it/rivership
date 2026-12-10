@@ -80,6 +80,21 @@ class RenderSeekingSliverList extends RenderSliverList {
   /// first child is laid out again.
   var _estimated = false;
 
+  /// A list at most this many viewports long never seeks: laying it out
+  /// whole costs no more than a seek, and is exact.
+  static const smallListViewports = 4;
+
+  /// How far, in viewports, children placed by an estimate may drift from
+  /// it before they are moved back onto it.
+  static const driftViewports = 0.5;
+
+  /// The scroll extent the list last reported, or the estimate of it.
+  double get _wholeExtent => switch (geometry) {
+    final reported? when reported.scrollOffsetCorrection == null =>
+      reported.scrollExtent,
+    _ => extentOf(0, childManager.childCount),
+  };
+
   @override
   void performLayout() {
     final run = _laidOutRun();
@@ -92,12 +107,12 @@ class RenderSeekingSliverList extends RenderSliverList {
       final constraints = this.constraints;
       final start = constraints.scrollOffset + constraints.cacheOrigin;
       final end = start + constraints.remainingCacheExtent;
+      final viewport = constraints.viewportMainAxisExtent;
       final gap = math.max(start - run.end, run.start - end);
-      if (gap > constraints.viewportMainAxisExtent) {
-        _seek(start, end);
-        _estimated = true;
+      if (gap > viewport && _wholeExtent > smallListViewports * viewport) {
+        _estimated = _seek(start, end);
       }
-      if (_estimated && _walkToStart(start)) return;
+      if (_estimated && firstChild != null && _walkToStart(start)) return;
     }
     super.performLayout();
     if (firstChild case final first? when indexOf(first) == 0) {
@@ -124,20 +139,22 @@ class RenderSeekingSliverList extends RenderSliverList {
   /// first and ends where this list last said it ends. Elsewhere, layout
   /// starts at the last child whose estimated top is at or before [start],
   /// placed there: a binary search over the estimate, O(log n) estimates.
-  void _seek(double start, double end) {
+  ///
+  /// Returns whether it placed a child; when it didn't, there are none.
+  bool _seek(double start, double end) {
     final count = childManager.childCount;
-    if (count == 0) return;
+    if (count == 0) return false;
     final reported = geometry;
     collectGarbage(childCount, 0);
     if (reported != null &&
         reported.scrollOffsetCorrection == null &&
         end >= reported.scrollExtent) {
-      if (!addInitialChild(index: count - 1)) return;
+      if (!addInitialChild(index: count - 1)) return false;
       final last = firstChild!
         ..layout(constraints.asBoxConstraints(), parentUsesSize: true);
       (last.parentData! as SliverMultiBoxAdaptorParentData).layoutOffset = math
           .max(0, reported.scrollExtent - paintExtentOf(last));
-      return;
+      return true;
     }
     var low = 0;
     var high = count - 1;
@@ -149,7 +166,7 @@ class RenderSeekingSliverList extends RenderSliverList {
         high = mid - 1;
       }
     }
-    addInitialChild(index: low, layoutOffset: extentOf(0, low));
+    return addInitialChild(index: low, layoutOffset: extentOf(0, low));
   }
 
   /// Lays out children placed by an estimate back toward the first one, and
@@ -157,13 +174,21 @@ class RenderSeekingSliverList extends RenderSliverList {
   ///
   /// It lays out children before the first until they reach [start], as
   /// [RenderSliverList] does, and all the way to the first child once
-  /// [start] is within a viewport of zero. Where the first child lands
-  /// anywhere but zero, or any child lands above zero, it moves every child
-  /// by the difference and corrects the scroll offset by as much, so the
-  /// content stays where it is on screen.
+  /// [start] is within a viewport of zero. It then corrects where the
+  /// children are, moving every child by as much as it corrects the scroll
+  /// offset, so the content stays where it is on screen:
+  ///
+  /// - Having reached the first child, it puts it at zero.
+  /// - Otherwise, when the first child laid out has drifted from its
+  ///   estimated top by more than [driftViewports], or above zero, it puts
+  ///   it back on its estimated top. Each child laid out carries the
+  ///   estimate's error for its own extent; the error a scroll back toward
+  ///   the start gathers stays under the limit, so reaching the first child
+  ///   lays out about a viewport of children however far the list sought.
   bool _walkToStart(double start) {
     final childConstraints = constraints.asBoxConstraints();
-    final reattach = start <= constraints.viewportMainAxisExtent;
+    final viewport = constraints.viewportMainAxisExtent;
+    final reattach = start <= viewport;
     var first = firstChild!;
     var offset = childScrollOffset(first)!;
     while (indexOf(first) > 0 && (reattach || offset > start)) {
@@ -177,7 +202,14 @@ class RenderSeekingSliverList extends RenderSliverList {
           offset;
       first = child;
     }
-    final error = indexOf(first) == 0 ? offset : math.min<double>(0, offset);
+    final index = indexOf(first);
+    final double error;
+    if (index == 0) {
+      error = offset;
+    } else {
+      final drift = offset - extentOf(0, index);
+      error = offset < 0 || drift.abs() > driftViewports * viewport ? drift : 0;
+    }
     if (error.abs() <= precisionErrorTolerance) return false;
     for (var child = firstChild; child != null; child = childAfter(child)) {
       final data = child.parentData! as SliverMultiBoxAdaptorParentData;
@@ -185,7 +217,7 @@ class RenderSeekingSliverList extends RenderSliverList {
         data.layoutOffset = layoutOffset - error;
       }
     }
-    if (indexOf(first) == 0) _estimated = false;
+    if (index == 0) _estimated = false;
     geometry = SliverGeometry(scrollOffsetCorrection: -error);
     return true;
   }
