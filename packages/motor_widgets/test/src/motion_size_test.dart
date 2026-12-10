@@ -91,4 +91,38 @@ void main() {
       expect(_width(tester), 300);
     },
   );
+
+  testWidgets(
+    'MotionSize keeps working when its child moves out and one of the same '
+    'size takes its place',
+    (tester) async {
+      // As a switcher lays out a leaving child beside the size box: the old
+      // child moves out (and is later removed), a same-size one moves in.
+      Widget switching(String key) => _topLeft(
+        SizedBox(
+          width: 200,
+          child: MotionSwitcher(
+            motion: _spring,
+            layoutBuilder: (current, previous) => Stack(
+              children: [
+                for (final leaving in previous)
+                  Positioned(left: 0, right: 0, top: 0, child: leaving),
+                MotionSize(
+                  key: const ValueKey('size'),
+                  motion: _spring,
+                  child: current ?? const SizedBox.shrink(),
+                ),
+              ],
+            ),
+            child: SizedBox(key: ValueKey(key), height: 40),
+          ),
+        ),
+      );
+      await tester.pumpWidget(switching('a'));
+      await tester.pumpWidget(switching('b'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(MotionSize)).height, 40);
+    },
+  );
 }

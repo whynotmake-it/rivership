@@ -336,7 +336,9 @@ class _RenderMotionSize extends RenderAligningShiftedBox {
     }
 
     child.layout(constraints, parentUsesSize: true);
-    final childSize = child.size;
+    // A copy: the child's own size belongs to it, and the target outlives
+    // it when the child is swapped for one of the same size.
+    final childSize = Size.copy(child.size);
     final target = _target;
     if (target == null || reset || (roomChanged && childSize != target)) {
       // The first size, a reset, or a change in the room that changed the
