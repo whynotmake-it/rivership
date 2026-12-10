@@ -1,3 +1,12 @@
+## 0.1.0
+
+> Note: This release has breaking changes.
+
+ - Graduate package to a stable release. See pre-releases prior to this version for changelog entries.
+
+ - **DOCS**(turns): drop the pre-release notice and install the stable release.
+ - **BREAKING** **FEAT**(turns): hold the reading line mid-screen, and set how far far jumps animate (#464).
+
 ## 0.1.0-dev.4
 
  - **FEAT**(turns): fly composer text into its message with TurnFlight (#460).

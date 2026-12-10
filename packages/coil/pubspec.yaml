@@ -2,7 +2,7 @@ name: coil
 description: >-
   A Flutter design system built on Motor springs, inspired by Fluid
   Functionalism. Works under any WidgetsApp.
-version: 0.1.0-dev.4
+version: 0.1.0-dev.5
 resolution: workspace
 repository: https://github.com/whynotmake-it/rivership/tree/main/packages/coil
 issue_tracker: https://github.com/whynotmake-it/rivership/issues
@@ -23,15 +23,15 @@ dependencies:
   # Only lib/src/components/markdown/ imports it (import_rules_test).
   markdown: ^7.3.1
   material_ui: ^1.11.0
-  motor: ^2.0.0-dev.2
-  motor_widgets: ^0.1.0-dev.2
-  scroll_drag_detector: ^1.0.0-dev.4
-  stupid_simple_sheet: ^1.0.0-dev.10
+  motor: ^2.0.0
+  motor_widgets: ^0.1.0
+  scroll_drag_detector: ^1.0.0-dev.5
+  stupid_simple_sheet: ^1.0.0-dev.11
   # Only lib/src/components/markdown/ imports it (import_rules_test).
-  turns: ^0.1.0-dev.4
+  turns: ^0.1.0
 
 dev_dependencies:
-  coil_cli: ^0.1.0-dev.4
+  coil_cli: ^0.1.0-dev.5
   flutter_test:
     sdk: flutter
   lintervention: ^0.3.1

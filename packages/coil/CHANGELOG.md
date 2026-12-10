@@ -1,3 +1,9 @@
+## 0.1.0-dev.5
+
+> Note: This release has breaking changes.
+
+ - **BREAKING** **FEAT**(scroll_drag_detector): bring a handed-off drag back to rest without configuration (#465).
+
 ## 0.1.0-dev.4
 
  - **FEAT**(coil): glide sidebar selection across groups and add Hover catalog page (#455).

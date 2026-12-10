@@ -1,3 +1,10 @@
+## 2.0.0
+
+ - Graduate package to a stable release. See pre-releases prior to this version for changelog entries.
+
+ - **DOCS**(motor): say unseeded tracks start at their first target.
+ - **DOCS**(motor): install the stable 2.0 release in the README and migration guide.
+
 ## 2.0.0-dev.2
 
  - **FIX**(motor): start unseeded tracks at first concrete target instead of zeros (#446).
