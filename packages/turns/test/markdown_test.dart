@@ -149,6 +149,7 @@ void main() {
           '[docs](https://pub.dev).\n'
           '- pin the prompt\n'
           '- stream it\n'
+          '- [ ] ship it\n'
           '\n'
           '| Step | Status |\n'
           '|---|:-:|\n'
@@ -176,6 +177,30 @@ void main() {
           isNot(contains(RegExp(r'[#*`~\[\]|>]'))),
           reason: 'text of ${jsonEncode(prefix)}',
         );
+      }
+    });
+
+    test('lines with pipes that turn out not to be a table show as they '
+        'stream, once the line under them rules a table out', () {
+      for (final text in [
+        'Use a | b or c.\n| not a table\nmore text here',
+        '| a | b |\n| c | d |\nand then a long sentence',
+      ]) {
+        final lines = text.split('\n');
+        for (var i = 1; i <= text.length; i++) {
+          final prefix = text.substring(0, i);
+          final whole = prefix.split('\n')..removeLast();
+          // Every line followed by one that can't be a delimiter row shows.
+          final shown = completeMarkdown(prefix);
+          for (var l = 0; l + 1 < whole.length; l++) {
+            expect(
+              shown,
+              contains(lines[l]),
+              reason: 'line $l of ${jsonEncode(prefix)}',
+            );
+          }
+        }
+        expect(completeMarkdown(text), text);
       }
     });
   });
