@@ -20,9 +20,9 @@ void main() {
               reverse: false,
               controller: controller,
               onLayout: onLayout,
-              modes: const {
-                AxisDirection.down: ScrollDragMode.scrollFirst,
-                AxisDirection.right: ScrollDragMode.scrollFirst,
+              handoffs: const {
+                AxisDirection.down: ScrollDragHandoff.continuous,
+                AxisDirection.right: ScrollDragHandoff.continuous,
               },
               onStart: starts.add,
               onEnd: ends.add,
@@ -73,9 +73,9 @@ void main() {
                     axis: axis,
                     reverse: false,
                     onLayout: onLayout,
-                    modes: const {
-                      AxisDirection.down: ScrollDragMode.scrollFirst,
-                      AxisDirection.right: ScrollDragMode.scrollFirst,
+                    handoffs: const {
+                      AxisDirection.down: ScrollDragHandoff.continuous,
+                      AxisDirection.right: ScrollDragHandoff.continuous,
                     },
                     onStart: starts.add,
                     onUpdate: updates.add,
@@ -155,7 +155,8 @@ void main() {
 
               expect(tester.takeException(), isNull);
               expect(starts, [true]);
-              expect(updates, [true]);
+              // The reversing update first brings the drag back to rest.
+              expect(updates, [true, if (end == 'update') true]);
               expect(ends, [end == 'update']);
               await tester.pumpWidget(build());
               expect(tester.takeException(), isNull);
@@ -184,7 +185,7 @@ void main() {
             axis: Axis.vertical,
             reverse: false,
             onLayout: onLayout,
-            modes: const {AxisDirection.down: ScrollDragMode.scrollFirst},
+            handoffs: const {AxisDirection.down: ScrollDragHandoff.continuous},
             onStart: starts.add,
             onEnd: ends.add,
           );
@@ -244,7 +245,7 @@ void main() {
           builder: (context) => _TestScrollable(
             axis: Axis.vertical,
             reverse: false,
-            modes: const {AxisDirection.down: ScrollDragMode.scrollFirst},
+            handoffs: const {AxisDirection.down: ScrollDragHandoff.continuous},
             onStart: starts.add,
             onEnd: ends.add,
           ),
@@ -286,20 +287,6 @@ void main() {
     });
   });
 
-  group('ScrollDragMode', () {
-    test('exposes every routing mode', () {
-      expect(
-        ScrollDragMode.values,
-        containsAll(<ScrollDragMode>[
-          ScrollDragMode.none,
-          ScrollDragMode.scrollFirst,
-          ScrollDragMode.dragFirst,
-          ScrollDragMode.boundaryStart,
-        ]),
-      );
-    });
-  });
-
   group('physical directions', () {
     for (final (direction, axis, delta, reverse, trailingBoundary) in [
       (
@@ -332,14 +319,14 @@ void main() {
       ),
     ]) {
       testWidgets(
-        '$direction scrollFirst hands off at its physical boundary',
+        '$direction continuous hands off at its physical boundary',
         (tester) async {
           final starts = <bool>[];
           await tester.pumpWidget(
             _TestScrollable(
               axis: axis,
               reverse: reverse,
-              modes: {direction: ScrollDragMode.scrollFirst},
+              handoffs: {direction: ScrollDragHandoff.continuous},
               onStart: starts.add,
             ),
           );
@@ -400,7 +387,7 @@ void main() {
           _TestScrollable(
             axis: axis,
             reverse: true,
-            modes: {direction: ScrollDragMode.scrollFirst},
+            handoffs: {direction: ScrollDragHandoff.continuous},
             onStart: starts.add,
           ),
         );
@@ -426,13 +413,14 @@ void main() {
     }
   });
 
-  testWidgets('dragFirst takes over before the child scrolls', (tester) async {
+  testWidgets('movement toward rest is dragged before the child scrolls',
+      (tester) async {
     final starts = <bool>[];
     await tester.pumpWidget(
       _TestScrollable(
         axis: Axis.vertical,
         reverse: false,
-        modes: const {AxisDirection.up: ScrollDragMode.dragFirst},
+        offsetFromRest: () => 100,
         onStart: starts.add,
       ),
     );
@@ -450,15 +438,15 @@ void main() {
   });
 
   testWidgets(
-    'boundaryStart does not take over after scrolling to the boundary',
+    'gestureStart does not take over after scrolling to the boundary',
     (tester) async {
       final starts = <bool>[];
       await tester.pumpWidget(
         _TestScrollable(
           axis: Axis.vertical,
           reverse: false,
-          modes: const {
-            AxisDirection.down: ScrollDragMode.boundaryStart,
+          handoffs: const {
+            AxisDirection.down: ScrollDragHandoff.gestureStart,
           },
           onStart: starts.add,
         ),
@@ -491,7 +479,8 @@ void main() {
     },
   );
 
-  testWidgets('none leaves boundary movement child-owned', (tester) async {
+  testWidgets('a direction without a handoff stays with the child',
+      (tester) async {
     final starts = <bool>[];
     await tester.pumpWidget(
       _TestScrollable(
@@ -507,9 +496,9 @@ void main() {
   });
 
   group('returning to the boundary without lifting the pointer', () {
-    for (final mode in [
-      ScrollDragMode.boundaryStart,
-      ScrollDragMode.scrollFirst,
+    for (final handoff in [
+      ScrollDragHandoff.gestureStart,
+      ScrollDragHandoff.continuous,
     ]) {
       for (final axisDirection in AxisDirection.values) {
         for (final trailing in [false, true]) {
@@ -525,7 +514,7 @@ void main() {
           final towardsBoundary =
               axis == Axis.vertical ? Offset(0, sign) : Offset(sign, 0);
 
-          testWidgets('$mode at $axisDirection trailing=$trailing',
+          testWidgets('$handoff at $axisDirection trailing=$trailing',
               (tester) async {
             final starts = <bool>[];
             final updates = <bool>[];
@@ -533,7 +522,7 @@ void main() {
               _TestScrollable(
                 axis: axis,
                 reverse: reverse,
-                modes: {direction: mode},
+                handoffs: {direction: handoff},
                 onStart: starts.add,
                 onUpdate: updates.add,
               ),
@@ -597,7 +586,7 @@ void main() {
   });
 
   testWidgets(
-    'scrollFirst can reach a boundary, take over, then return to scrolling',
+    'continuous can reach a boundary, take over, then return to scrolling',
     (tester) async {
       final starts = <bool>[];
       final ends = <bool>[];
@@ -605,7 +594,7 @@ void main() {
         _TestScrollable(
           axis: Axis.vertical,
           reverse: false,
-          modes: const {AxisDirection.up: ScrollDragMode.scrollFirst},
+          handoffs: const {AxisDirection.up: ScrollDragHandoff.continuous},
           onStart: starts.add,
           onEnd: ends.add,
         ),
@@ -622,8 +611,9 @@ void main() {
       expect(position.pixels, closeTo(position.maxScrollExtent, 20));
       expect(starts, contains(true));
 
-      // Reverse the same gesture. The parent drag ends and scrolling resumes.
-      for (var i = 0; i < 5; i++) {
+      // Reverse the same gesture. The parent drag comes back to where it
+      // began, then it ends and scrolling resumes.
+      for (var i = 0; i < 40; i++) {
         await gesture.moveBy(const Offset(0, 30));
         await tester.pump();
       }
@@ -637,15 +627,15 @@ void main() {
     },
   );
 
-  testWidgets('boundaryStart can retake the same gesture', (tester) async {
+  testWidgets('gestureStart can retake the same gesture', (tester) async {
     final starts = <bool>[];
     final ends = <bool>[];
     await tester.pumpWidget(
       _TestScrollable(
         axis: Axis.vertical,
         reverse: false,
-        modes: const {
-          AxisDirection.down: ScrollDragMode.boundaryStart,
+        handoffs: const {
+          AxisDirection.down: ScrollDragHandoff.gestureStart,
         },
         onStart: starts.add,
         onEnd: ends.add,
@@ -675,7 +665,7 @@ void main() {
     expect(starts.length, greaterThanOrEqualTo(2));
   });
 
-  testWidgets('modes on an untracked axis do not intercept scrolling',
+  testWidgets('routing on an untracked axis does not intercept scrolling',
       (tester) async {
     final starts = <bool>[];
     await tester.pumpWidget(
@@ -683,7 +673,8 @@ void main() {
         axis: Axis.horizontal,
         callbackAxis: Axis.vertical,
         reverse: false,
-        modes: const {AxisDirection.left: ScrollDragMode.dragFirst},
+        handoffs: const {AxisDirection.left: ScrollDragHandoff.continuous},
+        offsetFromRest: () => 100,
         onStart: starts.add,
       ),
     );
@@ -710,7 +701,7 @@ void main() {
           _TestScrollable(
             axis: Axis.vertical,
             reverse: reverse,
-            modes: const {AxisDirection.up: ScrollDragMode.dragFirst},
+            offsetFromRest: () => 100,
             onStart: (_) {},
             onEndDetails: ends.add,
           ),
@@ -729,19 +720,17 @@ void main() {
     }
   });
 
-  testWidgets('mode changes take effect during an active gesture',
+  testWidgets('reaching rest takes effect during an active gesture',
       (tester) async {
     final starts = <bool>[];
     final ends = <bool>[];
-    const dragFirstModes = {
-      AxisDirection.up: ScrollDragMode.dragFirst,
-    };
+    var offsetFromRest = 100.0;
 
     await tester.pumpWidget(
       _TestScrollable(
         axis: Axis.vertical,
         reverse: false,
-        modes: dragFirstModes,
+        offsetFromRest: () => offsetFromRest,
         onStart: starts.add,
         onEnd: ends.add,
       ),
@@ -758,14 +747,8 @@ void main() {
     }
     expect(starts, contains(true));
 
-    await tester.pumpWidget(
-      _TestScrollable(
-        axis: Axis.vertical,
-        reverse: false,
-        onStart: starts.add,
-        onEnd: ends.add,
-      ),
-    );
+    // Nothing rebuilds the detector: it asks where the dragged widget is.
+    offsetFromRest = 0;
     for (var i = 0; i < 3; i++) {
       await gesture.moveBy(const Offset(0, -20));
       await tester.pump();
@@ -848,14 +831,15 @@ void main() {
     });
 
     for (final inherited in [false, true]) {
-      testWidgets('child override inherited=$inherited preserves drag first',
+      testWidgets(
+          'child override inherited=$inherited preserves the drag toward rest',
           (tester) async {
         final starts = <bool>[];
         await tester.pumpWidget(
           _TestScrollable(
             axis: Axis.vertical,
             reverse: false,
-            modes: const {AxisDirection.up: ScrollDragMode.dragFirst},
+            offsetFromRest: () => 100,
             onStart: starts.add,
             scrollBehavior: const ScrollDragBehavior(
               parent: ScrollBehavior(),
@@ -896,7 +880,7 @@ void main() {
           _TestScrollable(
             axis: Axis.vertical,
             reverse: false,
-            modes: const {AxisDirection.down: ScrollDragMode.scrollFirst},
+            handoffs: const {AxisDirection.down: ScrollDragHandoff.continuous},
             onStart: starts.add,
             scrollBehavior: const ScrollDragBehavior(
               parent: ScrollBehavior(),
@@ -937,11 +921,8 @@ void main() {
       });
     }
 
-    for (final mode in [
-      ScrollDragMode.dragFirst,
-      ScrollDragMode.boundaryStart,
-    ]) {
-      testWidgets('$mode hands off with a copied behavior', (tester) async {
+    for (final handoff in ScrollDragHandoff.values) {
+      testWidgets('$handoff hands off with a copied behavior', (tester) async {
         final starts = <bool>[];
         await tester.pumpWidget(
           ScrollConfiguration(
@@ -949,7 +930,7 @@ void main() {
             child: _TestScrollable(
               axis: Axis.vertical,
               reverse: false,
-              modes: {AxisDirection.down: mode},
+              handoffs: {AxisDirection.down: handoff},
               onStart: starts.add,
             ),
           ),
@@ -1003,7 +984,7 @@ void main() {
             child: _TestScrollable(
               axis: Axis.vertical,
               reverse: false,
-              modes: const {AxisDirection.up: ScrollDragMode.dragFirst},
+              offsetFromRest: () => 100,
               onStart: (_) {},
             ),
           ),
@@ -1019,6 +1000,143 @@ void main() {
         }
         expect(physics, physicsMatcher);
       }
+    });
+  });
+
+  group('coming back to rest', () {
+    testWidgets(
+        'a reversed drag stays with the detector until it is back where it '
+        'began, then the list scrolls', (tester) async {
+      final panel = _PanelState();
+      await tester.pumpWidget(_Panel(state: panel));
+
+      final gesture = await tester.startGesture(const Offset(150, 150));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump();
+      }
+      final pulled = panel.offset;
+      expect(pulled, greaterThan(0));
+
+      // A wobble back and on again never drops the drag.
+      await gesture.moveBy(const Offset(0, -3));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      expect(panel.offset, greaterThan(pulled));
+      expect(panel.ends, isEmpty);
+
+      // Halfway back the panel has followed, and the list hasn't moved.
+      await gesture.moveBy(Offset(0, -panel.offset / 2));
+      await tester.pump();
+      expect(panel.offset, greaterThan(0));
+      expect(panel.offset, lessThan(pulled));
+      expect(panel.scroll.offset, 0);
+      expect(panel.ends, isEmpty);
+
+      // Past where it began the panel stops at rest, and the list takes the
+      // same gesture.
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      expect(panel.offset, 0);
+      expect(panel.ends, [true]);
+      expect(panel.scroll.offset, greaterThan(0));
+
+      // Back down again it scrolls to the top, then pulls the panel again.
+      for (var i = 0; i < 15; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump();
+      }
+      expect(panel.scroll.offset, 0);
+      expect(panel.offset, greaterThan(0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(panel.ends, [true, false]);
+    });
+
+    testWidgets(
+        'a panel that stops short of the pointer gives the gesture back as '
+        'soon as it is at rest', (tester) async {
+      // The panel can only be pulled a little way, so the pointer travels
+      // much further down than it does.
+      final panel = _PanelState(reach: 30);
+      await tester.pumpWidget(_Panel(state: panel, reportsOffset: true));
+
+      final gesture = await tester.startGesture(const Offset(150, 150));
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump();
+      }
+      expect(panel.offset, 30);
+
+      // It is back at rest long before the pointer is back where it began.
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      expect(panel.offset, 0);
+      expect(panel.ends, [true]);
+      expect(panel.scroll.offset, greaterThan(0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'a panel away from rest when the gesture starts is dragged back '
+        'before the list scrolls', (tester) async {
+      // Left there by an earlier gesture, or resting there.
+      final panel = _PanelState()..offset = 100;
+      await tester.pumpWidget(_Panel(state: panel, reportsOffset: true));
+
+      final gesture = await tester.startGesture(const Offset(150, 150));
+      for (var i = 0; i < 4; i++) {
+        await gesture.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      expect(panel.offset, lessThan(100));
+      expect(panel.offset, greaterThan(0));
+      expect(panel.scroll.offset, 0);
+
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      expect(panel.offset, 0);
+      expect(panel.scroll.offset, greaterThan(0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'a drag passes through rest when the other direction hands off too',
+        (tester) async {
+      // A short list is at both of its edges, like the body of a card that
+      // can be thrown away up or down.
+      final panel = _PanelState();
+      await tester.pumpWidget(
+        _Panel(
+          state: panel,
+          itemCount: 3,
+          up: ScrollDragHandoff.gestureStart,
+        ),
+      );
+
+      final gesture = await tester.startGesture(const Offset(150, 150));
+      for (var i = 0; i < 4; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump();
+      }
+      expect(panel.offset, greaterThan(0));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      expect(panel.offset, lessThan(0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(panel.ends.last, isFalse);
     });
   });
 
@@ -1038,10 +1156,7 @@ void main() {
           builder: (context, setState) => Transform.translate(
             offset: Offset(0, panel),
             child: ScrollDragDetector(
-              up: ScrollDragMode.none,
-              down: ScrollDragMode.boundaryStart,
-              left: ScrollDragMode.none,
-              right: ScrollDragMode.none,
+              down: ScrollDragHandoff.gestureStart,
               onVerticalDragUpdate: (details, _) =>
                   setState(() => panel += details.delta.dy),
               onVerticalDragEnd: (_, __) => ended = true,
@@ -1092,44 +1207,6 @@ void main() {
     expect(text.text, 'still here');
     expect(tester.takeException(), isNull);
   });
-
-  group('legacy constructor', () {
-    for (final canMoveBack in [false, true]) {
-      for (final onlyFromTop in [false, true]) {
-        test(
-          'maps canMoveBack=$canMoveBack onlyFromTop=$onlyFromTop',
-          () {
-            final detector = ScrollDragDetector.legacy(
-              scrollableCanMoveBack: canMoveBack,
-              onlyDragWhenScrollWasAtTop: onlyFromTop,
-              child: const SizedBox(),
-            );
-
-            expect(
-              detector.up,
-              canMoveBack ? ScrollDragMode.dragFirst : ScrollDragMode.none,
-            );
-            expect(
-              detector.left,
-              canMoveBack ? ScrollDragMode.dragFirst : ScrollDragMode.none,
-            );
-            expect(
-              detector.down,
-              onlyFromTop
-                  ? ScrollDragMode.boundaryStart
-                  : ScrollDragMode.scrollFirst,
-            );
-            expect(
-              detector.right,
-              onlyFromTop
-                  ? ScrollDragMode.boundaryStart
-                  : ScrollDragMode.scrollFirst,
-            );
-          },
-        );
-      }
-    }
-  });
 }
 
 class _TypedScrollBehavior extends ScrollBehavior {
@@ -1158,7 +1235,8 @@ class _TestScrollable extends StatelessWidget {
     this.inheritScrollBehavior = false,
     this.controller,
     this.onLayout,
-    this.modes = const {},
+    this.handoffs = const {},
+    this.offsetFromRest,
   });
 
   final Axis axis;
@@ -1172,7 +1250,10 @@ class _TestScrollable extends StatelessWidget {
   final ValueChanged<bool>? onUpdate;
   final ValueChanged<bool>? onEnd;
   final ValueChanged<DragEndDetails>? onEndDetails;
-  final Map<AxisDirection, ScrollDragMode> modes;
+  final Map<AxisDirection, ScrollDragHandoff> handoffs;
+
+  /// Where the dragged widget is along [axis].
+  final ValueGetter<double>? offsetFromRest;
 
   @override
   Widget build(BuildContext context) {
@@ -1202,10 +1283,12 @@ class _TestScrollable extends StatelessWidget {
             itemBuilder: (context, index) => const SizedBox(),
           );
     final detector = ScrollDragDetector(
-      up: modes[AxisDirection.up] ?? ScrollDragMode.none,
-      down: modes[AxisDirection.down] ?? ScrollDragMode.none,
-      left: modes[AxisDirection.left] ?? ScrollDragMode.none,
-      right: modes[AxisDirection.right] ?? ScrollDragMode.none,
+      up: handoffs[AxisDirection.up],
+      down: handoffs[AxisDirection.down],
+      left: handoffs[AxisDirection.left],
+      right: handoffs[AxisDirection.right],
+      verticalOffsetFromRest: axis == Axis.vertical ? offsetFromRest : null,
+      horizontalOffsetFromRest: axis == Axis.horizontal ? offsetFromRest : null,
       onVerticalDragStart: effectiveCallbackAxis == Axis.vertical
           ? (details, didScroll) => onStart(didScroll)
           : null,
@@ -1249,6 +1332,73 @@ class _TestScrollable extends StatelessWidget {
         width: 300,
         height: 300,
         child: detector,
+      ),
+    );
+  }
+}
+
+/// Where a [_Panel] is, and what its detector told it.
+class _PanelState {
+  _PanelState({this.reach = double.infinity});
+
+  /// How far the panel can be moved from rest, either way.
+  final double reach;
+
+  final scroll = ScrollController();
+
+  /// How far below rest the panel is.
+  double offset = 0;
+
+  /// The `willScroll` of every drag end.
+  final ends = <bool>[];
+}
+
+/// A list in a panel that is dragged down from rest, like a sheet.
+class _Panel extends StatelessWidget {
+  const _Panel({
+    required this.state,
+    this.reportsOffset = false,
+    this.itemCount = 100,
+    this.up,
+  });
+
+  final _PanelState state;
+
+  /// Whether the panel tells its detector where it is, rather than leaving it
+  /// to follow the pointer.
+  final bool reportsOffset;
+  final int itemCount;
+  final ScrollDragHandoff? up;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 300,
+          height: 300,
+          child: ScrollDragDetector(
+            up: up,
+            down: ScrollDragHandoff.gestureStart,
+            verticalOffsetFromRest: reportsOffset ? () => state.offset : null,
+            onVerticalDragUpdate: (details, _) {
+              final next = state.offset + details.primaryDelta!;
+              state.offset = next.clamp(
+                up == null ? 0.0 : -state.reach,
+                state.reach,
+              );
+            },
+            onVerticalDragEnd: (_, willScroll) => state.ends.add(willScroll),
+            child: ListView.builder(
+              controller: state.scroll,
+              itemExtent: 40,
+              itemCount: itemCount,
+              itemBuilder: (context, index) => const SizedBox(),
+            ),
+          ),
+        ),
       ),
     );
   }

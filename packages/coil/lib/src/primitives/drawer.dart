@@ -475,16 +475,13 @@ class _CoilDrawerState extends State<CoilDrawer>
     with SingleFixedTickerProviderStateMixin {
   /// Where the content is: 0 covers both panels, 1 shows [CoilDrawer.start]
   /// and -1 [CoilDrawer.end], in fractions of the panel width.
-  late final _position =
-      SingleMotionController(
-          motion: const Motion.instant(),
-          vsync: this,
-          initialValue: _targetOf(widget.open),
-          velocityTracking: const VelocityTracking.off(),
-          debugLabel: 'CoilDrawer.position',
-        )
-        ..addStatusListener(_onStatus)
-        ..addListener(_updateHold);
+  late final _position = SingleMotionController(
+    motion: const Motion.instant(),
+    vsync: this,
+    initialValue: _targetOf(widget.open),
+    velocityTracking: const VelocityTracking.off(),
+    debugLabel: 'CoilDrawer.position',
+  )..addStatusListener(_onStatus);
 
   final _startScope = FocusScopeNode(debugLabel: 'CoilDrawer.start');
   final _endScope = FocusScopeNode(debugLabel: 'CoilDrawer.end');
@@ -525,16 +522,11 @@ class _CoilDrawerState extends State<CoilDrawer>
   /// drag back to a scrollable at.
   double _dragOrigin = 0;
 
-  /// Whether a drag has moved this drawer away from [_dragOrigin]; while it
-  /// has, the drawer keeps the drag in both directions
-  /// ([ScrollDragMode.dragFirst]).
-  bool _holdsDrag = false;
-
   /// Whether the drag this drawer's detector reads came out of a
   /// scrollable, and whether the drag moving this drawer did.
   ///
-  /// Only those need holding: a drag that started outside any scrollable
-  /// never hands over to one.
+  /// Only those are held away from [_dragOrigin] (see [_heldOffset]): a drag
+  /// that started outside any scrollable never hands over to one.
   bool _dragFromScroll = false;
   bool _holdingScroll = false;
 
@@ -766,58 +758,36 @@ class _CoilDrawerState extends State<CoilDrawer>
     return _panel(edge) != null && _dragFor(edge) == CoilDrawerDrag.anywhere;
   }
 
-  /// How a drag in that physical direction is routed between a scrollable
-  /// in the content and this drawer, or the enclosing one.
-  ///
-  /// While a drag holds a drawer away from where it found it, it keeps the
-  /// drag both ways, the way a sheet dragged down keeps a drag back up
-  /// until it is at the top again: a scrollable under the finger takes over
-  /// only once the drawer is back there.
-  ScrollDragMode _modeFor({required bool physicalRight}) {
-    for (_CoilDrawerState? drawer = this; drawer != null;) {
-      if (drawer._holdsDrag) return ScrollDragMode.dragFirst;
-      drawer = drawer._parent;
-    }
-    return _restingModeFor(physicalRight: physicalRight);
-  }
-
-  /// [_modeFor] while no drag holds this drawer or an enclosing one.
-  ScrollDragMode _restingModeFor({required bool physicalRight}) {
+  /// When a scrollable in the content hands a drag in that physical
+  /// direction over to this drawer, or the enclosing one, to move it from
+  /// where it rests; null if neither moves that way.
+  ScrollDragHandoff? _handoffFor({required bool physicalRight}) {
     if (_uses(physicalRight: physicalRight)) {
       // From rest, only a drag that starts at the scrollable's edge opens
       // the drawer, so flicking back through a carousel never does.
       return _position.value == 0 && widget.open == null
-          ? ScrollDragMode.boundaryStart
-          : ScrollDragMode.scrollFirst;
+          ? ScrollDragHandoff.gestureStart
+          : ScrollDragHandoff.continuous;
     }
-    return _parent?._restingModeFor(physicalRight: physicalRight) ??
-        ScrollDragMode.none;
+    return _parent?._handoffFor(physicalRight: physicalRight);
   }
 
-  /// Updates [_holdsDrag] as the drawer moves, and rebuilds the drag
-  /// detectors that route by it (this one and the nested drawers') when
-  /// it changes.
-  void _updateHold() {
-    final holds = _dragging && _holdingScroll && _position.value != _dragOrigin;
-    if (holds == _holdsDrag) return;
-    _holdsDrag = holds;
-    void rebuild() {
-      void mark(_CoilDrawerState drawer) {
-        if (!drawer.mounted) return;
-        drawer.setState(() {});
-        drawer._children.forEach(mark);
+  /// How far a drag out of a scrollable has moved this drawer, or an
+  /// enclosing one, from where it found it: positive to the right.
+  ///
+  /// While it has, the drawer keeps the drag on the way back, the way a
+  /// sheet dragged down keeps a drag back up until it is at the top again:
+  /// a scrollable under the finger takes over only once the drawer is back
+  /// there.
+  double _heldOffset() {
+    for (_CoilDrawerState? drawer = this; drawer != null;) {
+      if (drawer._dragging && drawer._holdingScroll) {
+        final moved = drawer._position.value - drawer._dragOrigin;
+        if (moved != 0) return drawer._startIsLeft ? moved : -moved;
       }
-
-      mark(this);
+      drawer = drawer._parent;
     }
-
-    // Drag updates can arrive from scroll notifications during layout.
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => rebuild());
-    } else {
-      rebuild();
-    }
+    return 0;
   }
 
   void _onDragStart({required bool fromScroll}) {
@@ -864,7 +834,6 @@ class _CoilDrawerState extends State<CoilDrawer>
         : _targetOf(widget.open);
     _dragOrigin = _targetOf(widget.open);
     _position.value = position;
-    _updateHold();
   }
 
   void _move(double dx) {
@@ -890,7 +859,6 @@ class _CoilDrawerState extends State<CoilDrawer>
   void _end(double velocity) {
     if (!_dragging) return;
     _dragging = false;
-    _updateHold();
     final side = _dragSide;
     _dragSide = 0;
     final position = _position.value;
@@ -947,9 +915,8 @@ class _CoilDrawerState extends State<CoilDrawer>
           _uses(physicalRight: true) ||
           _uses(physicalRight: false) ||
           (_parent != null &&
-              (_parent!._modeFor(physicalRight: true) != ScrollDragMode.none ||
-                  _parent!._modeFor(physicalRight: false) !=
-                      ScrollDragMode.none));
+              (_parent!._handoffFor(physicalRight: true) != null ||
+                  _parent!._handoffFor(physicalRight: false) != null));
       // Its own layer, so a slide or a drag moves it without repainting
       // the page every frame.
       final content = RepaintBoundary(
@@ -957,10 +924,9 @@ class _CoilDrawerState extends State<CoilDrawer>
         child: _CoilDrawerScope(state: this, child: widget.child),
       );
       return ScrollDragDetector(
-        up: ScrollDragMode.none,
-        down: ScrollDragMode.none,
-        left: _modeFor(physicalRight: false),
-        right: _modeFor(physicalRight: true),
+        left: _handoffFor(physicalRight: false),
+        right: _handoffFor(physicalRight: true),
+        horizontalOffsetFromRest: _heldOffset,
         onHorizontalDragStart: anyDrag
             ? (_, fromScroll) => _onDragStart(fromScroll: fromScroll)
             : null,

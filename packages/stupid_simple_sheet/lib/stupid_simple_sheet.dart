@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:motor/motor.dart';
@@ -137,7 +139,7 @@ class StupidSimpleSheetRoute<T> extends PopupRoute<T>
 
 class _RelativeGestureDetector extends StatefulWidget {
   const _RelativeGestureDetector({
-    required this.dragFromTrailingEdge,
+    required this.offsetFromOpen,
     required this.dragHandoff,
     required this.onRelativeDragStart,
     required this.onRelativeDragUpdate,
@@ -146,7 +148,11 @@ class _RelativeGestureDetector extends StatefulWidget {
     required this.child,
   });
 
-  final bool dragFromTrailingEdge;
+  /// How far the sheet is below fully open, as a fraction of its height.
+  ///
+  /// While it is, a drag from scrolling content moves the sheet back up
+  /// before the content scrolls.
+  final ValueGetter<double> offsetFromOpen;
   final SheetDragHandoff dragHandoff;
   final VoidCallback onRelativeDragStart;
   // ignore: avoid_positional_boolean_parameters
@@ -170,15 +176,11 @@ class _RelativeGestureDetectorState extends State<_RelativeGestureDetector> {
   @override
   Widget build(BuildContext context) {
     return ScrollDragDetector(
-      up: widget.dragFromTrailingEdge
-          ? ScrollDragMode.dragFirst
-          : ScrollDragMode.none,
       down: switch (widget.dragHandoff) {
-        SheetDragHandoff.gestureStart => ScrollDragMode.boundaryStart,
-        SheetDragHandoff.continuous => ScrollDragMode.scrollFirst,
+        SheetDragHandoff.gestureStart => ScrollDragHandoff.gestureStart,
+        SheetDragHandoff.continuous => ScrollDragHandoff.continuous,
       },
-      left: ScrollDragMode.none,
-      right: ScrollDragMode.none,
+      verticalOffsetFromRest: widget.offsetFromOpen,
       onVerticalDragStart: (details, _) {
         _referenceHeight = SheetDismissalTransition.referenceHeightOf(
           context,
@@ -443,8 +445,13 @@ mixin StupidSimpleSheetTransitionMixin<T> on PopupRoute<T> {
         child: _RelativeGestureDetector(
           dismissalMode: dismissalMode,
           dragHandoff: dragHandoff,
-          dragFromTrailingEdge: (_animationTargetValue ?? animation.value) <
-              effectiveSnappingConfig.maxExtent,
+          // Where the sheet is headed counts, so that one springing past
+          // fully open on its way there is not held back.
+          offsetFromOpen: () => math.max(
+            0,
+            effectiveSnappingConfig.maxExtent -
+                (_animationTargetValue ?? animation.value),
+          ),
           onRelativeDragStart: () => _handleDragStart(context),
           onRelativeDragUpdate: (relativeDelta, referenceHeight, wouldScroll) =>
               _handleDragUpdate(

@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scroll_drag_detector/scroll_drag_detector.dart';
 
-const _noDrag = ScrollDragMode.none;
 const _transparent = Color(0x00000000);
 
 /// Drags like a finger does, over many frames, and lets everything settle.
@@ -33,10 +32,6 @@ void main() {
     Widget page({required bool excluding}) => Directionality(
           textDirection: TextDirection.ltr,
           child: ScrollDragDetector(
-            up: _noDrag,
-            down: _noDrag,
-            left: _noDrag,
-            right: _noDrag,
             onHorizontalDragUpdate: (_, __) => detectorUpdates++,
             child: ColoredBox(
               color: _transparent,
@@ -121,10 +116,9 @@ void main() {
       Directionality(
         textDirection: TextDirection.ltr,
         child: ScrollDragDetector(
-          up: ScrollDragMode.dragFirst,
-          down: ScrollDragMode.boundaryStart,
-          left: _noDrag,
-          right: _noDrag,
+          down: ScrollDragHandoff.gestureStart,
+          // A sheet that is below where it rests.
+          verticalOffsetFromRest: () => 100,
           onVerticalDragStart: (_, didScroll) => starts.add(didScroll),
           onVerticalDragUpdate: (_, wouldScroll) => updates.add(wouldScroll),
           child: Row(
@@ -187,10 +181,6 @@ void main() {
     Widget page({required bool excluding}) => Directionality(
           textDirection: TextDirection.ltr,
           child: ScrollDragDetector(
-            up: _noDrag,
-            down: _noDrag,
-            left: _noDrag,
-            right: _noDrag,
             onHorizontalDragUpdate: (details, _) => horizontal.add(details),
             onVerticalDragUpdate: (details, _) => vertical.add(details),
             child: ColoredBox(
@@ -252,16 +242,8 @@ void main() {
       Directionality(
         textDirection: TextDirection.ltr,
         child: ScrollDragDetector(
-          up: _noDrag,
-          down: _noDrag,
-          left: _noDrag,
-          right: _noDrag,
           onVerticalDragUpdate: (_, __) => outer++,
           child: ScrollDragDetector(
-            up: _noDrag,
-            down: _noDrag,
-            left: _noDrag,
-            right: _noDrag,
             onVerticalDragUpdate: (_, __) => inner++,
             child: Row(
               children: [
@@ -276,10 +258,6 @@ void main() {
                 Expanded(
                   child: ExcludeScrollDrag(
                     child: ScrollDragDetector(
-                      up: _noDrag,
-                      down: _noDrag,
-                      left: _noDrag,
-                      right: _noDrag,
                       onVerticalDragUpdate: (_, __) => deepest++,
                       child: const SizedBox.expand(
                         key: nestedKey,
@@ -323,10 +301,6 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: ScrollDragDetector(
-            up: _noDrag,
-            down: _noDrag,
-            left: _noDrag,
-            right: _noDrag,
             onHorizontalDragUpdate: horizontal == null
                 ? null
                 : (details, _) => horizontal.add(details),
