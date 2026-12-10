@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:turns/markdown.dart';
@@ -138,6 +140,44 @@ void main() {
         expect(completeMarkdown(r'a \*b'), r'a \*b');
       },
     );
+
+    test('a reply streamed a character at a time never shows a block or a '
+        'raw marker the finished reply does not have', () {
+      const reply =
+          '## Plan\n'
+          'Ship it *now*, with **bold**, `code`, ~~old~~ and '
+          '[docs](https://pub.dev).\n'
+          '- pin the prompt\n'
+          '- stream it\n'
+          '\n'
+          '| Step | Status |\n'
+          '|---|:-:|\n'
+          '| Pin | done |\n'
+          '\n'
+          '> Quoted\n'
+          '\n'
+          '1. first';
+      List<String> blocks(List<md.Node> nodes) => [
+        for (final node in nodes)
+          if (node is md.Element) node.tag,
+      ];
+      final finished = blocks(parseMarkdown(reply));
+      for (var i = 1; i < reply.length; i++) {
+        final prefix = reply.substring(0, i);
+        final nodes = parseMarkdown(completeMarkdown(prefix));
+        final shown = blocks(nodes);
+        expect(
+          finished.take(shown.length),
+          shown,
+          reason: 'blocks of ${jsonEncode(prefix)}',
+        );
+        expect(
+          nodes.map((node) => node.textContent).join(),
+          isNot(contains(RegExp(r'[#*`~\[\]|>]'))),
+          reason: 'text of ${jsonEncode(prefix)}',
+        );
+      }
+    });
   });
 
   group('latexMathSyntaxes', () {

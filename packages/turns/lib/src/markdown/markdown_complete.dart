@@ -1,23 +1,30 @@
 /// @docImport 'package:turns/markdown.dart';
 library;
 
-/// Returns a copy of [source] with unfinished inline markdown closed.
+/// Returns a copy of [source] with unfinished markdown closed or held back.
 ///
 /// Use this while text is streaming so `"the **key ide"` renders bold instead
-/// of flashing raw asterisks. Only the last block (after the last blank line)
-/// is repaired, and open code fences are left unchanged:
+/// of flashing raw asterisks, and a half-written line never shows as a block
+/// it won't be. Only the last block (after the last blank line) is repaired,
+/// and open code fences are left unchanged:
 ///
 /// - Unclosed `**`, `~~`, and `*` (excluding list markers and spaced stars)
 ///   close innermost first, before any trailing spaces.
 /// - Unclosed inline code spans close with matching backticks.
-/// - Incomplete links such as `[text](http` close with `)`.
+/// - Incomplete links such as `[text](http` close with `)`, and a link's
+///   text shows without its brackets until its `](` arrives.
 /// - Trailing markers with no content after them yet are dropped, so
-///   `"the **"` becomes `"the"`.
+///   `"the **"` becomes `"the"`, and so is a lone trailing `~`.
+/// - A last line that is only a marker yet waits for its text: a list or
+///   quote marker, a heading's `#`s, or the `-` or `=` that would otherwise
+///   underline the paragraph above into a heading for a moment.
+/// - A table waits until its delimiter row is whole, so its header never
+///   shows as a line of pipes.
 String completeMarkdown(String source) {
   if (_fenceCount(source).isOdd) return source;
   final blockStart = _lastBlockStart(source);
   final head = source.substring(0, blockStart);
-  var block = source.substring(blockStart);
+  var block = _holdUnfinishedLines(source.substring(blockStart));
 
   final open = <({String marker, int at})>[];
   final drop = <int>[];
@@ -103,8 +110,58 @@ String completeMarkdown(String source) {
   final trimmed = block.trimRight();
   final trailing = block.substring(trimmed.length);
   var body = trimmed;
-  if (RegExp(r'\[[^\]\n]*\]\([^)\s]*$').hasMatch(body)) body = '$body)';
+  if (RegExp(r'\[[^\]\n]*\]\([^)\s]*$').hasMatch(body)) {
+    body = '$body)';
+  } else {
+    body = _holdLinkText(body);
+  }
+  body = body.replaceFirst(_loneTilde, '');
   return '$head$body$closers$trailing';
+}
+
+/// A line that is only a marker so far.
+final _bareMarker = RegExp(
+  r'^[ \t]*(?:[-=*_+]+|#{1,6}|\d{1,9}[.)]?|>)[ \t]*$',
+);
+
+/// A line that starts a table row, and a table's delimiter row.
+final _pipeRow = RegExp(r'^ {0,3}\|');
+final _delimiterRow = RegExp(
+  r'^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$',
+);
+
+/// A `~` that may yet become `~~`.
+final _loneTilde = RegExp(r'(?<!~)~$');
+
+/// Drops the lines of [block] that can't show as what they will be yet: a
+/// last line that is only a marker, and a table before its delimiter row is
+/// whole.
+String _holdUnfinishedLines(String block) {
+  final lines = block.split('\n');
+  if (_bareMarker.hasMatch(lines.last)) lines.removeLast();
+  for (var i = 0; i < lines.length; i++) {
+    if (!_pipeRow.hasMatch(lines[i])) continue;
+    if (i > 0 && _pipeRow.hasMatch(lines[i - 1])) continue;
+    // A row ends at its newline, so the delimiter is whole once a line
+    // follows it.
+    final whole = i + 2 < lines.length && _delimiterRow.hasMatch(lines[i + 1]);
+    if (!whole) {
+      lines.removeRange(i, lines.length);
+      break;
+    }
+  }
+  return lines.join('\n');
+}
+
+/// Shows a link's text without its brackets until its `](` arrives, so
+/// `"see [the do"` reads `"see the do"`, not a stray `[`.
+String _holdLinkText(String body) {
+  final open = RegExp(r'!?\[([^\[\]\n]*)\]?$').firstMatch(body);
+  if (open == null) return body;
+  if (open.start > 0 && body[open.start - 1] == r'\') return body;
+  // Inside a code span, a bracket is code.
+  if ('`'.allMatches(body.substring(0, open.start)).length.isOdd) return body;
+  return body.replaceRange(open.start, open.end, open[1]!);
 }
 
 int _fenceCount(String source) => RegExp(
