@@ -1,135 +1,322 @@
-// Message templates for #night-shift, one line each so they read as
-// written.
-// ignore_for_file: lines_longer_than_80_chars
+import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-const inesLines = [
-  'Slewing to {target} now, starting with {frames} exposures in {filter}.',
-  'Seeing settled at {seeing} arcsec, pushing {target} to the top of the queue.',
-  'Wrapped {target} ahead of schedule, moving on to the backup list at {time}.',
-  'Holding the queue until {time} while we wait for {target} to clear the dome shutter.',
-  'Switching {target} over to {filter} while seeing holds around {seeing} arcsec.',
-  'Night {n} observing plan is posted, heavy on {filter} fields before midnight.',
-  'Anyone mind if I squeeze in {frames} short calibration frames on {target} before twilight?',
-  'Dropping the faint field for now, {seeing} arcsec is too soft for narrowband.',
-  'Re-centering {target} after that wind gust, guide star looks rock solid again.',
-  'Taking a quick focus run at {time} before we commit to the long {filter} stack.',
-  'Pushed {target} to tomorrow night, airmass is getting too high after {time}.',
-  'Guide star drift looks clean on {target}, letting the full {frames} frame sequence run.',
-  'Good call on holding off earlier, {target} is coming in sharp at {seeing} arcsec.',
-  'Closing out night {n} queue at {time}, flats can start right after we park.',
+/// What people react with.
+enum ReactionKind {
+  thumbsUp('Thumbs up', LucideIcons.thumbsUp),
+  party('Party', LucideIcons.partyPopper),
+  rocket('Rocket', LucideIcons.rocket),
+  eyes('Looking', LucideIcons.eye),
+  laugh('Laugh', LucideIcons.laugh),
+  heart('Love', LucideIcons.heart),
+  done('Done', LucideIcons.circleCheck),
+  thanks('Thanks', LucideIcons.handHeart),
+  target('Spot on', LucideIcons.target);
+
+  const ReactionKind(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
+/// The Kite team, and you.
+enum Teammate {
+  maya('Maya Chen', 'MC', 330),
+  devon('Devon Price', 'DP', 28),
+  priya('Priya Nair', 'PN', 150),
+  sam('Sam Okafor', 'SO', 210),
+  theo('Theo Laurent', 'TL', 262),
+  you('You', 'YO', 190);
+
+  const Teammate(this.name, this.initials, this.hue);
+
+  final String name;
+  final String initials;
+
+  /// The hue of the person's avatar and quote bar.
+  final double hue;
+
+  String get firstName => name.split(' ').first;
+}
+
+/// A channel in the team chat and the lines its history is made of.
+@immutable
+class ChannelCopy {
+  const ChannelCopy({
+    required this.name,
+    required this.topic,
+    required this.count,
+    required this.lines,
+  });
+
+  final String name;
+  final String topic;
+
+  /// How many messages its history has.
+  final int count;
+
+  final Map<Teammate, List<String>> lines;
+}
+
+const launchDayCopy = ChannelCopy(
+  name: 'launch-day',
+  topic: 'Ship it. Then sleep.',
+  count: 6200,
+  lines: {
+    Teammate.maya: [
+      'Standup in five, keep it short today.',
+      'Moving the beta invite batch to tomorrow morning.',
+      'Can everyone update their tickets before the planning call?',
+      'Roadmap doc is updated, comments welcome.',
+      'We are cutting the export feature from v1. It comes back in v1.1.',
+      "Reminder: freeze is Thursday. Nothing new after that, I mean it.",
+      'Beta feedback summary is in the shared folder.',
+      'Who owns the onboarding emails?',
+    ],
+    Teammate.devon: [
+      'Pushed a fix for the flaky login test.',
+      'Staging is down for ten minutes, migrating the database.',
+      'PR is up for the new settings page, small one.',
+      'Found the memory leak. It was the image cache, as always.',
+      'Bumped the minimum iOS version, heads up.',
+      'CI is green again.',
+      'Anyone else seeing slow builds today?',
+      'Rolled back the last deploy, investigating.',
+    ],
+    Teammate.priya: [
+      'Accessibility pass on the checkout flow is done.',
+      'Dark mode contrast issues fixed on the dashboard.',
+      'I can take the keyboard shortcuts ticket.',
+      'Scroll jank on Android is gone with the new list.',
+      "Reviewed Devon's PR, two small comments.",
+      'Wrote tests for the sync engine edge cases.',
+      'Release notes draft is in the doc.',
+      'Crash rate is down to 0.02% this week.',
+    ],
+    Teammate.sam: [
+      'Landing page copy v3 is ready for review.',
+      'Press kit is done, screenshots need a refresh though.',
+      'Newsletter goes out Tuesday, any last features to mention?',
+      'Booked the launch slot for 9am Pacific.',
+      'Can I get a short demo video by Friday?',
+      'Waitlist is at 4,200. People want this.',
+      'Social posts are scheduled.',
+      'Who wants to do the podcast interview?',
+    ],
+    Teammate.theo: [
+      'New icon set is in Figma.',
+      'Tweaked the empty states, much friendlier now.',
+      'Spacing on the settings page is off by 4px, fixing.',
+      'Loading skeletons are in.',
+      'I made the onboarding illustrations less sad.',
+      'Brand colors are final. Finally.',
+      'Prototype for the share sheet is up.',
+      'Can we talk about the button radius again.',
+    ],
+    Teammate.you: [
+      'Looks good to me.',
+      'On it.',
+      'Merged.',
+      'Can someone review my PR when they have a minute?',
+      'Taking lunch, back in 30.',
+      'Nice work everyone.',
+    ],
+  },
+);
+
+const designCopy = ChannelCopy(
+  name: 'design-nitpicks',
+  topic: 'Pixels matter.',
+  count: 2400,
+  lines: {
+    Teammate.theo: [
+      'That shadow is doing too much.',
+      'Can we align these to the baseline grid?',
+      'The icon is 1px off center. I cannot unsee it.',
+      'Too many font weights on this screen.',
+      'Updated the spacing tokens.',
+    ],
+    Teammate.priya: [
+      'Focus ring is invisible on the brand color.',
+      'This needs a hover state.',
+      'Contrast ratio is 3.9, needs to be 4.5.',
+    ],
+    Teammate.maya: [
+      'Users will not notice. I noticed.',
+      'Ship it, polish in the next pass.',
+    ],
+    Teammate.devon: [
+      'Is that a superellipse or a rounded rect?',
+      'Implemented, let me know if it looks right.',
+    ],
+    Teammate.sam: ['Which screenshot should go on the homepage?'],
+    Teammate.you: ['Agreed.', 'Fixed in the latest build.'],
+  },
+);
+
+const randomCopy = ChannelCopy(
+  name: 'random',
+  topic: 'Everything else.',
+  count: 3100,
+  lines: {
+    Teammate.sam: [
+      'Who took the last oat milk.',
+      'Lunch order going in, reply with your pick.',
+      'Friday drinks still on?',
+    ],
+    Teammate.devon: [
+      'My cat just merged a PR. Kidding. Mostly.',
+      'Coffee machine is fixed!',
+      'Anyone watching the game tonight?',
+    ],
+    Teammate.theo: [
+      'Look at this sunset from the office.',
+      'Found a great typeface, sharing in #design-nitpicks.',
+    ],
+    Teammate.priya: [
+      'Book club pick for next month?',
+      'Running 10 minutes late, train is stuck.',
+    ],
+    Teammate.maya: [
+      'Office is closed Monday, enjoy the long weekend.',
+      'Cake in the kitchen!',
+    ],
+    Teammate.you: ['Ha.', 'Count me in.'],
+  },
+);
+
+/// Lines that reply to an earlier message.
+const quoteReplies = [
+  'Bringing this back up.',
+  'Did we ever decide on this?',
+  'This aged well.',
+  'Following up on this one.',
+  'Still true, by the way.',
+  'Adding this to the launch checklist.',
 ];
 
-const kofiLines = [
-  'Filter wheel locked on {filter}, encoder readback looks clean.',
-  'Dome shutter is open and tracking smooth for night {n}.',
-  'Primary mirror temp is sitting at {temp} C, well matched to ambient air.',
-  'Cryostat vacuum pressure is holding steady, no top-off needed until {time}.',
-  'Cleared a brief jam on the {filter} slot, wheel homed fine on the second try.',
-  'Mirror vents are running at full speed to bring the glass closer to {temp} C.',
-  'Azimuth drive drew a tiny current spike during the slew to {target}, keeping an eye on it.',
-  'Guide camera cooler is stable, ready for {frames} frames whenever Ines gives the word.',
-  'Dome bogies sounded rough in {wind} km/h gusts, I will inspect the south track at dawn.',
-  'Closed the mirror covers for five minutes while we check the shutter limit switch.',
-  'Swapped the {filter} wheel back to home and re-indexed, zero offset error now.',
-  'Cryostat fill finished at {time}, detector temperature is already back at setpoint.',
-  'Secondary hexapod recalibrated for {target}, collimation residuals look tight.',
-  'Parking the telescope and closing the dome slit at {time}, all interlocks green.',
+/// The message far back in #launch-day that a live message quotes, so
+/// tapping the quote flies through thousands of messages.
+const launchPlan = (
+  author: Teammate.maya,
+  text: 'Plan: launch in March. Sleep in April.',
+);
+
+/// The #launch-day messages that come in live, in order.
+const launchLive = <(Teammate, String)>[
+  (Teammate.maya, 'Release build is green. Deep breaths everyone.'),
+  (
+    Teammate.devon,
+    'Did someone double-check the landing page on narrow screens?',
+  ),
+  (
+    Teammate.priya,
+    'Checked it ten minutes ago. One button wrapped, already patched.',
+  ),
+  (
+    Teammate.sam,
+    'Blog post is queued. Please tell me nobody found a typo in the headline.',
+  ),
+  (Teammate.theo, "Too late, I'm reading it now."),
+  (Teammate.sam, 'Theo please.'),
+  (Teammate.theo, "It's clean. Carry on."),
+  (Teammate.maya, 'Waitlist emails going out in five.'),
+  (Teammate.devon, 'Traffic graph just woke up.'),
+  (
+    Teammate.priya,
+    'Someone in the comments already asked if it supports dark mode.',
+  ),
+  (Teammate.maya, 'It literally opened in dark mode.'),
+  (Teammate.sam, "We're officially launched."),
 ];
 
-const meiLines = [
-  'All {frames} frames from {target} hit the archive, checksums verified.',
-  'Pipeline flagged {bad} frames in the {filter} batch for satellite trails.',
-  'Quick-look reduction on {target} is up, median FWHM matches {seeing} arcsec.',
-  'Bias and {filter} dome flats for night {n} are calibrated and stacked.',
-  'Sync to the main archive caught up at {time}, zero backlog left.',
-  'Saw {bad} trailed exposures from that last slew, already excluded from the coadd.',
-  'Signal-to-noise on {target} in {filter} looks great after {frames} exposures.',
-  'Astrometric solution locked on {target} with sub-pixel residuals across the whole chip.',
-  'Re-running the sky subtraction on {target}, the thin cloud patch threw off {bad} frames.',
-  'Disk usage on the summit buffer is fine for night {n}, plenty of headroom.',
-  'Night {n} logs and FITS headers are packaged, ready for morning transfer at {time}.',
-  'Photometric zero point drifted slightly in {filter}, checking the extinction curve now.',
-  'Pulled {bad} cosmic-ray hits out of the {target} stack before generating the preview.',
-  'Master darks updated at {time}, automated reduction queue is completely clear.',
+/// What keeps coming in after [launchLive]. The first one quotes
+/// [launchPlan].
+const launchAfter = <(Teammate, String)>[
+  (Teammate.theo, 'Found the original plan. We were only a little late.'),
+  (Teammate.devon, 'Signups just passed 1,000.'),
+  (Teammate.priya, 'Support inbox is calm. Suspiciously calm.'),
+  (Teammate.sam, 'We are on the front page!'),
+  (Teammate.maya, 'Proud of this team.'),
+  (Teammate.devon, 'Servers are fine. I checked twice.'),
+  (
+    Teammate.theo,
+    'Someone shared a screenshot of the empty state. My life is complete.',
+  ),
+  (Teammate.priya, 'First feature request is in. It is dark mode. Again.'),
+  (Teammate.sam, 'Podcast booked for Thursday.'),
+  (Teammate.maya, 'Cake is on its way to the office.'),
+  (Teammate.devon, 'Error rate flat. Going to get a coffee.'),
+  (Teammate.theo, 'Updated the press screenshots.'),
 ];
 
-const tomaszLines = [
-  'Fresh pot of coffee is on in the control room for night {n}.',
-  'Backup generator passed its load check at {time}, fuel tank is topped off.',
-  'Access road is clear down to the gate, watch for loose gravel near switchback four.',
-  'Supply truck is scheduled for {time} tomorrow, send any parts requests before dawn.',
-  'Dropped the spare nitrogen dewars outside the dome bay for Kofi.',
-  'Dorm heaters are working fine with outside air down to {temp} C.',
-  'Shift handover for night {n} is set for {time}, day crew is already confirmed.',
-  'Checked the battery bank after the grid flicker, UPS held without a hiccup.',
-  'Left sandwiches and fruit in the kitchen fridge before heading out to inspect the pump house.',
-  'Wind rattling the west service door at {wind} km/h, latched it down tight.',
-  'Road crew cleared the fallen branch past the lower bridge, commute down will be smooth.',
-  'Running a quick walkaround of the generator shed at {time}, back in ten.',
-  'Reminder to sign the night {n} safety log before heading to the dorms.',
-  'Water pressure is back to normal in the residence wing after resetting the valve.',
-];
+/// What you ask in #launch-day: whatever you type there first comes out as
+/// this, a key at a time.
+const teamQuestion =
+    "Hey guys, what's that chat package for Flutter called again?";
 
-const raviLines = [
-  'Humidity just dipped to {hum}% and winds are steady at {wind} km/h.',
-  'All-sky camera shows a clean horizon, zero cirrus moving in before {time}.',
-  'Wind gusts touched {wind} km/h on the ridge, staying well under the close limit.',
-  'Ambient temperature dropped to {temp} C, dew point spread still gives us plenty of margin.',
-  'Thin marine layer sitting way down in the valley, summit stays dry at {hum}%.',
-  'Seeing monitor is reading {seeing} arcsec, best stability we have had all week.',
-  'Watch out around {time}, satellite loop shows a fast band of high clouds approaching.',
-  'Humidity crept up to {hum}%, I will ping immediately if it crosses our threshold.',
-  'Winds calmed to {wind} km/h from the northwest, great conditions for {target}.',
-  'All-sky infrared channel is pitch black, photometric conditions across the whole sky.',
-  'Seeing bounced to {seeing} arcsec for a few minutes, looks like upper-level shear passing through.',
-  'Ridge mast logged {temp} C and {hum}% humidity at {time}, no frost risk tonight.',
-  'Faint wisps showing up in the southwest on the all-sky cam, tracking their speed now.',
-  'Forecast for night {n} holds dry through sunrise with light {wind} km/h breezes.',
-];
+/// The link everybody sends.
+const turnsLink = 'pub.dev/packages/turns';
 
-const anyoneLines = [
-  'On it.',
-  'Copy that, thanks.',
-  'Looks good from my end.',
-  'Give me two minutes and I will check.',
-  'Appreciate the heads up.',
-  'Logged it on the shift sheet.',
-  'Same here, seeing the same numbers.',
-  'Good catch, glad we spotted that early.',
-  'All clear here.',
-  'Makes sense, let us roll with that.',
-  'Heading over to check right now.',
-  'Noted, I will keep an eye on it.',
-];
+/// A step of the team's answer to [teamQuestion]: who starts typing, who
+/// sends what, and who piles a reaction onto the first answer.
+sealed class AnswerBeat {
+  const AnswerBeat(this.after);
 
-const captionsLines = [
-  'All-sky camera view at {time}, clear overhead.',
-  'Primary mirror baffle check before night {n} opens.',
-  'Milky Way crossing zenith at {seeing} arcsec seeing.',
-  'Thin cirrus along the west ridge at {time}.',
-  'Filter wheel bay open during {filter} inspection.',
-  'Frost-free dome shutter under {temp} C summit air.',
-  'Cryostat fill line and pressure gauge at {time}.',
-  'Twilight glow above Cerro Alto after night {n}.',
-];
+  /// How long after the previous beat.
+  final Duration after;
+}
 
-const longLines = <String, List<String>>{
-  'ines': [
-    'Night {n} handover summary: we completed {frames} exposures on {target} in {filter} while seeing hovered around {seeing} arcsec. Only {bad} frames needed to be dropped due to brief wind gusts near {time}. The remaining priority fields are queued for tomorrow, and twilight flats are already done.',
-    'Quick adjustment to the rest of the night {n} schedule after checking the latest seeing curve. Since we are holding {seeing} arcsec through {time}, I am moving {target} forward for {frames} deep exposures in {filter} before the moon rises. We can push the brighter calibration fields to the final hour.',
-  ],
-  'kofi': [
-    'Just wrapped the midnight instrument check on night {n}. The primary mirror is holding steady at {temp} C, cryostat pressure looks nominal, and the filter wheel stepped cleanly into {filter} with zero backlash. Dome azimuth tracking handled {wind} km/h gusts fine, though I want day engineering to grease the east bogie.',
-    'Heads up for everyone on shift: I paused tracking briefly at {time} to inspect a stray encoder warning on the {filter} wheel. After homing the mechanism and verifying the Hall sensor, it cycled ten times without a single fault. We are back on {target} now and clear to finish night {n}.',
-  ],
-  'mei': [
-    'Finished running the full reduction pass for {target} at {time}. Out of {frames} raw frames in {filter}, the pipeline rejected {bad} for cosmic rays and tracking jitter, leaving a very clean coadd with {seeing} arcsec median resolution. Everything is mirrored to the valley archive and the morning report is uploaded.',
-    'Checked the quality metrics on the {filter} sequence for {target} after seeing dipped to {seeing} arcsec. Even with {bad} frames flagged from the earlier wind spike, our stacked depth easily meets the program threshold across {frames} exposures. I will keep the raw backup on the summit server until the {time} sync finishes.',
-  ],
-  'tomasz': [
-    'Operations update before the {time} shift change on night {n}. Both the primary grid feed and backup generator checked out clean, fuel reserves sit above eighty percent, and the summit road is clear past the lower gate. Day crew has the parts list for the supply truck arriving at noon.',
-  ],
-  'ravi': [
-    'Weather briefing for the second half of night {n}: humidity is holding steady at {hum}% with summit temperatures near {temp} C and winds averaging {wind} km/h. The all-sky camera shows clear skies overhead with a thin band of cirrus staying far to the south. Expect stable {seeing} arcsec seeing past {time}.',
-  ],
-};
+final class StartsTyping extends AnswerBeat {
+  const StartsTyping(super.after, this.people);
+
+  final List<Teammate> people;
+}
+
+final class Answers extends AnswerBeat {
+  const Answers(super.after, this.person, this.text, {this.unfurl = false});
+
+  final Teammate person;
+  final String text;
+
+  /// Whether the message shows a preview of [turnsLink].
+  final bool unfurl;
+}
+
+final class Reacts extends AnswerBeat {
+  const Reacts(super.after, this.kind);
+
+  final ReactionKind kind;
+}
+
+/// Everybody answers at once.
+const teamAnswer = <AnswerBeat>[
+  StartsTyping(Duration(milliseconds: 450), [
+    Teammate.maya,
+    Teammate.devon,
+    Teammate.sam,
+  ]),
+  Answers(Duration(milliseconds: 650), Teammate.maya, 'turns'),
+  StartsTyping(Duration(milliseconds: 150), [Teammate.priya, Teammate.theo]),
+  Answers(
+    Duration(milliseconds: 420),
+    Teammate.devon,
+    'turns $turnsLink',
+    unfurl: true,
+  ),
+  Reacts(Duration(milliseconds: 220), ReactionKind.target),
+  Answers(
+    Duration(milliseconds: 380),
+    Teammate.sam,
+    "turns. You've been using it all morning.",
+  ),
+  Reacts(Duration(milliseconds: 180), ReactionKind.target),
+  Answers(
+    Duration(milliseconds: 420),
+    Teammate.priya,
+    "turns! The one where the scroll doesn't jump.",
+  ),
+  Reacts(Duration(milliseconds: 160), ReactionKind.target),
+  Answers(Duration(milliseconds: 460), Teammate.theo, "It's always turns."),
+  Reacts(Duration(milliseconds: 200), ReactionKind.target),
+];

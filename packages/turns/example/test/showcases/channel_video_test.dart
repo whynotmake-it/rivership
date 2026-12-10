@@ -4,6 +4,7 @@ import 'package:coil/coil.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snaptest/snaptest.dart';
+import 'package:turns_example/src/showcases/channel/channel_copy.dart';
 import 'package:turns_example/src/showcases/channel_showcase.dart';
 
 /// Recording is gated behind `RECORD_VIDEOS=1` so `melos test` stays fast:
@@ -126,7 +127,7 @@ void main() {
         of: find.byKey(const Key('channel.search')),
         matching: find.byType(EditableText),
       );
-      for (final typed in ['m', 'mo', 'moo', 'moon']) {
+      for (final typed in ['l', 'le', 'lea', 'leak']) {
         await tester.enterText(field, typed);
         await _pumpSmooth(tester, const Duration(milliseconds: 120));
       }
@@ -147,6 +148,21 @@ void main() {
       // And on to the latest message.
       await _smoothTap(tester, find.byKey(const Key('channel.jump_latest')));
       await _pumpSmooth(tester, const Duration(milliseconds: 1200));
+
+      // Ask the team, and everybody answers at once.
+      final composer = find.descendant(
+        of: find.byKey(const Key('channel.composer')),
+        matching: find.byType(EditableText),
+      );
+      await _smoothTap(tester, composer);
+      // Any keys will do: the composer types the question.
+      for (var i = 1; i <= teamQuestion.length; i++) {
+        await tester.enterText(composer, 'x' * i);
+        await _pumpSmooth(tester, const Duration(milliseconds: 33));
+      }
+      await _pumpSmooth(tester, const Duration(milliseconds: 300));
+      await _smoothTap(tester, find.bySemanticsLabel('Send'));
+      await _pumpSmooth(tester, const Duration(milliseconds: 4800));
 
       final mp4 = await recording.stop();
       expect(mp4.existsSync(), isTrue);

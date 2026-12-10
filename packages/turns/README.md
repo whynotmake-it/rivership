@@ -147,9 +147,9 @@ final doc = session.update(streamedText, streaming: true);
       Pinned prompt, streaming markdown, and live scroll settings.
     </td>
     <td align="center" width="50%">
-      <img src="doc/channel_sections.gif" alt="Channel showcase with 5,000 messages, search jumping to matches, sticky day headers, and an unread divider" width="240" /><br />
-      <b>Channel (5,000 messages)</b><br />
-      Search that flies to every match, sticky days, and an unread divider.
+      <img src="doc/channel_sections.gif" alt="Team chat showcase with 6,000 messages: sticky day headers, search jumping to matches, an unread divider, and the whole team answering a question at once" width="240" /><br />
+      <b>Channel (6,000 messages)</b><br />
+      Search that flies to every match, sticky days, an unread divider, and a team that answers live.
     </td>
   </tr>
 </table>
