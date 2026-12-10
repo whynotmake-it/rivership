@@ -1,3 +1,7 @@
+## 1.0.0-dev.12
+
+ - **REFACTOR**(stupid_simple_sheet): drop the motor_widgets dependency (#476).
+
 ## 1.0.0-dev.11
 
 > Note: This release has breaking changes.
