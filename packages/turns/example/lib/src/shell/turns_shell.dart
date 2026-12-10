@@ -298,8 +298,8 @@ const turnsShowcases = <TurnsDemoEntry>[
     title: 'Channel',
     primitive: 'TurnScrollView.sectioned',
     description:
-        'A 5,000-message channel where search and quote taps jump straight '
-        'there.',
+        'A busy team chat, 6,000 messages deep, where search and quote taps '
+        'jump straight there.',
     glyph: TurnsGlyph.hash,
   ),
   TurnsDemoEntry(

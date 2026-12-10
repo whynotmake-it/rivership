@@ -4,10 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:turns_example/main.dart';
+import 'package:turns_example/src/showcases/channel/channel_copy.dart';
 import 'package:turns_example/src/showcases/channel/channel_data.dart';
 import 'package:turns_example/src/showcases/channel/channel_widgets.dart';
 
-final _history = ChannelHistory.instance;
+final _history = TeamChannel.launchDay;
 
 const _sizes = {'desktop': Size(1280, 820), 'phone': Size(390, 844)};
 
@@ -169,11 +170,11 @@ void main() {
         'search flies to each match in turn, across the whole history',
         (tester) async {
           await _openChannel(tester, size);
-          // Every message that mentions the moon, newest first, found
+          // Every message that mentions a leak, newest first, found
           // independently of the app.
           final expected = [
             for (final m in _history.messages.reversed)
-              if (m.text.toLowerCase().contains('moon')) m.id,
+              if (m.text.toLowerCase().contains('leak')) m.id,
           ];
           expect(expected.length, greaterThan(5));
 
@@ -186,7 +187,7 @@ void main() {
               of: find.byKey(const Key('channel.search')),
               matching: find.byType(EditableText),
             ),
-            'moon',
+            'leak',
           );
           await tester.testTextInput.receiveAction(TextInputAction.search);
           await _settle(tester, 3000);
@@ -213,38 +214,57 @@ void main() {
             );
           }
 
-          // And back to a newer one.
+          // And back to a newer one, further down.
           await tester.tap(find.byKey(const Key('channel.search_newer')));
           await _settle(tester, 3000);
-          final messages = _messages(tester);
-          expect(_onScreen(tester, messages[expected[2]]!), isTrue);
+          expect(_onScreen(tester, _messages(tester)[expected[2]]!), isTrue);
+
+          // The arrow keys point where the match is: down to a newer one,
+          // up to an older one.
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await _settle(tester, 3000);
+          expect(_onScreen(tester, _messages(tester)[expected[1]]!), isTrue);
+          expect(find.text('2 of ${expected.length}'), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await _settle(tester, 3000);
+          expect(_onScreen(tester, _messages(tester)[expected[2]]!), isTrue);
+          expect(find.text('3 of ${expected.length}'), findsOneWidget);
         },
       );
 
-      testWidgets('a sent message lands at the bottom, on screen', (
-        tester,
-      ) async {
-        await _openChannel(tester, size);
+      testWidgets(
+        'what you type first comes out as the question, and the whole team '
+        'answers it at the bottom',
+        (tester) async {
+          await _openChannel(tester, size);
 
-        final field = find.descendant(
-          of: find.byKey(const Key('channel.composer')),
-          matching: find.byType(EditableText),
-        );
-        await tester.tap(field);
-        await tester.enterText(field, 'Dome closed, see you tomorrow');
-        await tester.pump();
-        await tester.tap(find.bySemanticsLabel('Send'));
-        await _settle(tester, 3000);
+          final field = find.descendant(
+            of: find.byKey(const Key('channel.composer')),
+            matching: find.byType(EditableText),
+          );
+          await tester.tap(field);
+          await tester.enterText(field, 'Dome closed, see you tomorrow');
+          await tester.pump();
+          await tester.tap(find.bySemanticsLabel('Send'));
+          await _settle(tester, 3000);
 
-        final sent = find.descendant(
-          of: find.byType(MessageRow),
-          matching: find.text('Dome closed, see you tomorrow'),
-        );
-        expect(sent, findsOneWidget);
-        final rect = tester.getRect(sent);
-        expect(_onScreen(tester, rect), isTrue);
-        expect(rect.bottom, lessThanOrEqualTo(_listRect(tester).bottom));
-      });
+          Finder sent(String text) => find.descendant(
+            of: find.byType(MessageRow),
+            matching: find.text(text),
+          );
+          expect(sent(teamQuestion), findsOneWidget);
+          var rect = tester.getRect(sent(teamQuestion));
+          expect(_onScreen(tester, rect), isTrue);
+          expect(rect.bottom, lessThanOrEqualTo(_listRect(tester).bottom));
+
+          await _settle(tester, 5000);
+          final last = sent("It's always turns.");
+          expect(last, findsOneWidget);
+          rect = tester.getRect(last);
+          expect(_onScreen(tester, rect), isTrue);
+          expect(rect.bottom, lessThanOrEqualTo(_listRect(tester).bottom));
+        },
+      );
     });
   }
 }
