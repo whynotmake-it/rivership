@@ -1,3 +1,7 @@
+## 0.1.0+1
+
+ - **FIX**(motor_widgets): keep MotionSize working when a same-size child replaces one that moved out (#474).
+
 ## 0.1.0
 
 First release of `motor_widgets`: spring-driven versions of Flutter's implicit animation widgets, layout transitions, and drag-and-drop, built on [Motor](https://pub.dev/packages/motor) 2.0.
