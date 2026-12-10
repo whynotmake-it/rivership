@@ -27,36 +27,65 @@ typedef ScrollDragEndCallback = void Function(
   bool willScroll,
 );
 
-/// Describes how movement in one physical direction is routed between a
-/// descendant scrollable and this detector.
-enum ScrollDragMode {
-  /// The descendant scrollable keeps control in this direction.
-  none,
+/// When a descendant scrollable hands a gesture to a [ScrollDragDetector] that
+/// pulls what the detector drags away from rest.
+///
+/// The scrollable always scrolls first. This decides whether the detector
+/// takes over once the scrollable is at its edge.
+enum ScrollDragHandoff {
+  /// The detector takes over at the scrollable's edge only when the gesture
+  /// also began at that edge.
+  ///
+  /// A gesture that scrolls to the edge stays with the scrollable, the way a
+  /// list in an iOS sheet has to be at its top before a drag moves the sheet.
+  gestureStart,
 
-  /// The descendant scrollable moves first, then the detector takes over at
-  /// its boundary.
-  scrollFirst,
-
-  /// The detector takes over before the descendant scrollable moves.
-  dragFirst,
-
-  /// The detector takes over at the boundary only when the gesture also began
-  /// at that boundary.
-  boundaryStart,
+  /// The detector takes over as soon as the scrollable reaches its edge, in
+  /// the middle of a gesture too.
+  continuous,
 }
 
 /// {@template scroll_drag_detector}
 /// A widget similar to [GestureDetector] that coordinates dragging with nested
 /// scroll views.
 ///
-/// This widget's events behave like a normal [GestureDetector] in most cases.
-/// However, if a child widget is scrollable, this widget detects whenever that
-/// child overscrolls and transitions to firing gesture events instead while
-/// preventing the child from overscrolling.
+/// A drag that starts outside a scrollable behaves like a [GestureDetector]'s.
+/// A drag that starts on a scrollable child is shared with it: the detector
+/// fires its drag callbacks instead of letting the child scroll, and keeps the
+/// child still while it does.
 ///
-/// This is useful when a scroll view is embedded in a draggable container
-/// (such as a modal sheet) and you want the outer view to move once the
-/// scrollable reaches its boundary.
+/// This is useful when a scroll view sits in something that is dragged, such
+/// as a sheet, a drawer, or a route that is swiped away.
+///
+/// ## Rest
+///
+/// What the detector drags rests somewhere: a sheet fully open, a drawer
+/// closed. At rest a scrollable child keeps the gesture, and three rules
+/// decide when the detector gets it:
+///
+///  * [up], [down], [left] and [right] name the directions a gesture on a
+///    scrollable can pull the dragged widget away from rest in, and when the
+///    scrollable hands over ([ScrollDragHandoff]). A sheet that is dragged
+///    down to dismiss sets only [down]. A direction left null stays with the
+///    scrollable.
+///  * Coming back is not configured. While the dragged widget is away from
+///    rest, movement toward rest drags it before the scrollable moves, and
+///    once it is back the scrollable takes over again within the same gesture.
+///  * [verticalOffsetFromRest] and [horizontalOffsetFromRest] say where the
+///    dragged widget is. Without them the detector assumes it follows the
+///    pointer and rests where the drag found it.
+///
+/// ```dart
+/// ScrollDragDetector(
+///   down: ScrollDragHandoff.gestureStart,
+///   verticalOffsetFromRest: () => sheetTop - openSheetTop,
+///   onVerticalDragUpdate: (details, wouldScroll) => moveSheet(details),
+///   onVerticalDragEnd: (details, willScroll) {
+///     if (!willScroll) settleSheet(details);
+///   },
+///   child: ListView(children: items),
+/// )
+/// ```
 ///
 /// Descendants that override their [ScrollBehavior] must wrap that behavior in
 /// [ScrollDragBehavior] to preserve drag handoff.
@@ -65,10 +94,12 @@ class ScrollDragDetector extends StatefulWidget {
   /// {@macro scroll_drag_detector}
   const ScrollDragDetector({
     required this.child,
-    required this.up,
-    required this.down,
-    required this.left,
-    required this.right,
+    this.up,
+    this.down,
+    this.left,
+    this.right,
+    this.verticalOffsetFromRest,
+    this.horizontalOffsetFromRest,
     this.onVerticalDragDown,
     this.onVerticalDragStart,
     this.onVerticalDragUpdate,
@@ -82,54 +113,78 @@ class ScrollDragDetector extends StatefulWidget {
     super.key,
   });
 
-  /// Creates a detector using the configuration supported before directional
-  /// routing was introduced.
-  ///
-  /// Use this constructor to migrate without changing the behavior of a
-  /// conventional, non-reversed scrollable. Reversed scrollables use the
-  /// corrected physical-direction routing.
-  const ScrollDragDetector.legacy({
-    required this.child,
-    bool scrollableCanMoveBack = true,
-    bool onlyDragWhenScrollWasAtTop = true,
-    this.onVerticalDragDown,
-    this.onVerticalDragStart,
-    this.onVerticalDragUpdate,
-    this.onVerticalDragEnd,
-    this.onVerticalDragCancel,
-    this.onHorizontalDragDown,
-    this.onHorizontalDragStart,
-    this.onHorizontalDragUpdate,
-    this.onHorizontalDragEnd,
-    this.onHorizontalDragCancel,
-    super.key,
-  })  : up = scrollableCanMoveBack
-            ? ScrollDragMode.dragFirst
-            : ScrollDragMode.none,
-        down = onlyDragWhenScrollWasAtTop
-            ? ScrollDragMode.boundaryStart
-            : ScrollDragMode.scrollFirst,
-        left = scrollableCanMoveBack
-            ? ScrollDragMode.dragFirst
-            : ScrollDragMode.none,
-        right = onlyDragWhenScrollWasAtTop
-            ? ScrollDragMode.boundaryStart
-            : ScrollDragMode.scrollFirst;
-
   /// The widget below this widget in the tree.
   final Widget child;
 
-  /// How upward pointer movement is routed.
-  final ScrollDragMode up;
+  /// When a gesture on a scrollable child may pull the dragged widget up,
+  /// away from rest.
+  ///
+  /// Null if it can't be pulled up from rest: upward movement at rest then
+  /// stays with the scrollable. Movement back up toward rest is dragged
+  /// whatever this is.
+  ///
+  /// Ignored unless a vertical drag callback is set.
+  final ScrollDragHandoff? up;
 
-  /// How downward pointer movement is routed.
-  final ScrollDragMode down;
+  /// When a gesture on a scrollable child may pull the dragged widget down,
+  /// away from rest.
+  ///
+  /// Null if it can't be pulled down from rest: downward movement at rest then
+  /// stays with the scrollable. Movement back down toward rest is dragged
+  /// whatever this is.
+  ///
+  /// Ignored unless a vertical drag callback is set.
+  final ScrollDragHandoff? down;
 
-  /// How leftward pointer movement is routed.
-  final ScrollDragMode left;
+  /// When a gesture on a scrollable child may pull the dragged widget left,
+  /// away from rest.
+  ///
+  /// Null if it can't be pulled left from rest: leftward movement at rest then
+  /// stays with the scrollable. Movement back left toward rest is dragged
+  /// whatever this is.
+  ///
+  /// Ignored unless a horizontal drag callback is set.
+  final ScrollDragHandoff? left;
 
-  /// How rightward pointer movement is routed.
-  final ScrollDragMode right;
+  /// When a gesture on a scrollable child may pull the dragged widget right,
+  /// away from rest.
+  ///
+  /// Null if it can't be pulled right from rest: rightward movement at rest
+  /// then stays with the scrollable. Movement back right toward rest is
+  /// dragged whatever this is.
+  ///
+  /// Ignored unless a horizontal drag callback is set.
+  final ScrollDragHandoff? right;
+
+  /// How far the dragged widget is from rest vertically: positive below rest,
+  /// negative above it, zero at rest.
+  ///
+  /// Only the sign is read, so any unit works. The detector calls this on
+  /// every pointer move, so it needs no rebuild when the answer changes.
+  ///
+  /// Set this when the dragged widget doesn't follow the pointer one to one
+  /// (it resists, clamps or snaps), or can be away from rest when a gesture
+  /// starts (a sheet at half height, or one caught while it settles). While
+  /// it is away from rest, movement toward rest drags it before a scrollable
+  /// child moves, and the scrollable takes over when this returns zero.
+  ///
+  /// The dragged widget must not move past rest on a drag update whose
+  /// `wouldScroll` is true, unless that direction has a handoff too.
+  ///
+  /// If null, the detector adds up the movement of the drag it took from a
+  /// scrollable, and counts the dragged widget as back at rest once the
+  /// pointer is back where that drag began.
+  ///
+  /// Ignored unless a vertical drag callback is set.
+  final ValueGetter<double>? verticalOffsetFromRest;
+
+  /// How far the dragged widget is from rest horizontally: positive right of
+  /// rest, negative left of it, zero at rest.
+  ///
+  /// Works like [verticalOffsetFromRest].
+  ///
+  /// Ignored unless a horizontal drag callback is set.
+  final ValueGetter<double>? horizontalOffsetFromRest;
 
   /// A pointer has contacted the screen with a primary button and might begin
   /// to move vertically.
@@ -218,7 +273,13 @@ class ScrollDragDetector extends StatefulWidget {
 }
 
 class _ScrollDragDetectorState extends State<ScrollDragDetector> {
-  final _draggingAxes = ValueNotifier(<Axis>{});
+  /// Bumped whenever the directions descendant scrollables are kept from
+  /// moving in differ from [_builtBlockedDirections], to rebuild them.
+  final _routing = ValueNotifier(0);
+
+  /// The directions the last build kept descendant scrollables from moving
+  /// in.
+  Set<AxisDirection> _builtBlockedDirections = const {};
 
   /// Pointers that went down inside an [ExcludeScrollDrag], with the axes it
   /// excludes them from. The exclusion fills this before this detector's
@@ -276,7 +337,7 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
     };
   }
 
-  ScrollDragMode _modeFor(AxisDirection direction) {
+  ScrollDragHandoff? _handoffFor(AxisDirection direction) {
     return switch (direction) {
       AxisDirection.up => widget.up,
       AxisDirection.down => widget.down,
@@ -285,9 +346,46 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
     };
   }
 
+  ValueGetter<double>? _offsetGetterFor(Axis axis) {
+    return switch (axis) {
+      Axis.vertical => widget.verticalOffsetFromRest,
+      Axis.horizontal => widget.horizontalOffsetFromRest,
+    };
+  }
+
+  /// How far the dragged widget is from rest on [axis]: positive down or
+  /// right. Without a getter, how far the handed-off drag has moved it.
+  double _offsetFromRest(Axis axis) {
+    final offset = _offsetGetterFor(axis)?.call() ?? _axisStates[axis]!.travel;
+    return offset.abs() < precisionErrorTolerance ? 0 : offset;
+  }
+
+  /// Whether movement in [direction] brings the dragged widget back toward
+  /// rest. Such movement is dragged before a scrollable moves.
+  bool _returnsToRest(AxisDirection direction) {
+    final offset = _offsetFromRest(_axisFor(direction));
+    return switch (direction) {
+      AxisDirection.up || AxisDirection.left => offset > 0,
+      AxisDirection.down || AxisDirection.right => offset < 0,
+    };
+  }
+
+  /// The directions descendant scrollables can't move in now: both ways on an
+  /// axis whose drag this detector holds, and toward rest otherwise.
+  Set<AxisDirection> _blockedDirections() {
+    final axes = dragAxes;
+    return {
+      for (final direction in AxisDirection.values)
+        if (axes.contains(_axisFor(direction)) &&
+            (_axisStates[_axisFor(direction)]!.isDragging ||
+                _returnsToRest(direction)))
+          direction,
+    };
+  }
+
   @override
   void dispose() {
-    _draggingAxes.dispose();
+    _routing.dispose();
     super.dispose();
   }
 
@@ -301,97 +399,101 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
     // pointers that went down inside an ExcludeScrollDrag.
     return NotificationListener<ScrollNotification>(
       onNotification: _onScrollNotification,
-      child: RawGestureDetector(
-        gestures: {
-          if (hasVertical || widget.onVerticalDragDown != null)
-            _VerticalDragRecognizer:
-                GestureRecognizerFactoryWithHandlers<_VerticalDragRecognizer>(
-              () => _VerticalDragRecognizer(
-                isExcluded: (pointer) => _isExcluded(pointer, Axis.vertical),
-                debugOwner: this,
+      // The dragged widget can have moved since the last gesture: route the
+      // new one by where it is now, before a scrollable sees its first move.
+      child: Listener(
+        onPointerDown: (_) => _updateRouting(),
+        onPointerPanZoomStart: (_) => _updateRouting(),
+        child: RawGestureDetector(
+          gestures: {
+            if (hasVertical || widget.onVerticalDragDown != null)
+              _VerticalDragRecognizer:
+                  GestureRecognizerFactoryWithHandlers<_VerticalDragRecognizer>(
+                () => _VerticalDragRecognizer(
+                  isExcluded: (pointer) => _isExcluded(pointer, Axis.vertical),
+                  debugOwner: this,
+                ),
+                (instance) => instance
+                  ..onDown = widget.onVerticalDragDown
+                  ..onStart = switch (widget.onVerticalDragStart) {
+                    final callback? => (details) => callback(details, false),
+                    null => null,
+                  }
+                  ..onUpdate = switch (widget.onVerticalDragUpdate) {
+                    final callback? => (details) => callback(details, false),
+                    null => null,
+                  }
+                  ..onEnd = switch (widget.onVerticalDragEnd) {
+                    final callback? => (details) => callback(details, false),
+                    null => null,
+                  }
+                  ..onCancel = widget.onVerticalDragCancel
+                  ..multitouchDragStrategy = multitouchDragStrategy
+                  ..gestureSettings = gestureSettings,
               ),
-              (instance) => instance
-                ..onDown = widget.onVerticalDragDown
-                ..onStart = switch (widget.onVerticalDragStart) {
-                  final callback? => (details) => callback(details, false),
-                  null => null,
-                }
-                ..onUpdate = switch (widget.onVerticalDragUpdate) {
-                  final callback? => (details) => callback(details, false),
-                  null => null,
-                }
-                ..onEnd = switch (widget.onVerticalDragEnd) {
-                  final callback? => (details) => callback(details, false),
-                  null => null,
-                }
-                ..onCancel = widget.onVerticalDragCancel
-                ..multitouchDragStrategy = multitouchDragStrategy
-                ..gestureSettings = gestureSettings,
-            ),
-          if (hasHorizontal || widget.onHorizontalDragDown != null)
-            _HorizontalDragRecognizer:
-                GestureRecognizerFactoryWithHandlers<_HorizontalDragRecognizer>(
-              () => _HorizontalDragRecognizer(
-                isExcluded: (pointer) => _isExcluded(pointer, Axis.horizontal),
-                debugOwner: this,
+            if (hasHorizontal || widget.onHorizontalDragDown != null)
+              _HorizontalDragRecognizer: GestureRecognizerFactoryWithHandlers<
+                  _HorizontalDragRecognizer>(
+                () => _HorizontalDragRecognizer(
+                  isExcluded: (pointer) =>
+                      _isExcluded(pointer, Axis.horizontal),
+                  debugOwner: this,
+                ),
+                (instance) => instance
+                  ..onDown = widget.onHorizontalDragDown
+                  ..onStart = switch (widget.onHorizontalDragStart) {
+                    final callback? => (details) => callback(details, false),
+                    null => null,
+                  }
+                  ..onUpdate = switch (widget.onHorizontalDragUpdate) {
+                    final callback? => (details) => callback(details, false),
+                    null => null,
+                  }
+                  ..onEnd = switch (widget.onHorizontalDragEnd) {
+                    final callback? => (details) => callback(details, false),
+                    null => null,
+                  }
+                  ..onCancel = widget.onHorizontalDragCancel
+                  ..multitouchDragStrategy = multitouchDragStrategy
+                  ..gestureSettings = gestureSettings,
               ),
-              (instance) => instance
-                ..onDown = widget.onHorizontalDragDown
-                ..onStart = switch (widget.onHorizontalDragStart) {
-                  final callback? => (details) => callback(details, false),
-                  null => null,
-                }
-                ..onUpdate = switch (widget.onHorizontalDragUpdate) {
-                  final callback? => (details) => callback(details, false),
-                  null => null,
-                }
-                ..onEnd = switch (widget.onHorizontalDragEnd) {
-                  final callback? => (details) => callback(details, false),
-                  null => null,
-                }
-                ..onCancel = widget.onHorizontalDragCancel
-                ..multitouchDragStrategy = multitouchDragStrategy
-                ..gestureSettings = gestureSettings,
-            ),
-        },
-        child: ValueListenableBuilder<Set<Axis>>(
-          valueListenable: _draggingAxes,
-          builder: (context, draggingAxes, child) {
-            final blockedDirections = <AxisDirection>{
-              for (final direction in AxisDirection.values)
-                if (dragAxes.contains(_axisFor(direction)) &&
-                    (draggingAxes.contains(_axisFor(direction)) ||
-                        _modeFor(direction) == ScrollDragMode.dragFirst))
-                  direction,
-            };
-            final blockedAxes = blockedDirections.map(_axisFor).toSet();
-
-            final parent = ScrollConfiguration.of(context);
-            // Always a ScrollDragBehavior, even with nothing blocked: a
-            // descendant that copies it (a text field's own scrollable)
-            // would otherwise swap between it and the parent's type as a
-            // drag starts and ends, and Flutter's wrapped behavior can't
-            // compare itself to a different type.
-            final behavior = ScrollDragBehavior._(
-              parent: parent,
-              axes: blockedAxes,
-              blockedDirections: blockedDirections,
-              owner: this,
-            );
-            return _ScrollDragBehaviorScope(
-              behaviors: [
-                if (blockedDirections.isNotEmpty) behavior,
-                ..._ScrollDragBehaviorScope.of(context),
-              ],
-              child: ScrollConfiguration(
-                behavior: behavior,
-                child: child!,
-              ),
-            );
           },
-          child: _ScrollDragDetectorScope(
-            detectors: _detectors,
-            child: widget.child,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _routing,
+            builder: (context, _, child) {
+              // Read here, not carried by the notifier, so a rebuild from above
+              // picks up a dragged widget that moved as well.
+              final blockedDirections =
+                  _builtBlockedDirections = _blockedDirections();
+              final blockedAxes = blockedDirections.map(_axisFor).toSet();
+
+              final parent = ScrollConfiguration.of(context);
+              // Always a ScrollDragBehavior, even with nothing blocked: a
+              // descendant that copies it (a text field's own scrollable)
+              // would otherwise swap between it and the parent's type as a
+              // drag starts and ends, and Flutter's wrapped behavior can't
+              // compare itself to a different type.
+              final behavior = ScrollDragBehavior._(
+                parent: parent,
+                axes: blockedAxes,
+                blockedDirections: blockedDirections,
+                owner: this,
+              );
+              return _ScrollDragBehaviorScope(
+                behaviors: [
+                  if (blockedDirections.isNotEmpty) behavior,
+                  ..._ScrollDragBehaviorScope.of(context),
+                ],
+                child: ScrollConfiguration(
+                  behavior: behavior,
+                  child: child!,
+                ),
+              );
+            },
+            child: _ScrollDragDetectorScope(
+              detectors: _detectors,
+              child: widget.child,
+            ),
           ),
         ),
       ),
@@ -422,12 +524,12 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
           if (!_axisStates[metrics.axis]!.isDragging) {
             _startDrag(metrics.axis);
           } else {
-            _handleDragUpdate(metrics.axis, dragDetails);
+            _continueDrag(metrics, dragDetails);
           }
         } else if (_axisStates[metrics.axis]!.isDragging &&
             dragDetails != null) {
-          // The scrollable has resumed scrolling in the opposite direction.
-          // End the parent drag while keeping the pointer gesture active.
+          // The scrollable has resumed scrolling. End the parent drag while
+          // keeping the pointer gesture active.
           _endDrag(metrics.axis);
           _handleDragEnd(metrics.axis, DragEndDetails(), true);
         }
@@ -442,7 +544,7 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
           if (!_axisStates[metrics.axis]!.isDragging) {
             _startDrag(metrics.axis);
           } else {
-            _handleDragUpdate(metrics.axis, dragDetails);
+            _continueDrag(metrics, dragDetails);
           }
         } else {
           if (_axisStates[metrics.axis]!.isDragging) {
@@ -480,31 +582,86 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
           });
         }
     }
+    // The move may have brought the dragged widget to rest, or away from it.
+    _updateRouting();
     return true;
   }
 
   void _startDrag(Axis axis) {
     _axisStates[axis]!
       ..isDragging = true
+      ..travel = 0
       ..dragSegment += 1;
-    _updateDraggingAxes();
+    _updateRouting();
     _handleDragStart(axis);
   }
 
   void _endDrag(Axis axis) {
     _axisStates[axis]!
       ..isDragging = false
+      ..travel = 0
       ..dragSegment += 1;
-    _updateDraggingAxes();
+    _updateRouting();
   }
 
-  void _updateDraggingAxes() {
+  /// Passes a move of the handed-off drag on, and gives the gesture back to
+  /// the scrollable once the move has brought the dragged widget to rest.
+  void _continueDrag(ScrollMetrics metrics, DragUpdateDetails details) {
+    final axis = metrics.axis;
+    final state = _axisStates[axis]!;
+    final delta = details.primaryDelta!;
+    final direction = _physicalDirection(axis, delta);
+    // Whether this move ends at rest: it heads there, and a gesture on the
+    // scrollable can't pull the dragged widget out the other side.
+    final stopsAtRest =
+        _returnsToRest(direction) && !_leavesRest(metrics, direction);
+
+    var update = details;
+    if (_offsetGetterFor(axis) == null) {
+      final travel = state.travel + delta;
+      if (stopsAtRest && travel.sign == delta.sign) {
+        // The pointer went past where the drag began. Stop there, so the
+        // dragged widget doesn't overshoot its rest.
+        update = _withPrimaryDelta(details, axis, -state.travel);
+        state.travel = 0;
+      } else {
+        state.travel = travel;
+      }
+    }
+    _handleDragUpdate(axis, update);
+
+    if (stopsAtRest && state.isDragging && !_returnsToRest(direction)) {
+      _endDrag(axis);
+      _handleDragEnd(axis, DragEndDetails(), true);
+    }
+  }
+
+  static DragUpdateDetails _withPrimaryDelta(
+    DragUpdateDetails details,
+    Axis axis,
+    double primaryDelta,
+  ) {
+    return DragUpdateDetails(
+      sourceTimeStamp: details.sourceTimeStamp,
+      delta: switch (axis) {
+        Axis.vertical => Offset(0, primaryDelta),
+        Axis.horizontal => Offset(primaryDelta, 0),
+      },
+      primaryDelta: primaryDelta,
+      globalPosition: details.globalPosition,
+      localPosition: details.localPosition,
+      kind: details.kind,
+    );
+  }
+
+  /// Rebuilds descendant scrollables when the directions they are kept from
+  /// moving in have changed.
+  void _updateRouting() {
     void update() {
       if (!mounted) return;
-      _draggingAxes.value = {
-        for (final entry in _axisStates.entries)
-          if (entry.value.isDragging) entry.key,
-      };
+      if (!setEquals(_blockedDirections(), _builtBlockedDirections)) {
+        _routing.value += 1;
+      }
     }
 
     // Scroll notifications can arrive during layout. Keep routing synchronous,
@@ -542,26 +699,30 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
     final primaryDelta = details.primaryDelta;
     if (primaryDelta == null || primaryDelta == 0) return false;
 
-    final mode = _modeFor(_physicalDirection(metrics.axis, primaryDelta));
-    if (mode == ScrollDragMode.none) return false;
-    if (mode == ScrollDragMode.dragFirst) return true;
+    final direction = _physicalDirection(metrics.axis, primaryDelta);
+    return _returnsToRest(direction) || _leavesRest(metrics, direction);
+  }
 
-    final isLeading = _isMovingTowardsLeadingEdge(
-      metrics.axisDirection,
-      primaryDelta,
-    );
+  /// Whether a scrollable with [metrics] hands movement in [direction] over,
+  /// to pull the dragged widget away from rest.
+  bool _leavesRest(ScrollMetrics metrics, AxisDirection direction) {
+    final handoff = _handoffFor(direction);
+    if (handoff == null) return false;
+
+    // Moving the pointer the way the scrollable's axis runs scrolls it back
+    // toward its leading edge.
+    final isLeading = direction == metrics.axisDirection;
     final atBoundary =
         isLeading ? metrics.extentBefore == 0 : metrics.extentAfter == 0;
     if (!atBoundary) return false;
 
-    if (mode == ScrollDragMode.boundaryStart) {
-      final state = _axisStates[metrics.axis]!;
-      return isLeading
+    final state = _axisStates[metrics.axis]!;
+    return switch (handoff) {
+      ScrollDragHandoff.gestureStart => isLeading
           ? state.scrollStartedAtLeadingEdge
-          : state.scrollStartedAtTrailingEdge;
-    }
-
-    return true;
+          : state.scrollStartedAtTrailingEdge,
+      ScrollDragHandoff.continuous => true,
+    };
   }
 
   static AxisDirection _physicalDirection(Axis axis, double primaryDelta) {
@@ -577,16 +738,6 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
     return switch (direction) {
       AxisDirection.up || AxisDirection.down => Axis.vertical,
       AxisDirection.left || AxisDirection.right => Axis.horizontal,
-    };
-  }
-
-  static bool _isMovingTowardsLeadingEdge(
-    AxisDirection axisDirection,
-    double primaryDelta,
-  ) {
-    return switch (axisDirection) {
-      AxisDirection.up || AxisDirection.left => primaryDelta < 0,
-      AxisDirection.down || AxisDirection.right => primaryDelta > 0,
     };
   }
 
@@ -621,6 +772,11 @@ class _AxisDragState {
   bool isDragging = false;
   bool scrollStartedAtLeadingEdge = false;
   bool scrollStartedAtTrailingEdge = false;
+
+  /// How far the handed-off drag has moved the pointer since it began:
+  /// positive down or right. Stands in for the dragged widget's offset from
+  /// rest when the detector isn't told it.
+  double travel = 0;
   int dragSegment = 0;
   DragStartDetails? dragStartDetails;
 }

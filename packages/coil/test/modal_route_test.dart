@@ -690,6 +690,81 @@ void main() {
       expect(results, [null]);
     });
 
+    testWidgets('a drag out of a list moves the panel, brings it back to rest, '
+        'and only then scrolls the list', (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await open(
+        tester,
+        dismissDirections: {AxisDirection.down},
+        content: SizedBox(
+          height: 400,
+          child: ListView(
+            controller: scroll,
+            children: [
+              const Text('Content'),
+              for (var i = 0; i < 40; i++)
+                SizedBox(height: 50, child: Text('Row $i')),
+            ],
+          ),
+        ),
+      );
+      final surface = find.byType(CoilSurface);
+      final rest = tester.getRect(surface);
+      double pulled() => tester.getRect(surface).top - rest.top;
+      Future<void> move(TestGesture finger, double dy, {int times = 1}) async {
+        for (var i = 0; i < times; i++) {
+          await finger.moveBy(Offset(0, dy));
+          await tester.pump();
+        }
+      }
+
+      // Down from the top of the list, the panel follows the finger.
+      final finger = await tester.startGesture(tester.getCenter(surface));
+      await move(finger, 20, times: 5);
+      final far = pulled();
+      expect(far, greaterThan(0));
+
+      // Part of the way back up it is still the panel that moves, through a
+      // wobble too.
+      await move(finger, -30);
+      await move(finger, 4);
+      await move(finger, -4);
+      expect(pulled(), greaterThan(0));
+      expect(pulled(), lessThan(far));
+      expect(scroll.offset, 0);
+
+      // Past where it began the panel stops at rest and the list scrolls,
+      // in the same gesture.
+      await move(finger, -20, times: 10);
+      expect(pulled(), 0);
+      expect(scroll.offset, greaterThan(0));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(surface), rest);
+
+      // Let go part of the way down, it springs back. Caught on the way, a
+      // push up moves the panel home before the list scrolls.
+      scroll.jumpTo(0);
+      await tester.pump();
+      final pull = await tester.startGesture(tester.getCenter(surface));
+      await move(pull, 20, times: 6);
+      await pull.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      final caught = pulled();
+      expect(caught, greaterThan(0));
+      final push = await tester.startGesture(tester.getCenter(surface));
+      await move(push, -20, times: 3);
+      expect(pulled(), lessThan(caught));
+      expect(scroll.offset, 0);
+      await move(push, -20, times: 10);
+      expect(pulled(), 0);
+      expect(scroll.offset, greaterThan(0));
+      await push.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(surface), rest);
+    });
+
     testWidgets('a swipe that a PopScope vetoes springs back', (tester) async {
       await open(
         tester,

@@ -936,9 +936,17 @@ class _FloatingPanelState extends State<_FloatingPanel>
     });
   }
 
-  void _onDragUpdate(double delta, Axis axis) {
+  /// [fromScroll] is whether a scrollable in the panel handed this move
+  /// over.
+  void _onDragUpdate(double delta, Axis axis, {required bool fromScroll}) {
     if (!_dragging || axis != _axis) return;
-    _pixels += delta;
+    final moved = _pixels + delta;
+    // A drag out of a scrollable brings the panel back to rest and no
+    // further, unless that side dismisses too: the scrollable takes over
+    // there.
+    final stopsAtRest =
+        fromScroll && moved.sign == -_pixels.sign && !_allows(moved.sign);
+    _pixels = stopsAtRest ? 0 : moved;
     final shown = _shown(_pixels);
     _slide.value = shown / _extent;
     // Only moving toward a direction that dismisses fades the scrim.
@@ -1031,6 +1039,19 @@ class _FloatingPanelState extends State<_FloatingPanel>
     }
   }
 
+  /// How far the panel is from rest along [axis], in pixels: positive right
+  /// or down.
+  ///
+  /// While a drag or the spring back holds it away, a drag out of a
+  /// scrollable moves the panel back before the scrollable scrolls. A panel
+  /// thrown away is left alone.
+  double _offsetFromRest(Axis axis) {
+    if (axis != _axis || _leaving) return 0;
+    final pixels = _slide.value * _extent;
+    // Within half a pixel it is at rest, wherever a spring left it.
+    return pixels.abs() < 0.5 ? 0 : pixels;
+  }
+
   Widget _scrollDragged(Widget child) {
     final directions = widget.route.dismissDirections;
     final horizontal =
@@ -1043,21 +1064,28 @@ class _FloatingPanelState extends State<_FloatingPanel>
     // A direction that dismisses hands the drag over from a scrollable only
     // when the gesture began at its edge (as a sheet does); one that doesn't
     // leaves it with the scrollable.
-    ScrollDragMode mode(AxisDirection direction) =>
-        directions.contains(direction)
-        ? ScrollDragMode.boundaryStart
-        : ScrollDragMode.none;
+    ScrollDragHandoff? handoff(AxisDirection direction) =>
+        directions.contains(direction) ? ScrollDragHandoff.gestureStart : null;
     return ScrollDragDetector(
-      up: mode(AxisDirection.up),
-      down: mode(AxisDirection.down),
-      left: mode(AxisDirection.left),
-      right: mode(AxisDirection.right),
+      up: handoff(AxisDirection.up),
+      down: handoff(AxisDirection.down),
+      left: handoff(AxisDirection.left),
+      right: handoff(AxisDirection.right),
+      verticalOffsetFromRest: vertical
+          ? () => _offsetFromRest(Axis.vertical)
+          : null,
+      horizontalOffsetFromRest: horizontal
+          ? () => _offsetFromRest(Axis.horizontal)
+          : null,
       onHorizontalDragStart: horizontal
           ? (details, _) => _onDragStart(details, Axis.horizontal)
           : null,
       onHorizontalDragUpdate: horizontal
-          ? (details, _) =>
-                _onDragUpdate(details.primaryDelta ?? 0, Axis.horizontal)
+          ? (details, fromScroll) => _onDragUpdate(
+              details.primaryDelta ?? 0,
+              Axis.horizontal,
+              fromScroll: fromScroll,
+            )
           : null,
       onHorizontalDragEnd: horizontal
           ? (details, willScroll) => _onDragEnd(
@@ -1073,8 +1101,11 @@ class _FloatingPanelState extends State<_FloatingPanel>
           ? (details, _) => _onDragStart(details, Axis.vertical)
           : null,
       onVerticalDragUpdate: vertical
-          ? (details, _) =>
-                _onDragUpdate(details.primaryDelta ?? 0, Axis.vertical)
+          ? (details, fromScroll) => _onDragUpdate(
+              details.primaryDelta ?? 0,
+              Axis.vertical,
+              fromScroll: fromScroll,
+            )
           : null,
       onVerticalDragEnd: vertical
           ? (details, willScroll) => _onDragEnd(
