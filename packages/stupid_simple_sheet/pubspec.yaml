@@ -17,7 +17,6 @@ dependencies:
     sdk: flutter
   meta: ">=1.15.0 <2.0.0" 
   motor: ^2.0.0
-  motor_widgets: ^0.1.0
   scroll_drag_detector: ^1.0.0-dev.5
 
 dev_dependencies:
