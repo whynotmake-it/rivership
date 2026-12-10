@@ -1,19 +1,6 @@
 ## 0.1.0
 
- - Graduate package to a stable release. See pre-releases prior to this version for changelog entries.
-
-## 0.1.0-dev.2
-
- - **FIX**(motor_widgets): guard deactivated focus context in MotionSwitcher._unfocus (#451).
-
-## 0.1.0-dev.1
-
- - **FIX**: Avoid opacity flicker in `MotionSizeSwitcher` during in-place resize (#431).
- - **DEPS**: Update `motor` to `^2.0.0-dev.1`.
-
-## 0.1.0-dev.0
-
-First preview of `motor_widgets`, built on [Motor](https://pub.dev/packages/motor) 2.0 pre-releases.
+First release of `motor_widgets`: spring-driven versions of Flutter's implicit animation widgets, layout transitions, and drag-and-drop, built on [Motor](https://pub.dev/packages/motor) 2.0.
 
 ### Implicit animation widgets
 

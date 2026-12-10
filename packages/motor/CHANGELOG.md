@@ -1,29 +1,11 @@
 ## 2.0.0
 
- - Graduate package to a stable release. See pre-releases prior to this version for changelog entries.
+Motor 2.0 adds tracks: multi-property choreography with steps, keyframes, loops, sync barriers, and phases, all driven by one ticker. Every controller and builder from 1.x now runs on that same engine.
 
- - **DOCS**(motor): say unseeded tracks start at their first target.
- - **DOCS**(motor): install the stable 2.0 release in the README and migration guide.
-
-## 2.0.0-dev.2
-
- - **FIX**(motor): start unseeded tracks at first concrete target instead of zeros (#446).
-
-## 2.0.0-dev.1
-
- - **FEAT**: Add `TrackStep.loop(from: ...)` to loop a trailing suffix of steps (#436).
- - **FEAT**: Apply in-place motion updates when a `TrackBuilder`'s motion changes mid-flight (#436).
- - **FIX**: Preserve `initialValues` when `TrackBuilder` starts with `active: false` (#436).
- - **DEPS**: Update `fixed_ticker` to `^0.2.1`.
-
-
-## 2.0.0-dev.0
-
-> Note: This is the first Motor 2.0 pre-release. Existing `Motion.*` factories,
-> `MotionController`, `MotionBuilder`, `MotionSequence`,
-> `SequenceMotionController`, and `SequenceMotionBuilder` stay
-> source-compatible with a few exceptions, though several runtime behaviors
-> have changed. Every change that can break 1.x code is listed under
+> Note: Existing `Motion.*` factories, `MotionController`, `MotionBuilder`,
+> `MotionSequence`, `SequenceMotionController`, and `SequenceMotionBuilder`
+> stay source-compatible with a few exceptions, though several runtime
+> behaviors have changed. Every change that can break 1.x code is listed under
 > [Breaking changes](#breaking-changes), and [MIGRATION.md](./MIGRATION.md)
 > walks through migrating.
 
@@ -55,14 +37,14 @@ Each entry explains what changed, how 1.x behaved, and how to migrate.
 
 ### Tracks: multi-property motion orchestration
 
- - **FEAT**: Add `Track<T>`, an identity-based key for one animated property carrying a `MotionConverter`, optional `initial` value, optional default `motion`/`motionPerDimension`, and optional `debugLabel`. Call a track with a list of steps to build a `TrackAnimation<T>` (`track([.to(1)])`), or use `track.value(..., velocity:)` / `track.velocity(...)` to build snapshots for `set` and `initialValues`.
+ - **FEAT**: Add `Track<T>`, an identity-based key for one animated property carrying a `MotionConverter`, optional `initial` value (a track without one starts at its animation's first target), optional default `motion`/`motionPerDimension`, and optional `debugLabel`. Call a track with a list of steps to build a `TrackAnimation<T>` (`track([.to(1)])`), or use `track.value(..., velocity:)` / `track.velocity(...)` to build snapshots for `set` and `initialValues`.
  - **FEAT**: Add `TrackStep<T>`, the building block of track choreography:
    - `TrackStep.to(value, motion:, until:)` — animate toward a target, handing off at `WaitUntil.settled` (default) or `WaitUntil.ended` (after the motion's `duration`, carrying current value and velocity into the next step).
    - `TrackStep.at(time, value, motion:)` — keyframe that arrives at `value` at an exact time on the track's clock, stretching when there is spare time or trimming the previous step so the keyframe lands on schedule.
    - `TrackStep.hold(duration)` — hold at the current value while letting any preceding `WaitUntil.ended` spring finish settling.
    - `TrackStep.free(motion:)` — hand off to a self-directed `FreeMotion` (such as `FrictionMotion`) until rest.
    - `TrackStep.sync(token:)` — coordinate tracks on the same controller so every track sharing `token` waits until the last one arrives before continuing together.
-   - `TrackStep.loop(steps, mode:, count:, together:)` — repeat any slice of steps with `LoopMode` (`.loop`, `.pingPong`, `.seamless`, `.none`), optional finite `count:`, and optional `together:` token to keep sibling loops synchronized each cycle.
+   - `TrackStep.loop(steps, from:, mode:, count:, together:)` — repeat any slice of steps with `LoopMode` (`.loop`, `.pingPong`, `.seamless`, `.none`), an optional `from:` value the loop jumps to on entry and anchors each cycle on, optional finite `count:`, and optional `together:` token to keep sibling loops synchronized each cycle.
  - **FEAT**: Add `TrackController`, a single-ticker multi-track controller that backs every widget and controller in Motor:
    - `animate` starts or redirects tracks, `set` jumps immediately, `stop` settles springs or halts with `canceled: true`, and `pause`, `resume`, and `scrubTo` operate on a single controller timeline.
    - Sync barriers release at the exact arrival moment independent of frame rate, release cleanly if a participant is stopped or redirected, and resolve identically when scrubbing.
@@ -71,7 +53,7 @@ Each entry explains what changed, how 1.x behaved, and how to migrate.
    - `animationOf(track)` returns a cached `Animation<T>` for interop with Flutter transitions and tweens, reporting that track's own `AnimationStatus`.
    - `status` combines all tracks moved since the controller was last idle.
  - **FEAT**: Add `TrackPhaseTimeline<P>`, `PhaseTrackController<P>`, and `PhaseTrackBuilder<P>` for named UI states with automatic sync barriers between phases, `initialValues` (with optional starting velocities), `loop` modes, `onTransition` (`PhaseTransitioning` / `PhaseSettled`), and `flattened` for playing phases once inside a plain `TrackBuilder` or `TrackController`.
- - **FEAT**: Add `TrackBuilder` for declarative multi-track playback with `animations`, `initialValues`, `active`, `restartTrigger`, `velocityTracking`, `tickerRate`, and `debugLabel`. Rebuilds only redirect tracks whose animation changed, so one track can follow live input while others keep playing.
+ - **FEAT**: Add `TrackBuilder` for declarative multi-track playback with `animations`, `initialValues`, `active`, `restartTrigger`, `velocityTracking`, `tickerRate`, and `debugLabel`. Rebuilds only redirect tracks whose animation changed, so one track can follow live input while others keep playing. A change to only a step's motion is applied in place, without restarting the track.
  - **FEAT**: Add `delay:` on track animations (`track([...], delay:)`) for staggering. When redirecting a running track with a delay, the running motion keeps playing through the delay (and any leading holds or barriers) before handing off its value and velocity to the first moving step.
  - **FEAT**: Mark `StepTo`, `StepFree`, `StepHold`, `StepAt`, `StepSync`, `StepLoop`, `TrackValue`, `TrackAnimation`, and `TrackPhaseTimeline` as `final`, and `Track` as `base`.
 
