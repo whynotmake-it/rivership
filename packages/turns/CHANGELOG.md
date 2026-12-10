@@ -1,3 +1,11 @@
+## 0.1.1
+
+ - **PERF**(turns): lay out about one screen a frame however far a frame scrolls (#467).
+ - **FIX**(turns): stop streamed Markdown from flashing blocks and raw markers (#466).
+ - **FEAT**(turns): redesign the channel example as a busy team chat (#471).
+ - **DOCS**(turns): thank Matej Knopp for super_sliver_list and the inspiration (#472).
+ - **DOCS**(turns): show five chats playing at once at the top of the README (#470).
+
 ## 0.1.0
 
 First release of `turns`: turn-anchored scroll views and incremental streaming markdown parsing for Flutter chat and AI interfaces, built on [Motor](https://pub.dev/packages/motor) 2.0.
