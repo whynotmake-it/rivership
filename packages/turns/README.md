@@ -5,6 +5,8 @@ parser.
 
 [Try the interactive gallery in your browser](https://whynotmake-it.github.io/rivership/#/turns).
 
+![Five chats playing at once: a prompt pinned while its answer streams, a jump to a message far back, a message held still while previews load above and below it, Markdown rendering as it streams, and a sent message flying into place.](doc/turns_bento.gif)
+
 > `turns` builds on [Motor](https://pub.dev/packages/motor) 2.0. Its API may
 > still change before `1.0.0`.
 
