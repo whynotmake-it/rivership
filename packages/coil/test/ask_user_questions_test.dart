@@ -276,6 +276,68 @@ void main() {
     }
   });
 
+  group('long labels wrap in full', () {
+    const long =
+        'Look up a memorized list of what usually follows the tokens it '
+        'has seen so far';
+    for (final (name, layout, description) in [
+      ('inline', CoilQuestionLayout.inline, null),
+      (
+        'inline with description',
+        CoilQuestionLayout.inline,
+        const Text('Hint'),
+      ),
+      ('stacked', CoilQuestionLayout.stacked, const Text('Hint')),
+    ]) {
+      for (final tier in CoilTier.values) {
+        testWidgets('$name @ ${tier.name}', (tester) async {
+          await _pump(
+            tester,
+            tier: tier,
+            questions: [
+              CoilQuestion<String>.single(
+                id: 'q',
+                title: const Text('How does the model pick a word?'),
+                layout: layout,
+                options: [
+                  CoilQuestionOption(
+                    value: 'a',
+                    label: const Text(long),
+                    description: description,
+                  ),
+                  const CoilQuestionOption(value: 'b', label: Text('Short')),
+                ],
+              ),
+            ],
+          );
+          final paragraph = tester.renderObject<RenderParagraph>(
+            _option(long),
+          );
+          final line = tester
+              .renderObject<RenderParagraph>(_option('Short'))
+              .size
+              .height;
+          expect(paragraph.didExceedMaxLines, isFalse);
+          expect(paragraph.size.height, greaterThan(line * 1.5));
+          final row = tester.getRect(
+            find
+                .ancestor(
+                  of: _option(long),
+                  matching: find.byType(CoilInteractionDetector),
+                )
+                .first,
+          );
+          expect(
+            row.contains(
+              tester.getRect(_option(long)).bottomRight - const Offset(1, 1),
+            ),
+            isTrue,
+          );
+        });
+      }
+    }
+  });
+
   group('flow', () {
     testWidgets('picking a single option answers it and moves on', (
       tester,
