@@ -145,9 +145,8 @@ class QuestionOptionRow<T> extends StatelessWidget {
               vertical: metrics.controlPaddingY(look.labelStyle!),
             ),
             child: Row(
-              crossAxisAlignment: stacked
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
+              // Labels wrap, so the key sits on the first line.
+              crossAxisAlignment: CrossAxisAlignment.start,
               spacing: keyPosition == CoilQuestionKeyPosition.start
                   ? metrics.gap
                   : metrics.gap + 4,
@@ -222,7 +221,9 @@ class _Body<T> extends StatelessWidget {
           color: Color.lerp(look.label, on.on, t),
         );
         final quiet = Color.lerp(look.description, on.onMuted, t);
-        final lines = stacked ? null : 1;
+        // A label always wraps in full: a choice that's cut off can't be
+        // read, and the hidden part may be what decides it.
+        //
         // A hidden semibold copy holds the label's semibold width (and its
         // widest wrap), so picking a row never reflows it. At opacity 0 it
         // isn't read.
@@ -230,19 +231,9 @@ class _Body<T> extends StatelessWidget {
           children: [
             Opacity(
               opacity: 0,
-              child: DefaultTextStyle(
-                style: ghost,
-                maxLines: lines,
-                overflow: TextOverflow.ellipsis,
-                child: option.label,
-              ),
+              child: DefaultTextStyle(style: ghost, child: option.label),
             ),
-            DefaultTextStyle(
-              style: weighted,
-              maxLines: lines,
-              overflow: TextOverflow.ellipsis,
-              child: option.label,
-            ),
+            DefaultTextStyle(style: weighted, child: option.label),
           ],
         );
         if (stacked) {
@@ -261,7 +252,7 @@ class _Body<T> extends StatelessWidget {
         }
         if (description == null) return label;
         // Inline: the description follows the label on its baseline and gets
-        // the room the label leaves; the label is capped at the row's width.
+        // the room the label leaves; the label wraps at the row's width.
         return LayoutBuilder(
           builder: (context, constraints) => Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,

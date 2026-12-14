@@ -24,7 +24,8 @@ enum CoilQuestionKind {
 enum CoilQuestionLayout {
   /// The description follows the label on the same line, muted.
   ///
-  /// The row stays one line and truncates.
+  /// The label wraps when it doesn't fit; the description gets the room
+  /// left on the label's line and truncates.
   inline,
 
   /// The description sits under the label in the caption role and wraps.
