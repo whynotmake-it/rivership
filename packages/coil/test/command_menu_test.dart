@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coil/coil.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -30,6 +32,206 @@ Widget _opener(List<String> log) => Builder(
 );
 
 void main() {
+  testWidgets('inline search owns ranking, not the route, and the active '
+      'command follows keyboard navigation rather than caret moves', (
+    tester,
+  ) async {
+    final log = <String>[];
+    final matches = [
+      const CoilMenuLabel(Text('Suggested')),
+      CoilAction(
+        label: const Text('Save a copy'),
+        onPressed: () => log.add('copy'),
+      ),
+      const CoilAction(label: Text('Archive')),
+      CoilAction(
+        label: const Text('Export'),
+        onPressed: () => log.add('export'),
+      ),
+    ];
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.pointer,
+        home: Column(
+          children: [
+            CoilButton(
+              onPressed: () => log.add('back'),
+              child: const Text('Back'),
+            ),
+            Expanded(
+              child: CoilCommandMenu.inline(
+                semanticLabel: 'Find a command',
+                autofocus: true,
+                entries: const [],
+                search: (query) {
+                  log.add(query);
+                  return matches;
+                },
+                onClose: (reason) => log.add(reason.name),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(EditableText);
+    expect(tester.getSemantics(field).label, 'Find a command');
+    await tester.enterText(field, 'download');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text('Export')),
+      isSemantics(
+        label: 'Export',
+        isLiveRegion: true,
+        isSelected: true,
+        hasSelectedState: true,
+        isEnabled: true,
+        hasEnabledState: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(log, ['download', 'selected', 'export']);
+    log.clear();
+
+    // A cached result list is still a new search and starts at its first row.
+    await tester.enterText(field, 'dl');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(log, ['dl', 'selected', 'copy', 'escape', 'back']);
+  });
+
+  testWidgets('a filtered touch submenu opens its own children and exposes '
+      'their accessible names', (tester) async {
+    useScreen(tester, TestScreen.phone);
+    final log = <String>[];
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.touch,
+        home: CoilCommandMenu.inline(
+          entries: [
+            const CoilAction(label: Text('Copy'), searchText: 'Copy'),
+            CoilSubmenu(
+              label: const Text('Share'),
+              semanticLabel: 'Share this page',
+              searchText: 'Share',
+              entries: [
+                CoilAction(
+                  label: const Text('Mail'),
+                  semanticLabel: 'Send by email',
+                  onPressed: () => log.add('mail'),
+                ),
+              ],
+            ),
+          ],
+          onClose: (reason) => log.add(reason.name),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(EditableText), 'sha');
+    await tester.pumpAndSettle();
+    tester.semantics.tap(find.semantics.byLabel('Share this page'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share')); // Back to the filtered results.
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    tester.semantics.tap(find.semantics.byLabel('Send by email'));
+    await tester.pumpAndSettle();
+    expect(log, ['selected', 'mail']);
+  });
+
+  testWidgets('only the latest search can publish or run, including after '
+      'clearing, failure and dismissal', (tester) async {
+    useScreen(tester, TestScreen.phone);
+    final requests = <String, Completer<List<CoilMenuEntry>>>{};
+    final log = <String>[];
+    CoilAction action(String label) =>
+        CoilAction(label: Text(label), onPressed: () => log.add(label));
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.touch,
+        home: Builder(
+          builder: (context) => CoilButton(
+            onPressed: () => showCoilCommandMenu(
+              context: context,
+              entries: [action('Inbox')],
+              search: (query) {
+                final request = Completer<List<CoilMenuEntry>>();
+                requests[query] = request;
+                return request.future;
+              },
+              loading: const Text('Finding projects'),
+              error: const Text('Offline'),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final field = find.byType(EditableText);
+    Future<void> type(String text) async {
+      await tester.enterText(field, text);
+      await tester.pumpAndSettle();
+    }
+
+    await type('a');
+    await type('ab');
+    requests['ab']!.complete([action('First'), action('Second')]);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await type('abc');
+    expect(
+      tester
+          .getSemantics(find.text('Finding projects'))
+          .flagsCollection
+          .isLiveRegion,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    requests['abc']!.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text('Offline')).flagsCollection.isLiveRegion,
+      isTrue,
+    );
+    expect(log, isEmpty);
+
+    await type('x');
+    await type('');
+    requests['x']!.complete([action('Stale')]);
+    await tester.pumpAndSettle();
+    expect(tester.getSemantics(find.text('Inbox')).label, 'Inbox');
+    await type('y');
+    await type(' yes ');
+    requests['yes']!.complete([
+      const CoilAction(label: Text('Disabled')),
+      action('Open website'),
+    ]);
+    requests['a']!.complete([action('Late')]);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(log, ['Open website']);
+    requests['y']!.completeError(StateError('after dismissal'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('typing filters and Enter closes, then runs the match', (
     tester,
   ) async {

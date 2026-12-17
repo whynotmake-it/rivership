@@ -10,6 +10,7 @@ import 'package:coil/src/foundation/plasticity.dart';
 import 'package:coil/src/foundation/shape.dart';
 import 'package:coil/src/foundation/style.dart';
 import 'package:coil/src/foundation/typography.dart';
+import 'package:coil/src/foundation/window_scope.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
@@ -306,6 +307,8 @@ class CoilThemeData with Diagnosticable {
 /// system. Without the icon color, a bare [WidgetsApp] draws icons black,
 /// unreadable on a dark surface.
 ///
+/// On desktop, provides a [CoilWindowScope] if none surrounds it.
+///
 /// Resolution, lowest to highest: package defaults, the platform tier, the
 /// root theme, subtree [CoilTheme.override]s, a component's own `motion:`,
 /// high contrast ([of]), and reduced motion ([motionOf]).
@@ -512,7 +515,7 @@ class CoilTheme extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final resolved = data ?? transform!(_raw(context));
-    return _InheritedCoilTheme(
+    final themed = _InheritedCoilTheme(
       data: resolved,
       child: Builder(
         builder: (context) {
@@ -535,6 +538,7 @@ class CoilTheme extends StatelessWidget {
         },
       ),
     );
+    return withDefaultWindowScope(context, themed);
   }
 }
 

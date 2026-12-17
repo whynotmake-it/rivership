@@ -31,8 +31,13 @@ class CoilOption<T> {
   /// The choice as plain text, for what needs a string: typeahead and
   /// filtering match it, and a select announces it as its value.
   ///
-  /// Without it, typeahead and filters skip the choice.
+  /// When omitted, typeahead and filters use the visible text of a [Text]
+  /// or [RichText] label. Provide this for custom widgets.
   final String? searchText;
+
+  /// The text filters and editable comboboxes use. Custom labels without
+  /// an explicit [searchText] don't participate in text matching.
+  String? get effectiveSearchText => searchText ?? visibleLabelText(label);
 
   /// Names the choice for screen readers when [label] can't, such as an
   /// icon-only toggle.
@@ -44,3 +49,12 @@ class CoilOption<T> {
   /// typeahead.
   final bool enabled;
 }
+
+/// Visible text for typeahead, filtering and editable values. A spoken
+/// abbreviation or accessibility hint must not replace what the user sees.
+String? visibleLabelText(Widget label) => switch (label) {
+  Text(:final data?) => data,
+  Text(:final textSpan?) => textSpan.toPlainText(includeSemanticsLabels: false),
+  RichText(:final text) => text.toPlainText(includeSemanticsLabels: false),
+  _ => null,
+};

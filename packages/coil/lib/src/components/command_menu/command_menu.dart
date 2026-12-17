@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:coil/foundation.dart';
@@ -7,10 +8,20 @@ import 'package:coil/scroll_area.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor_widgets/motor_widgets.dart';
 
+/// Supplies the rows for a non-empty, trimmed query, in display order.
+///
+/// Return a list for local matching or a future for a remote search. Include
+/// any headings and separators: the menu doesn't filter these rows again.
+typedef CoilCommandSearch =
+    FutureOr<List<CoilMenuEntry>> Function(String query);
+
 /// Opens a command menu over the current route: a search field over [entries],
 /// filtered as the user types.
 ///
-/// The filter matches each row's `searchText`, so give every row one.
+/// The filter matches each row's `searchText` or its visible text label.
+/// Pass [search] to supply your own matches instead, with [loading] while
+/// waiting and [error] on failure. [entries] still show for an empty query.
+/// For the same behavior in your own layout use [CoilCommandMenu.inline].
 ///
 /// The arrows move through the matching rows and Enter runs one; picking a
 /// row closes the menu, then runs its action. Escape or a tap outside
@@ -81,6 +92,9 @@ Future<void> showCoilCommandMenu({
   Widget placeholder = const Text('Type a command or search…'),
   String semanticLabel = 'Type a command or search…',
   Widget empty = const Text('No results'),
+  CoilCommandSearch? search,
+  Widget loading = const Text('Searching…'),
+  Widget error = const Text('Search failed'),
   Widget? footer = const CoilCommandMenuFooter(),
   CoilMotion? motion,
   Rect? origin,
@@ -97,6 +111,9 @@ Future<void> showCoilCommandMenu({
     placeholder: placeholder,
     semanticLabel: semanticLabel,
     empty: empty,
+    search: search,
+    loading: loading,
+    error: error,
     footer: footer,
     motion: motion,
     autofocus: autofocus,
@@ -114,7 +131,7 @@ Future<void> showCoilCommandMenu({
 /// results change, so the search field stays put; centered, it sits a fifth
 /// of the way down the window, at most [maxHeight] or [maxHeightFraction] of
 /// the window tall.
-class CoilCommandMenu extends StatelessWidget {
+class CoilCommandMenu extends StatefulWidget {
   /// Creates a command menu panel.
   const CoilCommandMenu({
     required this.entries,
@@ -122,16 +139,56 @@ class CoilCommandMenu extends StatelessWidget {
     this.placeholder = const Text('Type a command or search…'),
     this.semanticLabel = 'Type a command or search…',
     this.empty = const Text('No results'),
+    this.search,
+    this.loading = const Text('Searching…'),
+    this.error = const Text('Search failed'),
     this.footer = const CoilCommandMenuFooter(),
     this.motion,
     this.autofocus = true,
     this.holdHeight = true,
-  });
+  }) : onClose = null;
 
-  /// The rows and labels.
+  /// The search field and results alone, for a sidebar or a custom panel.
   ///
-  /// The filter matches each row's `searchText`.
+  /// Give the list a bounded height. Picking and Escape call [onClose]
+  /// instead of popping a route. The host can hide the list or leave it in
+  /// place. Tab and Shift+Tab move to adjacent controls. As in the panel,
+  /// a plain action runs after [onClose].
+  const CoilCommandMenu.inline({
+    required this.entries,
+    required ValueChanged<CoilPopupCloseReason> this.onClose,
+    super.key,
+    this.placeholder = const Text('Type a command or search…'),
+    this.semanticLabel = 'Type a command or search…',
+    this.empty = const Text('No results'),
+    this.search,
+    this.loading = const Text('Searching…'),
+    this.error = const Text('Search failed'),
+    this.motion,
+    this.autofocus = false,
+  }) : footer = null,
+       holdHeight = false;
+
+  /// Handles an inline menu's close requests. A panel pops its own route.
+  final ValueChanged<CoilPopupCloseReason>? onClose;
+
+  /// The initial rows and labels, also shown when the field is cleared.
+  ///
+  /// Without [search], a case-insensitive substring filter matches the
+  /// whole trimmed query against each row's `searchText` or text label.
   final List<CoilMenuEntry> entries;
+
+  /// Supplies matches instead of filtering [entries].
+  ///
+  /// Only the latest query can publish results. Clearing restores [entries]
+  /// immediately. The menu doesn't cancel requests or debounce input.
+  final CoilCommandSearch? search;
+
+  /// Shown instead of stale results while [search] is pending.
+  final Widget loading;
+
+  /// Shown when [search] throws or its future fails.
+  final Widget error;
 
   /// The search field's hint, shown while it's empty.
   final Widget placeholder;
@@ -193,12 +250,53 @@ class CoilCommandMenu extends StatelessWidget {
     CoilTier.touch => 52,
   };
 
+  @override
+  State<CoilCommandMenu> createState() => _CoilCommandMenuState();
+}
+
+class _CoilCommandMenuState extends State<CoilCommandMenu> {
+  String _query = '';
+  int _request = 0;
+  AsyncSnapshot<List<CoilMenuEntry>> _results = const AsyncSnapshot.nothing();
+
+  @override
+  void didUpdateWidget(CoilCommandMenu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.search != oldWidget.search) _search(_query);
+  }
+
+  Future<void> _search(String text) async {
+    _query = text.trim();
+    final request = ++_request;
+    final search = widget.search;
+    if (search == null || _query.isEmpty) {
+      if (_results.connectionState != ConnectionState.none) {
+        setState(() => _results = const AsyncSnapshot.nothing());
+      }
+      return;
+    }
+
+    setState(() => _results = const AsyncSnapshot.waiting());
+    try {
+      final matches = await search(_query);
+      if (!mounted || request != _request) return;
+      setState(() {
+        _results = AsyncSnapshot.withData(ConnectionState.done, matches);
+      });
+    } on Object catch (error, stack) {
+      if (!mounted || request != _request) return;
+      setState(() {
+        _results = AsyncSnapshot.withError(ConnectionState.done, error, stack);
+      });
+    }
+  }
+
   /// [child] filling a floating panel's room, so the panel keeps its height and
   /// the search line stays put while the results change.
   ///
   /// A sheet keeps hugging its content.
   Widget _fillFloating(BuildContext context, Widget child) =>
-      holdHeight &&
+      widget.holdHeight &&
           CoilModalRoute.presentationOf(context) ==
               CoilModalPresentation.floating
       ? SizedBox(height: double.infinity, child: child)
@@ -206,21 +304,31 @@ class CoilCommandMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final onClose = widget.onClose;
     final sheet =
-        CoilModalRoute.presentationOf(context)?.usesSheetPanel ?? false;
+        onClose == null &&
+        (CoilModalRoute.presentationOf(context)?.usesSheetPanel ?? false);
     final theme = CoilTheme.of(context);
     final metrics = sheet
         ? theme.metrics.resolve(CoilTier.touch, CoilSize.regular)
         : CoilTheme.metricsOf(context);
-    final searchHeight = searchHeightOf(metrics.tier);
+    final searchHeight = CoilCommandMenu.searchHeightOf(metrics.tier);
     // A larger line than a menu's: the field is what the panel is for.
     final search = CoilMenuSearch(
-      placeholder: placeholder,
-      semanticLabel: semanticLabel,
-      empty: empty,
+      placeholder: widget.placeholder,
+      semanticLabel: widget.semanticLabel,
+      empty: switch (_results) {
+        AsyncSnapshot(connectionState: ConnectionState.waiting) =>
+          widget.loading,
+        AsyncSnapshot(hasError: true) => widget.error,
+        _ => widget.empty,
+      },
+      filter: widget.search == null,
+      dismissOnTab: onClose == null,
+      onChanged: _search,
       textStyle: theme.typography.resolve(metrics.tier, metrics.size).subtitle,
       minHeight: searchHeight,
-      autofocus: autofocus,
+      autofocus: widget.autofocus,
     );
     final scroll = CoilScrollAreaStyle.fallback(
       theme,
@@ -229,18 +337,21 @@ class CoilCommandMenu extends StatelessWidget {
     // The list sits on the sheet's or the dialog's surface and fades into
     // it.
     final list = CoilActionList(
-      entries: entries,
+      entries: _results.connectionState == ConnectionState.none
+          ? widget.entries
+          : _results.data ?? const [],
       search: search,
       metrics: metrics,
       scrollbar: scroll.scrollbarLook,
       fadeExtent: scroll.fadeExtent!,
-      motion: motion,
-      onClose: (_) => Navigator.pop(context),
+      motion: widget.motion,
+      onClose: onClose ?? (_) => Navigator.pop(context),
       // In a sheet or floating panel the close button ends the search line,
       // which takes the header's place.
       searchTrailing: sheet ? const CoilSheetCloseSlot() : null,
     );
 
+    if (onClose != null) return list;
     if (sheet) {
       return CoilSheetPanel(
         close: null,
@@ -271,7 +382,6 @@ class CoilCommandMenu extends StatelessWidget {
         innerExtent: metrics.controlHeight,
       ),
     );
-    final footer = this.footer;
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -283,7 +393,7 @@ class CoilCommandMenu extends StatelessWidget {
             right: 16,
           ),
           child: SizedBox(
-            width: math.min(maxWidth, window.width - 32),
+            width: math.min(CoilCommandMenu.maxWidth, window.width - 32),
             child: CoilSurface(
               offset: CoilSurface.dialogOffset,
               borderRadius: radius,
@@ -292,8 +402,8 @@ class CoilCommandMenu extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxHeight: math.min(
-                      maxHeight,
-                      window.height * maxHeightFraction,
+                      CoilCommandMenu.maxHeight,
+                      window.height * CoilCommandMenu.maxHeightFraction,
                     ),
                   ),
                   child: Column(
@@ -301,7 +411,7 @@ class CoilCommandMenu extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Flexible(child: list),
-                      if (footer != null) footer,
+                      ?widget.footer,
                     ],
                   ),
                 ),
