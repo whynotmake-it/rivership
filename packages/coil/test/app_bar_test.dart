@@ -9,6 +9,84 @@ import 'src/paint_probe.dart';
 import 'src/select_harness.dart';
 
 void main() {
+  testWidgets('a large bar respects wheel and driven scroll positions and '
+      'keeps the heading readable on a short page', (tester) async {
+    useScreen(tester, TestScreen.phone);
+    final controller = ScrollController();
+    final body = ValueNotifier<double>(1800);
+    final snap = ValueNotifier(true);
+    addTearDown(controller.dispose);
+    addTearDown(body.dispose);
+    addTearDown(snap.dispose);
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.touch,
+        home: CustomScrollView(
+          controller: controller,
+          slivers: [
+            ValueListenableBuilder(
+              valueListenable: snap,
+              builder: (_, enabled, _) => CoilAppBar.sliver(
+                title: const Text('Library'),
+                large: true,
+                snap: enabled,
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: ValueListenableBuilder(
+                valueListenable: body,
+                builder: (_, height, _) => SizedBox(height: height),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final bar = tester.renderObject<RenderSliver>(find.byType(CoilAppBar));
+    final travel =
+        bar.geometry!.scrollExtent - bar.geometry!.maxScrollObstructionExtent;
+    final position = controller.position..pointerScroll(travel / 4);
+    await tester.pumpAndSettle();
+    expect(position.pixels, moreOrLessEquals(travel / 4));
+    unawaited(
+      controller.animateTo(
+        travel * 0.75,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.linear,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(position.pixels, moreOrLessEquals(travel * 0.75));
+
+    // A host with its own scroll physics can opt out even for a drag.
+    snap.value = false;
+    await tester.pumpAndSettle();
+    final delta = Offset(0, travel / 4);
+    position.drag(DragStartDetails(), () {})
+      ..update(
+        DragUpdateDetails(
+          globalPosition: delta,
+          delta: delta,
+          primaryDelta: delta.dy,
+        ),
+      )
+      ..end(DragEndDetails(primaryVelocity: 0));
+    final released = position.pixels;
+    await tester.pumpAndSettle();
+    expect(position.pixels, moreOrLessEquals(released));
+
+    // Resize so the last possible scroll offset is the title handoff.
+    snap.value = true;
+    body.value -= position.maxScrollExtent - travel / 2;
+    await tester.pumpAndSettle();
+    controller.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text('Library')),
+      isSemantics(label: 'Library', isHeader: true),
+    );
+  });
+
   for (final large in [false, true]) {
     testWidgets(
       '${large ? 'large' : 'compact'} bar without a gradient separates '
@@ -247,7 +325,15 @@ void main() {
     expect(start.left, tester.getTopLeft(find.text('Book 0')).dx);
     expect(subtitle, findsOne);
 
-    controller.jumpTo(start.height / 4);
+    final drag = controller.position.drag(DragStartDetails(), () {});
+    final delta = Offset(0, -start.height / 4);
+    drag.update(
+      DragUpdateDetails(
+        globalPosition: delta,
+        delta: delta,
+        primaryDelta: delta.dy,
+      ),
+    );
     await tester.pump();
     final midway = heading();
     expect(midway.left, start.left, reason: 'anchored to the gutter');
@@ -265,6 +351,8 @@ void main() {
     expect(tester.getRect(action), control);
     expect(subtitle, findsOne);
 
+    drag.end(DragEndDetails(primaryVelocity: 0));
+    await tester.pumpAndSettle();
     controller.jumpTo(controller.position.maxScrollExtent);
     await tester.pump();
     final settled = heading();

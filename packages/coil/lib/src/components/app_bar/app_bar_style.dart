@@ -47,7 +47,9 @@ class CoilAppBarStyle extends CoilComponentStyle<CoilAppBarStyle> {
     );
   }
 
-  /// The page heading.
+  /// The heading in a compact-only bar. In a collapsing large bar, only
+  /// its font size sets the pinned scale; the same large heading stays
+  /// mounted, with its original font, wrapping and other styling.
   final TextStyle? titleStyle;
 
   /// The expanded heading, scaled to [titleStyle]'s size as it collapses.

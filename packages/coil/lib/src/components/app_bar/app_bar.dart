@@ -46,20 +46,20 @@ class CoilAppBar extends StatelessWidget {
     this.centerTitle,
     this.style,
   }) : _sliver = false,
+       snap = false,
        large = false;
 
   /// A header for a vertical, top-to-bottom [CustomScrollView].
   ///
-  /// The toolbar stays pinned in either size. With [large], if scrolling
-  /// stops within the collapse range, the nearer endpoint wins (compact at the
-  /// midpoint). The theme's [CoilMotion.gentle] springs the scroll position
-  /// there. A longer fling keeps its native physics. No custom controller
-  /// or scroll physics is required.
+  /// The toolbar stays pinned in either size. With [large], a drag or fling
+  /// stopping within the collapse range settles on [CoilMotion.gentle] at the
+  /// nearer endpoint (compact at the midpoint) if both are reachable. Wheel
+  /// input and programmatic scrolling keep their requested positions.
   ///
   /// ```dart
   /// CustomScrollView(
   ///   slivers: [
-  ///     // Automatically snaps if scrolling ends partway through collapse.
+  ///     // Automatically snaps if a drag ends partway through collapse.
   ///     CoilAppBar.sliver(title: Text('Library'), large: true),
   ///     SliverList.list(children: books),
   ///   ],
@@ -72,6 +72,7 @@ class CoilAppBar extends StatelessWidget {
     required this.title,
     super.key,
     this.large = false,
+    this.snap = true,
     this.subtitle,
     this.leading,
     this.actions = const [],
@@ -85,9 +86,13 @@ class CoilAppBar extends StatelessWidget {
   final bool _sliver;
 
   /// Start below the controls at the content's leading edge. The heading
-  /// fades through to the pinned toolbar. A scroll ending in between
-  /// settles at the nearer endpoint.
+  /// fades through to the pinned toolbar. A drag ending in between settles
+  /// at the nearer endpoint when both are reachable.
   final bool large;
+
+  /// Set to false to leave settling entirely to the scroll view.
+  /// Only applies to a [large] sliver.
+  final bool snap;
 
   /// The page name, usually a [Text]. Announced as a heading.
   final Widget title;
@@ -211,6 +216,7 @@ class CoilAppBar extends StatelessWidget {
           ? AppBarSliver(
               color: color,
               fadeExtent: look.fadeExtent!,
+              snap: large && snap,
               layout: layout,
             )
           : Semantics(

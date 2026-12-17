@@ -254,7 +254,7 @@ class _SolidFadePainter extends CustomPainter {
       canvas.drawRect(
         rect,
         Paint()
-          ..shader = easedGradient(
+          ..shader = coilEasedGradient(
             begin: at,
             end: away,
             from: color,

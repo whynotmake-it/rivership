@@ -18,7 +18,7 @@ export 'src/primitives/copy_feedback.dart';
 export 'src/primitives/disclosure_trigger.dart';
 export 'src/primitives/drawer.dart';
 export 'src/primitives/drawn_glyph.dart';
-export 'src/primitives/eased_gradient.dart' show easedGradient;
+export 'src/primitives/eased_gradient.dart' show coilEasedGradient;
 export 'src/primitives/edge_fade.dart';
 export 'src/primitives/field_scope.dart';
 export 'src/primitives/focus_ring.dart';

@@ -48,7 +48,9 @@ CustomScrollView(
         'After the drag or fling stops, a large bar checks how far it '
             'collapsed. Below 50% it opens; at 50% or above it closes. '
             'CoilScrollSpring moves the scroll position using the theme’s '
-            'gentle motion. Scrolling past the bar leaves the list alone.',
+            'gentle motion. Wheel input, keyboard navigation and scrolling '
+            'from code keep their own positions. Set snap: false if your '
+            'scroll view already handles settling.',
       ),
       CatalogNote(
         'Navigation',

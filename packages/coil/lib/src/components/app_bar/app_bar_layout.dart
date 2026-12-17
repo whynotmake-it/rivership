@@ -45,9 +45,9 @@ class AppBarLayout extends MultiChildRenderObjectWidget {
   /// Scroll progress from fully open to pinned.
   final double progress;
 
-  // Both lines scroll with the story and shrink about one origin. At
-  // halfway the block is transparent: switch to the toolbar alignment
-  // there, then grow into it. Only the title changes size at the switch.
+  // Both lines shrink about one origin. At halfway they switch from the
+  // page gutter to the toolbar. Fade through that handoff only in motion:
+  // a wheel, a short page or a programmatic scroll can rest anywhere.
   static Widget _headingBlock(
     Widget heading,
     Widget? subtitle,
@@ -76,15 +76,25 @@ class AppBarLayout extends MultiChildRenderObjectWidget {
     );
     if (compactScale == null) return block;
     final presence = Curves.easeOut.transform((2 * progress - 1).abs());
-    return CoilBlurFade(
-      presence: AlwaysStoppedAnimation(presence),
-      alignment: expanded
-          ? AlignmentDirectional.topStart
-          : centered
-          ? Alignment.center
-          : AlignmentDirectional.centerStart,
-      scale: expanded ? 0.82 : 0.9,
-      child: block,
+    return Builder(
+      builder: (context) => ValueListenableBuilder(
+        valueListenable: Scrollable.of(context).position.isScrollingNotifier,
+        child: block,
+        builder: (context, scrolling, child) {
+          final alignment = expanded
+              ? AlignmentDirectional.topStart
+              : centered
+              ? Alignment.center
+              : AlignmentDirectional.centerStart;
+          final scale = expanded ? 0.82 : 0.9;
+          return CoilBlurFade(
+            presence: AlwaysStoppedAnimation(scrolling ? presence : 1),
+            alignment: alignment,
+            scale: scale,
+            child: child!,
+          );
+        },
+      ),
     );
   }
 
@@ -314,6 +324,7 @@ class AppBarSliver extends StatefulWidget {
   const AppBarSliver({
     required this.color,
     required this.fadeExtent,
+    required this.snap,
     required this.layout,
     super.key,
   });
@@ -323,6 +334,9 @@ class AppBarSliver extends StatefulWidget {
 
   /// Distance over which the list disappears.
   final double fadeExtent;
+
+  /// Whether to settle a partially collapsed bar after a drag.
+  final bool snap;
 
   /// Builds the toolbar for the current fraction of its measured travel.
   final AppBarLayout Function(double progress) layout;
@@ -357,6 +371,7 @@ class _AppBarSliverState extends State<AppBarSliver> {
     builder: (context, constraints) => _PinnedBar(
       color: widget.color,
       fadeExtent: widget.fadeExtent,
+      snap: widget.snap,
       onMeasured: _measured,
       child: widget.layout(_progress(constraints.scrollOffset)),
     ),
@@ -367,12 +382,14 @@ class _PinnedBar extends SingleChildRenderObjectWidget {
   const _PinnedBar({
     required this.color,
     required this.fadeExtent,
+    required this.snap,
     required this.onMeasured,
     required super.child,
   });
 
   final Color color;
   final double fadeExtent;
+  final bool snap;
   final void Function(double, double) onMeasured;
 
   @override
@@ -383,7 +400,7 @@ class _PinnedBar extends SingleChildRenderObjectWidget {
         CoilTheme.of(context).colors.border,
         onMeasured,
       )..configureSnap(
-        Scrollable.of(context).position,
+        snap ? Scrollable.of(context).position : null,
         CoilTheme.motionOf(context).gentle,
       );
 
@@ -393,7 +410,7 @@ class _PinnedBar extends SingleChildRenderObjectWidget {
       ..onMeasured = onMeasured
       ..updateSurface(color, fadeExtent, CoilTheme.of(context).colors.border)
       ..configureSnap(
-        Scrollable.of(context).position,
+        snap ? Scrollable.of(context).position : null,
         CoilTheme.motionOf(context).gentle,
       );
   }
@@ -414,14 +431,16 @@ class _RenderAppBarSliver extends RenderSliverSingleBoxAdapter {
   double _edgeStrength = 0;
   double _visible = 0;
   ScrollPosition? _position;
+  bool _startedIdle = false;
   late Motion _snapMotion;
 
-  void configureSnap(ScrollPosition position, Motion motion) {
+  void configureSnap(ScrollPosition? position, Motion motion) {
     _snapMotion = motion;
     if (_position == position) return;
     _position?.isScrollingNotifier.removeListener(_onScroll);
     _position = position;
-    position.isScrollingNotifier.addListener(_onScroll);
+    _startedIdle = false;
+    position?.isScrollingNotifier.addListener(_onScroll);
   }
 
   @override
@@ -430,14 +449,24 @@ class _RenderAppBarSliver extends RenderSliverSingleBoxAdapter {
     super.dispose();
   }
 
-  // Wait for the platform's drag or fling to finish. Never steal momentum
-  // from a longer scroll, or replace its activity while it is ending.
+  // A drag starts idle and acquires a user direction as the finger moves.
+  // Wheel ticks already have a direction at start; driven scrolls stay idle.
   void _onScroll() {
     final position = _position!;
-    if (!attached || position.isScrollingNotifier.value) return;
+    if (position.isScrollingNotifier.value) {
+      _startedIdle = position.userScrollDirection == ScrollDirection.idle;
+      return;
+    }
+    if (!attached ||
+        !_startedIdle ||
+        position.userScrollDirection == ScrollDirection.idle) {
+      return;
+    }
+    final at = position.pixels;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!attached ||
           position != _position ||
+          position.pixels != at ||
           position.isScrollingNotifier.value ||
           position.outOfRange) {
         return;
@@ -445,7 +474,6 @@ class _RenderAppBarSliver extends RenderSliverSingleBoxAdapter {
       final bar = child! as _RenderAppBar;
       final start = constraints.precedingScrollExtent;
       final end = start + bar.size.height - bar.pinnedHeight;
-      final at = position.pixels;
       if (at <= start || at >= end || end > position.maxScrollExtent) return;
       final target = at - start < end - at ? start : end;
       if ((target - at).abs() <=
@@ -533,6 +561,45 @@ class _RenderAppBarSliver extends RenderSliverSingleBoxAdapter {
       ..addTagForChildren(RenderViewport.excludeFromScrolling);
   }
 
+  // The list keeps repainting after the bar pins. Reuse its shader until
+  // the surface, coverage or actual paint coordinates change.
+  (Rect, double, double, Color, double)? _fadeKey;
+  final _fadePaint = Paint();
+
+  Paint _fade(Rect bounds, double inset) {
+    final key = (bounds, inset, _visible, _color, _edgeStrength);
+    if (_fadeKey != key) {
+      final edge = _color.withValues(alpha: _color.a * _edgeStrength);
+      final seam = _visible / bounds.height;
+      final head = coilEasedGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        from: _color,
+        to: edge,
+        start: (_visible - inset) / bounds.height,
+        stop: seam,
+        curve: Curves.easeInCubic,
+      );
+      final tail = coilEasedGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        from: edge,
+        to: _color.withValues(alpha: 0),
+        start: seam,
+        curve: CoilAppBarStyle.fadeCurve,
+        steps: 32,
+      );
+      _fadePaint.shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [...head.colors, ...tail.colors.skip(1)],
+        stops: [...head.stops!, ...tail.stops!.skip(1)],
+      ).createShader(bounds);
+      _fadeKey = key;
+    }
+    return _fadePaint;
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final bar = child! as _RenderAppBar;
@@ -554,36 +621,7 @@ class _RenderAppBarSliver extends RenderSliverSingleBoxAdapter {
       // bottom would hide the underlap, however long the tail below it.
       final inset = math.min(bar._geometry.minHeight / 2, _fadeExtent / 4);
       final bounds = offset & Size(width, height + _fadeExtent);
-      final edge = _color.withValues(alpha: _color.a * _edgeStrength);
-      final seam = height / bounds.height;
-      final head = easedGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        from: _color,
-        to: edge,
-        start: (height - inset) / bounds.height,
-        stop: seam,
-        curve: Curves.easeInCubic,
-      );
-      final tail = easedGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        from: edge,
-        to: _color.withValues(alpha: 0),
-        start: seam,
-        curve: CoilAppBarStyle.fadeCurve,
-        steps: 32,
-      );
-      context.canvas.drawRect(
-        bounds,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [...head.colors, ...tail.colors.skip(1)],
-            stops: [...head.stops!, ...tail.stops!.skip(1)],
-          ).createShader(bounds),
-      );
+      context.canvas.drawRect(bounds, _fade(bounds, inset));
     }
     context.paintChild(bar, offset);
   }

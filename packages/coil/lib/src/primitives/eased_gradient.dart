@@ -7,7 +7,7 @@ import 'package:flutter/painting.dart';
 ///
 /// The ramp runs between the stops [start] and [stop], and [steps] samples
 /// of the curve approximate it.
-LinearGradient easedGradient({
+LinearGradient coilEasedGradient({
   required Alignment begin,
   required Alignment end,
   required Color from,
@@ -17,6 +17,7 @@ LinearGradient easedGradient({
   Curve curve = Curves.easeInOut,
   int steps = 12,
 }) {
+  assert(steps > 0, 'At least one gradient step is required.');
   final (colors, stops) = easedRamp(
     from: from,
     to: to,
