@@ -57,7 +57,7 @@ void main() => runApp(
 | Layout & display | `CoilAppBar`, `CoilAccordion`, `CoilCard`, `CoilTable`, `CoilDataTable`, `CoilBanner`, `CoilBreadcrumb`, `CoilScrollArea`, `CoilCarouselDots`, `CoilFileThumbnail`, `CoilReveal`, `CoilSidebarScaffold` (with `CoilSidebar`) |
 | Chat | `CoilChatMessage`, `CoilQueuedStack`, `CoilThinkingSteps`, `CoilThinkingIndicator`, `CoilAskUserQuestions` |
 
-Build a chat composer from `CoilInput.multiline` and `CoilButton`, or use `CoilTextFieldCore` for a custom layout. Your app decides when to send, stop, or queue a message.
+Migrating from `CoilInputMessage`? Use `CoilInput.multiline` with a trailing `CoilButton`, or start from the [folding composer recipe](example/lib/src/pages/components/composer_recipe.dart) for a custom layout. Your app decides when to send, stop, or queue a message. If you already ejected `input_message`, [keep your local copy](../coil_cli/README.md#ejecting-and-updating-components).
 
 The underlying building blocks — `CoilHoverHighlight`, `CoilHoverRegion`, `CoilHoverScope`, `CoilHoverItem`, `CoilHoverExclude`, `CoilInteraction`, `CoilFocusRing`, `CoilPopover`, `CoilSheetRoute`, `CoilTextFieldCore`, and friends — are public in `package:coil/primitives.dart` (and re-exported from `package:coil/coil.dart`) so you can build custom components with the same behavior. Browse every component live in [`example/`](example) or [online](https://whynotmake-it.github.io/rivership/#/coil).
 
