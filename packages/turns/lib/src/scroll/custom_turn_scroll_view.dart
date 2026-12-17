@@ -203,7 +203,6 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     updateEngineController(oldWidget.controller);
     updateEnginePinnedId(oldWidget.pinnedId);
     updateEngineFollowBottom(wasFollowing: oldWidget.followBottom);
-    updateEngineHoldReadingAt(oldWidget.holdReadingAt);
   }
 
   @override

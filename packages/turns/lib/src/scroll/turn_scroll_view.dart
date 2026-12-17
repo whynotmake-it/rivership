@@ -561,7 +561,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     _reconcileCenter(oldWidget);
     updateEnginePinnedId(oldWidget.pinnedId);
     updateEngineFollowBottom(wasFollowing: oldWidget.followBottom);
-    updateEngineHoldReadingAt(oldWidget.holdReadingAt);
     syncAutoScrolling();
     if (_hasStickyHeaders) {
       if (widget.itemCount == 0) {
@@ -1132,7 +1131,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         _initCenter(initial: widget.pinnedId == null);
         return;
       }
-      nextCenter = _centerIndex.clamp(0, count - 1);
+      nextCenter = (_centerWithout() ?? _centerIndex).clamp(0, count - 1);
     }
 
     final delta = nextCenter - _centerIndex;
@@ -1142,6 +1141,26 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
     _centerIndex = nextCenter;
     _centerItemId = widget.itemId(nextCenter);
+  }
+
+  /// Where the center is once its item is gone: still between the rows it
+  /// was between, so every built row stays in the list it is in.
+  int? _centerWithout() {
+    final built = [
+      for (final entry in _indexHints.entries)
+        if (mountedBoxes.containsKey(entry.key)) entry,
+    ]..sort((a, b) => a.value.compareTo(b.value));
+    for (final MapEntry(key: id, value: was) in built) {
+      if (was < _centerIndex) continue;
+      final index = _indexOfId(id, hint: was);
+      if (index >= 0) return index;
+    }
+    for (final MapEntry(key: id, value: was) in built.reversed) {
+      if (was > _centerIndex) continue;
+      final index = _indexOfId(id, hint: was);
+      if (index >= 0) return index + 1;
+    }
+    return null;
   }
 
   bool _hasAnyKnownItem() {

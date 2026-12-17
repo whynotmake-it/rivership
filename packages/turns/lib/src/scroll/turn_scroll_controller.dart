@@ -111,6 +111,11 @@ abstract interface class TurnScrollDelegate {
   /// slivers. Consumed once even if layout needs another pass.
   double takePendingCenterShift();
 
+  /// What the lists hold where it is on screen as they lay out, given how
+  /// far the view was from the bottom before this layout, [fromBottom].
+  /// `null` when nothing on screen is held.
+  TurnHold? readingHold({required double? fromBottom});
+
   /// The maximum scroll extent with the content's end at the bottom of the
   /// viewport, given the one the viewport computed, [maxScrollExtent].
   ///
@@ -515,6 +520,12 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   var _applyingDimensions = false;
   double? _previousDistanceFromBottom;
+
+  /// What the lists of this position's viewport hold where it is on screen
+  /// in the layout underway.
+  @internal
+  TurnHold? get readingHold =>
+      delegate?.readingHold(fromBottom: _previousDistanceFromBottom);
   var _programmaticMetrics = false;
 
   /// Whether a pending [ScrollMetricsNotification] belongs to a programmatic
@@ -560,6 +571,24 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     beginActivity(activity);
     activity.start();
     return activity.done;
+  }
+
+  /// Where [animateTo] is headed, in the pixels of the layout underway.
+  double? _destination;
+
+  /// Animates to [to], which keeps naming the same content when a layout
+  /// corrects the offset on the way there.
+  @override
+  Future<void> animateTo(
+    double to, {
+    required Duration duration,
+    required Curve curve,
+  }) {
+    _destination = to;
+    return animateToTarget(
+      resolveTarget: () => _destination,
+      motion: CurvedMotion(duration, curve),
+    );
   }
 
   /// Whether nothing moves this position: no drag, fling or flight.
@@ -713,6 +742,9 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   @override
   void correctBy(double correction) {
     super.correctBy(correction);
+    if (_destination case final destination?) {
+      _destination = destination + correction;
+    }
     if (activity case final TargetTrackingScrollActivity tracking) {
       tracking.shiftBy(correction);
     }
@@ -825,6 +857,26 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   }
 }
 
+/// What a list holds where it is on screen while what is before it changes
+/// size, comes or goes, so the reader's place doesn't move.
+///
+/// The row at `line`, of those that start between `top` and `bottom` (all
+/// from the top of the viewport): the one across it, or else the nearest.
+/// One cut off by `top` may be the one that resizes, a photo loading as it
+/// scrolls in, and held by its top it would push everything under it down:
+/// it is held only when no row starts on screen. With an `item`, the row
+/// that item is in instead.
+///
+/// The row is held by its top: what changes above it grows upward, what
+/// changes below it, and the row itself, downward.
+@internal
+typedef TurnHold = ({
+  double top,
+  double bottom,
+  double line,
+  RenderObject? item,
+});
+
 /// A fling stopped by fingers landing on a trackpad.
 ///
 /// It holds the position still but keeps the fling's velocity, so a swipe
@@ -896,6 +948,9 @@ class TargetTrackingScrollActivity extends ScrollActivity {
   /// The motor future of the latest retarget; only its `ended` counts.
   MotionFuture? _flight;
   double _target;
+
+  /// How far the position's pixels have shifted from the controller's.
+  var _shift = 0.0;
   var _disposed = false;
   var _retargeting = false;
 
@@ -935,13 +990,10 @@ class TargetTrackingScrollActivity extends ScrollActivity {
     }
   }
 
-  /// Shifts the current value and target by [delta] after a coordinate shift.
+  /// Moves the flight by [delta] after a coordinate shift: where it is,
+  /// where it is headed, and nothing about how it gets there.
   void shiftBy(double delta) {
-    if (_disposed || delta == 0) return;
-    final velocity = _controller.velocity;
-    final nextValue = _controller.value + delta;
-    final nextTarget = _target + delta;
-    _retarget(nextTarget, from: nextValue, withVelocity: velocity);
+    if (!_disposed) _shift += delta;
   }
 
   void _retarget(double nextTarget, {double? from, double? withVelocity}) {
@@ -976,14 +1028,14 @@ class TargetTrackingScrollActivity extends ScrollActivity {
       _position.minScrollExtent,
       _position.maxScrollExtent,
     );
-    if ((clamped - _target).abs() > 0.5) {
-      _retarget(clamped);
+    if ((clamped - _shift - _target).abs() > 0.5) {
+      _retarget(clamped - _shift);
     }
     // Preserve smooth pull-back when starting from BouncingScrollPhysics
     // overscroll while preventing the spring from pushing past the legal range.
     final minAllowed = math.min(_position.minScrollExtent, _position.pixels);
     final maxAllowed = math.max(_position.maxScrollExtent, _position.pixels);
-    final next = _controller.value.clamp(minAllowed, maxAllowed);
+    final next = (_controller.value + _shift).clamp(minAllowed, maxAllowed);
     if (next != _position.pixels) {
       delegate.setPixels(next);
     }
@@ -1008,7 +1060,10 @@ class TargetTrackingScrollActivity extends ScrollActivity {
           _position.maxScrollExtent,
           _position.pixels,
         );
-        final settled = _controller.value.clamp(minAllowed, maxAllowed);
+        final settled = (_controller.value + _shift).clamp(
+          minAllowed,
+          maxAllowed,
+        );
         if ((settled - _position.pixels).abs() > 0.01) {
           delegate.setPixels(settled);
         }
@@ -1019,7 +1074,7 @@ class TargetTrackingScrollActivity extends ScrollActivity {
             _position.maxScrollExtent,
           );
           if ((clamped - _position.pixels).abs() > 1) {
-            _retarget(clamped, from: _position.pixels);
+            _retarget(clamped - _shift, from: _position.pixels - _shift);
             if (!_disposed && _controller.isAnimating) return;
           }
           if ((clamped - _position.pixels).abs() > 0.01) {
