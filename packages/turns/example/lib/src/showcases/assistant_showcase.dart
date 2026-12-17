@@ -15,6 +15,7 @@ import 'package:turns_example/src/shell/turns_action_strip.dart';
 import 'package:turns_example/src/shell/turns_keyboard.dart';
 import 'package:turns_example/src/showcases/assistant/assistant_content.dart';
 import 'package:turns_example/src/showcases/assistant/stage_overlay.dart';
+import 'package:turns_example/src/showcases/prompt_field.dart';
 
 /// An AI assistant with every live-edge idea at once:
 ///
@@ -861,7 +862,6 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = CoilTheme.of(context).colors;
-    final text = CoilTheme.textOf(context);
     final motion = CoilTheme.motionOf(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -924,15 +924,12 @@ class _Composer extends StatelessWidget {
             ),
             child: TurnFlight(
               id: draftId,
-              child: CoilInputMessage(
+              child: PromptField(
                 controller: controller,
                 focusNode: focusNode,
-                placeholder: Text('Ask anything', style: text.muted.field),
-                status: streaming
-                    ? CoilMessageStatus.streaming
-                    : CoilMessageStatus.idle,
+                placeholder: 'Ask anything',
                 onSend: onSend,
-                onStop: onStop,
+                onStop: streaming ? onStop : null,
               ),
             ),
           ),

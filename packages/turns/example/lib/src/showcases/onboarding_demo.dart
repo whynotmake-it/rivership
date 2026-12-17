@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:turns/turns.dart';
 import 'package:turns_example/src/shell/turns_action_strip.dart';
 import 'package:turns_example/src/shell/turns_keyboard.dart';
+import 'package:turns_example/src/showcases/prompt_field.dart';
 
 /// A three-step onboarding built as one [CustomTurnScrollView], where each
 /// step is a different kind of sliver: a collapsing hero
@@ -84,6 +85,7 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
   static const _stepHeader = 48.0;
 
   final _controller = TurnScrollController();
+  final _draft = TextEditingController();
   final _sectionKeys = [GlobalKey(), GlobalKey(), GlobalKey()];
 
   var _step = 0;
@@ -101,6 +103,7 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
   @override
   void dispose() {
     _stream?.cancel();
+    _draft.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -243,6 +246,7 @@ class _OnboardingDemoState extends State<OnboardingDemo> {
                     }
                   },
                   child: _BottomBar(
+                    draft: _draft,
                     gutter: gutter,
                     step: _step,
                     canContinue: _step != 0 || _picked.isNotEmpty,
@@ -1039,6 +1043,7 @@ class _PreferenceRow extends StatelessWidget {
 /// suggestions.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
+    required this.draft,
     required this.gutter,
     required this.step,
     required this.canContinue,
@@ -1046,6 +1051,7 @@ class _BottomBar extends StatelessWidget {
     required this.onSend,
   });
 
+  final TextEditingController draft;
   final double gutter;
   final int step;
   final bool canContinue;
@@ -1086,8 +1092,9 @@ class _BottomBar extends StatelessWidget {
                   ),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: gutter),
-                    child: CoilInputMessage(
-                      placeholder: const Text('Message your assistant'),
+                    child: PromptField(
+                      controller: draft,
+                      placeholder: 'Message your assistant',
                       onSend: onSend,
                     ),
                   ),
