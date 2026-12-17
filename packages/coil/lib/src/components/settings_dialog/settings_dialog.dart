@@ -37,6 +37,7 @@ class CoilSettingsSection<T> {
 
   String get _text => switch (semanticLabel ?? label) {
     final String text => text,
+    Text(:final semanticsLabel?) => semanticsLabel,
     Text(:final data?) => data,
     Text(:final textSpan?) => textSpan.toPlainText(),
     RichText(:final text) => text.toPlainText(),
@@ -118,7 +119,8 @@ class CoilSettingsDialog<T> extends StatefulWidget {
   /// The sections, in order.
   final List<CoilSettingsSection<T>> sections;
 
-  /// The section shown first; the first one when null.
+  /// The section shown first. Falls back to the first section if absent,
+  /// as does the selection if its section is later removed.
   final T? initialSection;
 
   /// Shows a close button that calls this.
@@ -135,7 +137,9 @@ class CoilSettingsDialog<T> extends StatefulWidget {
 }
 
 class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
-  late T _section = widget.initialSection ?? widget.sections.first.value;
+  late T _section = _resolve(
+    widget.initialSection ?? widget.sections.first.value,
+  ).value;
   final _sidebar = CoilSidebarController(width: 208);
 
   @override
@@ -144,10 +148,16 @@ class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
     super.dispose();
   }
 
-  CoilSettingsSection<T> get _current => widget.sections.firstWhere(
-    (section) => section.value == _section,
+  CoilSettingsSection<T> _resolve(T value) => widget.sections.firstWhere(
+    (section) => section.value == value,
     orElse: () => widget.sections.first,
   );
+
+  @override
+  void didUpdateWidget(CoilSettingsDialog<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _section = _resolve(_section).value;
+  }
 
   void _pick(T value) => setState(() => _section = value);
 
@@ -158,6 +168,7 @@ class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
   Widget build(BuildContext context) {
     final theme = CoilTheme.of(context);
     final window = MediaQuery.sizeOf(context);
+    final current = _resolve(_section);
     if (CoilModalRoute.presentationOf(context)?.usesSheetPanel ?? false) {
       // The title goes in the sheet's header, on the close button's line.
       return CoilSheetPanel(
@@ -168,7 +179,7 @@ class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
         ),
         child: SizedBox(
           height: _height(window),
-          child: _Panel(section: _current, picker: _picker(), sheet: true),
+          child: _Panel(section: current, picker: _picker(), sheet: true),
         ),
       );
     }
@@ -182,7 +193,7 @@ class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
           builder: (context, constraints) {
             if (constraints.maxWidth < CoilSettingsDialog.compactWidth) {
               return _Panel(
-                section: _current,
+                section: current,
                 picker: _picker(),
                 title: widget.title,
               );
@@ -217,7 +228,7 @@ class _CoilSettingsDialogState<T> extends State<CoilSettingsDialog<T>> {
                   ),
                 ],
               ),
-              body: _Panel(section: _current),
+              body: _Panel(section: current),
             );
           },
         ),
@@ -331,7 +342,8 @@ class _Panel<T> extends StatelessWidget {
                 ],
               ),
             ),
-            Builder(builder: section.builder),
+            // Same-shaped controls in different panels must not share drafts.
+            Builder(key: ValueKey(section.value), builder: section.builder),
           ],
         ),
       ),

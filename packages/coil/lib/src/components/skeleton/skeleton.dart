@@ -388,7 +388,9 @@ class _CoilSkeletonSwitcherState extends State<CoilSkeletonSwitcher> {
       layoutBuilder: (current, previous) => Stack(
         children: [
           for (final child in previous)
-            IgnorePointer(child: ExcludeSemantics(child: child)),
+            ExcludeFocus(
+              child: IgnorePointer(child: ExcludeSemantics(child: child)),
+            ),
           ?current,
         ],
       ),

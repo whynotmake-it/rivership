@@ -19,7 +19,7 @@ import 'package:motor/motor.dart';
 ///
 /// Rows can be selected ([values]) or opened ([onRowActivated]).
 ///
-/// The table is one tab stop. The arrow keys move the active row, Space
+/// The rows share one tab stop. The arrow keys move the active row, Space
 /// selects it and Enter activates it; Left and Right scroll a wide table.
 /// A tap activates the row when there's [onRowActivated], and otherwise
 /// toggles its selection.
@@ -126,17 +126,23 @@ class _CoilTableState<T> extends State<CoilTable<T>>
   void didUpdateWidget(CoilTable<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     final index = _active.index;
-    if (index == null) return;
     // A keyboard user's active row follows its data through a reorder. A
     // pointer's stays where the pointer is.
-    if (_active.via == CoilModality.keyboard && index < oldWidget.rows.length) {
+    if (index != null &&
+        _active.keyboardDriven &&
+        index < oldWidget.rows.length) {
       final moved = widget.rows.indexOf(oldWidget.rows[index]);
-      if (moved == -1) {
-        _active.clear();
-      } else if (moved != index) {
+      if (moved >= 0) {
         _active.activate(moved, via: CoilModality.keyboard);
+        return;
       }
-    } else if (index >= widget.rows.length) {
+    } else if (index != null && index < widget.rows.length) {
+      return;
+    }
+    // The previous row disappeared, or the focused table just gained rows.
+    if (_focusNode.hasPrimaryFocus && widget.rows.isNotEmpty) {
+      _active.first(count: widget.rows.length);
+    } else {
       _active.clear();
     }
   }
@@ -151,14 +157,12 @@ class _CoilTableState<T> extends State<CoilTable<T>>
   }
 
   void _onFocusChange(bool focused) {
-    if (focused) {
+    if (_focusNode.hasPrimaryFocus) {
       // Keyboard focus lands on a row, so the arrows have a start.
-      if (_active.index == null &&
-          widget.rows.isNotEmpty &&
-          CoilInputModality.instance.value == CoilModality.keyboard) {
-        _active.first(count: widget.rows.length);
+      if (widget.rows.isNotEmpty) {
+        _active.activate(_active.index ?? 0, via: CoilModality.keyboard);
       }
-    } else if (_active.via == CoilModality.keyboard) {
+    } else if (!focused && _active.via == CoilModality.keyboard) {
       _active.clear();
     }
   }
@@ -169,14 +173,6 @@ class _CoilTableState<T> extends State<CoilTable<T>>
     final next = {...widget.values};
     if (!next.remove(row)) next.add(row);
     onChanged(next);
-  }
-
-  void _tap(T row) {
-    if (widget.onRowActivated case final activate?) {
-      activate(row);
-    } else {
-      _toggle(row);
-    }
   }
 
   /// Scrolls one line step toward the end ([steps] 1) or the start (-1).
@@ -206,7 +202,7 @@ class _CoilTableState<T> extends State<CoilTable<T>>
     return switch (command) {
       .down || .up || .first || .last => count > 0,
       .scrollForward || .scrollBack => true,
-      .toggle => _active.index != null,
+      .toggle => _active.index != null && widget.onChanged != null,
       .open => _active.index != null && widget.onRowActivated != null,
     };
   }
@@ -318,6 +314,7 @@ class _CoilTableState<T> extends State<CoilTable<T>>
               widths: widths,
               metrics: metrics,
               style: style,
+              labels: widget.labels,
               active: _active,
               focusNode: _focusNode,
               selection: selection,
@@ -328,9 +325,8 @@ class _CoilTableState<T> extends State<CoilTable<T>>
               ),
               ringMotion: motionFor(CoilTableTrack.ring, motion.quick),
               rowMotions: rowMotions,
-              onTap: widget.onRowActivated == null && widget.onChanged == null
-                  ? null
-                  : _tap,
+              onActivate: widget.onRowActivated,
+              onToggle: widget.onChanged == null ? null : _toggle,
             );
       return SizedBox(
         width: width,
@@ -378,6 +374,8 @@ class _CoilTableState<T> extends State<CoilTable<T>>
             actions: {_TableIntent: _action},
             child: Focus(
               focusNode: _focusNode,
+              // The active row reports focus in the table's semantics tree.
+              includeSemantics: false,
               autofocus: widget.autofocus,
               onFocusChange: _onFocusChange,
               // The table is the tab stop and scrolls with Left and Right.

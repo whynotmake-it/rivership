@@ -221,15 +221,23 @@ class _HeaderCell extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: style.sortIndicatorGap!,
                   children: [
-                    Flexible(child: column.label),
+                    Flexible(
+                      child: ExcludeSemantics(
+                        excluding: column.semanticLabel != null,
+                        child: column.label,
+                      ),
+                    ),
                     if (sort != null)
-                      column.sortIndicator ??
-                          CoilIcon(switch (sort) {
-                            CoilSortDirection.ascending =>
-                              CoilIconRole.chevronUp,
-                            CoilSortDirection.descending =>
-                              CoilIconRole.chevronDown,
-                          }),
+                      ExcludeSemantics(
+                        child:
+                            column.sortIndicator ??
+                            CoilIcon(switch (sort) {
+                              CoilSortDirection.ascending =>
+                                CoilIconRole.chevronUp,
+                              CoilSortDirection.descending =>
+                                CoilIconRole.chevronDown,
+                            }),
+                      ),
                   ],
                 ),
               ),

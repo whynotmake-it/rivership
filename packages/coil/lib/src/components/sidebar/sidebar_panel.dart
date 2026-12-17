@@ -46,14 +46,12 @@ CoilSidebarStyle _styleOf(BuildContext context, CoilSidebarStyle? style) =>
 /// with icon actions beside it).
 ///
 /// Sibling [CoilSidebarGroup]s and [CoilSidebarMenu]s share one gliding hover
-/// highlight and cross-group selection. By default, only direct hits (plus a
-/// 4 px seam hold between adjacent rows) light a row; wrap in [CoilHoverScope]
-/// to opt into edge-to-edge dead-space splitting and gap clicks across static
-/// group headings, [CoilSidebarSeparator]s, and disabled rows:
+/// highlight and cross-group selection. Gaps, static headings and separators
+/// belong to the nearest row. To use direct hits and narrow seams only:
 ///
 /// ```dart
 /// CoilHoverScope(
-///   nearest: true,
+///   nearest: false,
 ///   child: CoilSidebar(children: groups),
 /// )
 /// ```
@@ -123,30 +121,35 @@ class CoilSidebar extends StatelessWidget {
       label: semanticLabel,
       container: true,
       explicitChildNodes: true,
-      child: SafeArea(
-        left: left,
-        right: !left,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (header case final header?)
-              Padding(padding: padding, child: hoverRegion(header)),
-            Expanded(
-              child: CoilScrollArea(
-                child: SingleChildScrollView(
-                  child: hoverRegion(
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: children,
+      // Scrolled rows can lie geometrically above the header or below
+      // the page. Tab still walks the sidebar as one column.
+      child: FocusTraversalGroup(
+        policy: WidgetOrderTraversalPolicy(),
+        child: SafeArea(
+          left: left,
+          right: !left,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (header case final header?)
+                Padding(padding: padding, child: hoverRegion(header)),
+              Expanded(
+                child: CoilScrollArea(
+                  child: SingleChildScrollView(
+                    child: hoverRegion(
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: children,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (footer case final footer?)
-              Padding(padding: padding, child: hoverRegion(footer)),
-          ],
+              if (footer case final footer?)
+                Padding(padding: padding, child: hoverRegion(footer)),
+            ],
+          ),
         ),
       ),
     );
@@ -335,6 +338,7 @@ class _SidebarRegionState extends State<_SidebarRegion>
     return _SidebarRegionScope(
       host: this,
       child: CoilHoverRegion(
+        nearest: CoilHoverScope.maybeNearestOf(context) ?? true,
         followFocus: false,
         child: CoilHoverHighlight(
           radius: widget.radius,
@@ -821,26 +825,40 @@ class _GroupToggle extends StatelessWidget {
                           child: ExcludeSemantics(child: label),
                         ),
                       ),
-                      if (chevron)
-                        SizedBox.square(
-                          dimension: look.actionSize,
+                      // Hover is paint-only. Inserting a child here would
+                      // resize the label under a stationary pointer.
+                      SizedBox.square(
+                        dimension: look.actionSize,
+                        child: Center(
                           child: SingleMotionBuilder(
-                            value: expanded ? 1 : 0,
-                            motion: tokens.quick,
-                            builder: (context, turn, child) => Transform.rotate(
-                              angle: turn * (rtl ? -1 : 1) * 1.5707963,
-                              child: child,
-                            ),
-                            child: IconTheme(
-                              data: IconThemeData(
-                                size: 16,
-                                applyTextScaling: true,
-                                color: theme.colors.mutedForeground,
+                            value: chevron ? 1 : 0,
+                            motion: chevron ? tokens.fade : tokens.fadeExit,
+                            builder: (context, opacity, child) => opacity <= 0
+                                ? const SizedBox.shrink()
+                                : Opacity(
+                                    opacity: opacity.clamp(0, 1),
+                                    child: child,
+                                  ),
+                            child: SingleMotionBuilder(
+                              value: expanded ? 1 : 0,
+                              motion: tokens.quick,
+                              builder: (context, turn, child) =>
+                                  Transform.rotate(
+                                    angle: turn * (rtl ? -1 : 1) * 1.5707963,
+                                    child: child,
+                                  ),
+                              child: IconTheme(
+                                data: IconThemeData(
+                                  size: 16,
+                                  applyTextScaling: true,
+                                  color: theme.colors.mutedForeground,
+                                ),
+                                child: const CoilIcon(CoilIconRole.chevronEnd),
                               ),
-                              child: const CoilIcon(CoilIconRole.chevronEnd),
                             ),
                           ),
                         ),
+                      ),
                     ],
                   ),
                 ),

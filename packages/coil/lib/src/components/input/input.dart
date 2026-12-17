@@ -3,6 +3,8 @@
 /// @docImport 'package:flutter/material.dart';
 library;
 
+import 'dart:ui' as ui;
+
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
 import 'package:coil/src/components/input/input_group.dart';
@@ -49,6 +51,7 @@ class CoilInput extends StatefulWidget {
   /// Creates a single-line input.
   const CoilInput({
     super.key,
+    this.groupId = EditableText,
     this.controller,
     this.focusNode,
     this.placeholder,
@@ -71,6 +74,7 @@ class CoilInput extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.onTap,
+    this.scrollController,
     this.maxLength,
     this.maxLengthEnforcement,
     this.onEditingComplete,
@@ -88,6 +92,7 @@ class CoilInput extends StatefulWidget {
     this.scrollPadding = const EdgeInsets.all(16),
     this.obscuringCharacter = '•',
     this.shortcuts = const {},
+    this.actions = const {},
     this.size,
     this.statesController,
     this.motion,
@@ -95,8 +100,7 @@ class CoilInput extends StatefulWidget {
     this.style,
     this.semanticLabel,
   }) : minLines = null,
-       maxLines = 1,
-       scrollController = null;
+       maxLines = 1;
 
   /// Creates a multi-line input (a textarea).
   ///
@@ -107,6 +111,7 @@ class CoilInput extends StatefulWidget {
   /// lines up with a single-line input's text.
   const CoilInput.multiline({
     super.key,
+    this.groupId = EditableText,
     this.controller,
     this.focusNode,
     this.placeholder,
@@ -147,6 +152,7 @@ class CoilInput extends StatefulWidget {
     this.smartQuotesType,
     this.scrollPadding = const EdgeInsets.all(16),
     this.shortcuts = const {},
+    this.actions = const {},
     this.size,
     this.statesController,
     this.motion,
@@ -161,7 +167,14 @@ class CoilInput extends StatefulWidget {
        obscureText = false,
        obscuringCharacter = '•';
 
-  /// The text controller; one is created if null.
+  /// The [TextFieldTapRegion] group for the input and both slots.
+  ///
+  /// Give a companion control the same group to keep taps on it from
+  /// triggering [onTapOutside].
+  final Object groupId;
+
+  /// The text controller; one is created if null. Removing a controller
+  /// preserves the current editing value.
   final TextEditingController? controller;
 
   /// The focus node; one is created if null.
@@ -310,7 +323,7 @@ class CoilInput extends StatefulWidget {
   /// See [TextField.obscuringCharacter].
   final String obscuringCharacter;
 
-  /// Scrolls a multi-line input's text; null for single-line.
+  /// Scrolls the text horizontally for one line, vertically for several.
   ///
   /// See [TextField.scrollController].
   final ScrollController? scrollController;
@@ -361,6 +374,10 @@ class CoilInput extends StatefulWidget {
   ///
   /// Disabled while an IME composes, so Enter commits the composition first.
   final Map<ShortcutActivator, Intent> shortcuts;
+
+  /// Local actions for [shortcuts], by intent type. Missing actions fall
+  /// back to the nearest ancestor [Actions].
+  final Map<Type, Action<Intent>> actions;
 
   /// Pins the field to one size step.
   ///
@@ -579,6 +596,9 @@ class _CoilInputState extends State<CoilInput> {
         onLabelTap: widget.enabled ? _focusFromLabel : null,
         child: Semantics(
           label: widget.semanticLabel,
+          validationResult: invalid
+              ? ui.SemanticsValidationResult.invalid
+              : ui.SemanticsValidationResult.none,
           // Hover from hover-capable pointers only; the core handles taps,
           // selection, focus and the text cursor.
           child: CoilInteractionDetector(
@@ -588,6 +608,7 @@ class _CoilInputState extends State<CoilInput> {
             child: Opacity(
               opacity: widget.enabled ? 1 : sizes.disabledOpacity,
               child: CoilTextFieldCore(
+                groupId: widget.groupId,
                 controller: widget.controller,
                 focusNode: _focusNode,
                 placeholder: widget.placeholder,
@@ -635,6 +656,7 @@ class _CoilInputState extends State<CoilInput> {
                 onChanged: widget.onChanged,
                 onSubmitted: widget.onSubmitted,
                 shortcuts: widget.shortcuts,
+                actions: widget.actions,
                 decorationBuilder: decorate,
               ),
             ),

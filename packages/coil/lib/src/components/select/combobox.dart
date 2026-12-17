@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsValidationResult;
 
 import 'package:coil/foundation.dart';
 import 'package:coil/input.dart';
@@ -18,12 +19,12 @@ import 'package:flutter/widgets.dart';
 ///
 /// A click or tap on the field opens the list (the chevron toggles it;
 /// focus alone doesn't). Typing opens it too and narrows it to options
-/// whose [CoilOption.searchText] contains the text;
+/// whose [CoilOption.effectiveSearchText] contains the text;
 /// the first match is active. The arrows move through the matches and
 /// Enter picks one, while focus stays in the field. An Enter that only
 /// commits an IME composition picks nothing. Escape closes the list, and
-/// leaving the field puts the picked option's search text back. Give every
-/// option a [CoilOption.searchText]: the field and the filter need it.
+/// leaving the field puts the picked option's text back. Give custom labels
+/// a [CoilOption.searchText]; [Text] and [RichText] work without one.
 ///
 /// On a phone the field opens a sheet with its own field and the list, so
 /// the keyboard doesn't cover the matches. [presentation] pins one.
@@ -34,6 +35,8 @@ class CoilCombobox<T> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     super.key,
+    this.semanticLabel,
+    this.invalid = false,
     this.placeholder = const Text('Search…'),
     this.empty = const Text('No results'),
     this.sheetTitle,
@@ -55,6 +58,12 @@ class CoilCombobox<T> extends StatelessWidget {
   ///
   /// When null, disables the combobox.
   final ValueChanged<T>? onChanged;
+
+  /// Names the editor and its phone trigger for screen readers.
+  final String? semanticLabel;
+
+  /// Marks the field invalid. A surrounding field's error also sets this.
+  final bool invalid;
 
   /// Shown, muted, in the empty field.
   ///
@@ -93,6 +102,8 @@ class CoilCombobox<T> extends StatelessWidget {
   Widget build(BuildContext context) => _ComboboxCore<T>(
     options: options,
     picked: {?value},
+    semanticLabel: semanticLabel,
+    invalid: invalid,
     multiple: false,
     onChanged: switch (onChanged) {
       final onChanged? => (picked) => onChanged(picked.first),
@@ -125,6 +136,8 @@ class CoilMultiCombobox<T> extends StatelessWidget {
     required this.values,
     required this.onChanged,
     super.key,
+    this.semanticLabel,
+    this.invalid = false,
     this.placeholder = const Text('Search…'),
     this.empty = const Text('No results'),
     this.removeLabel = 'Remove',
@@ -147,6 +160,12 @@ class CoilMultiCombobox<T> extends StatelessWidget {
   ///
   /// When null, disables the combobox.
   final ValueChanged<Set<T>>? onChanged;
+
+  /// Names the editor and its phone trigger for screen readers.
+  final String? semanticLabel;
+
+  /// Marks the field invalid. A surrounding field's error also sets this.
+  final bool invalid;
 
   /// Shown, muted, in the empty field.
   ///
@@ -188,6 +207,8 @@ class CoilMultiCombobox<T> extends StatelessWidget {
   Widget build(BuildContext context) => _ComboboxCore<T>(
     options: options,
     picked: values,
+    semanticLabel: semanticLabel,
+    invalid: invalid,
     multiple: true,
     onChanged: onChanged,
     removeLabel: removeLabel,
@@ -210,6 +231,8 @@ class _ComboboxCore<T> extends StatefulWidget {
     required this.multiple,
     required this.onChanged,
     required this.removeLabel,
+    required this.semanticLabel,
+    required this.invalid,
     this.placeholder = const Text('Search…'),
     this.empty = const Text('No results'),
     this.sheetTitle,
@@ -237,6 +260,9 @@ class _ComboboxCore<T> extends StatefulWidget {
 
   /// A chip's remove button label.
   final String removeLabel;
+
+  final String? semanticLabel;
+  final bool invalid;
 
   /// Shown, muted, in the empty field.
   ///
@@ -328,7 +354,13 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
     }
     // Only the page's own field follows here: the list's listenables, which
     // a sheet route also listens to, change in event handlers only.
-    if (!setEquals(oldWidget.picked, widget.picked)) _syncText();
+    if (!setEquals(oldWidget.picked, widget.picked) ||
+        (!widget.multiple &&
+            !_focus.hasFocus &&
+            oldWidget.options != widget.options &&
+            _text.text != _labelOf(widget.picked.firstOrNull))) {
+      _syncText();
+    }
   }
 
   @override
@@ -345,7 +377,7 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
 
   String _labelOf(T? value) {
     for (final option in widget.options) {
-      if (option.value == value) return option.searchText ?? '';
+      if (option.value == value) return option.effectiveSearchText ?? '';
     }
     return '';
   }
@@ -355,7 +387,8 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
     if (q.isEmpty) return widget.options;
     return [
       for (final option in widget.options)
-        if (option.searchText?.toLowerCase().contains(q) ?? false) option,
+        if (option.effectiveSearchText?.toLowerCase().contains(q) ?? false)
+          option,
     ];
   }
 
@@ -455,6 +488,7 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
     final i = _active.index;
     final matches = _matches(_query.value);
     if (!_popup.isOpen || i == null || i >= matches.length) return;
+    if (!_enabled || !matches[i].enabled) return;
     _pick(matches[i].value);
     if (!widget.multiple) _popup.close();
   }
@@ -488,11 +522,15 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
     }
   }
 
-  CoilSelectStyle _style(BuildContext context, CoilMetrics metrics) =>
-      CoilSelectStyle.fallback(
-        CoilTheme.of(context),
-        metrics,
-      ).merge(CoilTheme.styleOf<CoilSelectStyle>(context)).merge(widget.style);
+  CoilSelectStyle _style(
+    BuildContext context,
+    CoilMetrics metrics, {
+    bool invalid = false,
+  }) => CoilSelectStyle.fallback(
+    CoilTheme.of(context),
+    metrics,
+    invalid: invalid,
+  ).merge(CoilTheme.styleOf<CoilSelectStyle>(context)).merge(widget.style);
 
   Map<ShortcutActivator, Intent> get _shortcuts => {
     const SingleActivator(LogicalKeyboardKey.arrowDown): VoidCallbackIntent(
@@ -524,6 +562,8 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
     actions: {CoilDismissIntent: _dismiss},
     child: CoilInput(
       controller: inSheet ? null : _text,
+      semanticLabel: widget.semanticLabel,
+      invalid: !inSheet && widget.invalid,
       focusNode: focusNode,
       autofocus: inSheet,
       enabled: _enabled,
@@ -557,6 +597,11 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
         if (widget.picked.contains(option.value)) option,
     ];
     void remove(T value) => _report({..._picked}..remove(value));
+    String removeLabel(CoilOption<T> option) {
+      final name = option.semanticLabel ?? option.effectiveSearchText;
+      return name == null ? widget.removeLabel : '${widget.removeLabel} $name';
+    }
+
     return Actions(
       actions: {
         _RemoveLastIntent: _RemoveLastAction(
@@ -565,30 +610,35 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
         ),
         CoilDismissIntent: _dismiss,
       },
-      child: ComboboxChipsField(
-        controller: _text,
-        focusNode: _focus,
-        enabled: _enabled,
-        // A pick takes the placeholder's place, as the picked label does in
-        // the single field.
-        placeholder: picked.isEmpty ? widget.placeholder : null,
-        trailing: _chevron(),
-        size: widget.size,
-        motion: widget.motion,
-        shortcuts: _shortcuts,
-        onChanged: _onChanged,
-        onSubmitted: (_) => _pickActive(),
-        onTap: _open,
-        chips: [
-          for (final option in picked)
-            _Chip(
-              label: option.label,
-              removeLabel:
-                  '${widget.removeLabel} '
-                  '${option.semanticLabel ?? option.searchText ?? ''}',
-              onRemove: _enabled ? () => remove(option.value) : null,
-            ),
-        ],
+      child: Semantics(
+        label: widget.semanticLabel,
+        validationResult: widget.invalid
+            ? SemanticsValidationResult.invalid
+            : SemanticsValidationResult.none,
+        child: ComboboxChipsField(
+          controller: _text,
+          invalid: widget.invalid,
+          focusNode: _focus,
+          enabled: _enabled,
+          // A pick takes the placeholder's place, as the picked label does in
+          // the single field.
+          placeholder: picked.isEmpty ? widget.placeholder : null,
+          trailing: _chevron(),
+          size: widget.size,
+          motion: widget.motion,
+          shortcuts: _shortcuts,
+          onChanged: _onChanged,
+          onSubmitted: (_) => _pickActive(),
+          onTap: _open,
+          chips: [
+            for (final option in picked)
+              _Chip(
+                label: option.label,
+                removeLabel: removeLabel(option),
+                onRemove: _enabled ? () => remove(option.value) : null,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -644,7 +694,9 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
 
   /// The phone's trigger: a select-style button that opens the sheet.
   Widget _trigger(CoilMetrics metrics) {
-    final style = _style(context, metrics);
+    final invalid =
+        widget.invalid || (CoilFieldScope.maybeOf(context)?.invalid ?? false);
+    final style = _style(context, metrics, invalid: invalid);
     final picked = [
       for (final option in widget.options)
         if (widget.picked.contains(option.value)) option,
@@ -655,8 +707,13 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
       builder: (context, _) => Semantics(
         button: true,
         enabled: _enabled,
+        label: widget.semanticLabel,
+        validationResult: invalid
+            ? SemanticsValidationResult.invalid
+            : SemanticsValidationResult.none,
         expanded: _popup.isOpen,
         value: value,
+        onTap: _enabled ? _open : null,
         child: CoilInteraction(
           onPressed: _enabled ? _open : null,
           focusNode: _focus,
@@ -665,7 +722,11 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
           builder: (context, states, _) => CoilSelectTrigger(
             metrics: metrics,
             style: style,
-            states: {...states, if (_popup.isOpen) WidgetState.selected},
+            states: {
+              ...states,
+              if (invalid) WidgetState.error,
+              if (_popup.isOpen) WidgetState.selected,
+            },
             label: ExcludeSemantics(
               excluding: value != null,
               child: pickedLabel(
@@ -765,7 +826,12 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
       ),
       // On a phone the field would hide under the keyboard with the list:
       // the page shows a trigger, and the sheet holds the field.
-      child: sheet ? _trigger(metrics) : _pageField(),
+      child: sheet
+          ? CoilFieldControl(
+              onLabelTap: _enabled ? _focus.requestFocus : null,
+              child: _trigger(metrics),
+            )
+          : _pageField(),
     );
   }
 }

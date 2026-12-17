@@ -40,6 +40,7 @@ class ComboboxChipsField extends StatefulWidget {
     required this.controller,
     required this.focusNode,
     required this.enabled,
+    required this.invalid,
     required this.shortcuts,
     super.key,
     this.placeholder,
@@ -62,6 +63,9 @@ class ComboboxChipsField extends StatefulWidget {
 
   /// Whether the field takes input and focus.
   final bool enabled;
+
+  /// Whether to show the error border independently of a field scope.
+  final bool invalid;
 
   /// Keys mapped to the combobox's intents.
   final Map<ShortcutActivator, Intent> shortcuts;
@@ -137,7 +141,8 @@ class _ComboboxChipsFieldState extends State<ComboboxChipsField> {
     final textStyle = look.textStyle!;
     final radius = BorderRadius.circular(look.radius!);
     final radii = CoilTheme.radiiOf(context);
-    final invalid = CoilFieldScope.maybeOf(context)?.invalid ?? false;
+    final invalid =
+        widget.invalid || (CoilFieldScope.maybeOf(context)?.invalid ?? false);
     final lineHeight = textStyle.lineHeight;
     // A row is as tall as a chip once there is one, so the padding that
     // centers it in the field's height is smaller than a bare line's.

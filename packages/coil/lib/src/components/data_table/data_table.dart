@@ -63,6 +63,7 @@ class CoilDataTableLabels {
     this.page = _page,
     this.previousPageLabel = 'Previous page',
     this.nextPageLabel = 'Next page',
+    this.table = const CoilTableLabels(),
   });
 
   /// The search field's placeholder.
@@ -72,6 +73,8 @@ class CoilDataTableLabels {
   final String searchLabel;
 
   /// The footer's count, like "2 of 40 selected", "40 rows" or "1 row".
+  ///
+  /// Both numbers refer to matching rows across all pages.
   ///
   /// It's a live region, so changes are announced. Pass your own to localize
   /// it, plural rules included.
@@ -86,6 +89,9 @@ class CoilDataTableLabels {
 
   /// The next-page button's label for screen readers.
   final String nextPageLabel;
+
+  /// The sort states and row actions announced by the table.
+  final CoilTableLabels table;
 
   static Widget _count({required int selected, required int total}) =>
       Text(switch ((selected, total)) {
@@ -150,6 +156,7 @@ class CoilDataTable<T> extends StatefulWidget {
 
 class _CoilDataTableState<T> extends State<CoilDataTable<T>> {
   late final _search = TextEditingController(text: widget.controller.query);
+  final _tableFocus = FocusNode(debugLabel: 'CoilDataTable');
 
   @override
   void initState() {
@@ -171,7 +178,18 @@ class _CoilDataTableState<T> extends State<CoilDataTable<T>> {
   void dispose() {
     widget.controller.removeListener(_syncSearch);
     _search.dispose();
+    _tableFocus.dispose();
     super.dispose();
+  }
+
+  void _turnPage(int step) {
+    final controller = widget.controller..page += step;
+    // At an end the pressed button becomes disabled. Return the keyboard to
+    // the new rows instead of whichever control happened to have focus last.
+    if ((controller.page == 0 || controller.page == controller.pageCount - 1) &&
+        CoilInputModality.instance.value == CoilModality.keyboard) {
+      _tableFocus.requestFocus();
+    }
   }
 
   /// Shows a query set from code in the field.
@@ -205,6 +223,8 @@ class _CoilDataTableState<T> extends State<CoilDataTable<T>> {
       listenable: controller,
       builder: (context, _) {
         final pages = controller.pageCount;
+        final selected = controller.selected;
+        final matching = controller.matching;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: metrics.gap * 2,
@@ -220,7 +240,9 @@ class _CoilDataTableState<T> extends State<CoilDataTable<T>> {
               ),
             CoilTable<T>(
               rows: controller.view,
-              values: controller.selected,
+              focusNode: _tableFocus,
+              labels: labels.table,
+              values: selected,
               onChanged: selectable
                   ? (selected) => controller.selected = selected
                   : null,
@@ -255,24 +277,27 @@ class _CoilDataTableState<T> extends State<CoilDataTable<T>> {
                     child: DefaultTextStyle(
                       style: caption,
                       child: labels.count(
-                        selected: controller.selected.length,
-                        total: controller.matching.length,
+                        selected: selected.isEmpty
+                            ? 0
+                            : matching.where(selected.contains).length,
+                        total: matching.length,
                       ),
                     ),
                   ),
                 ),
                 if (pages > 1) ...[
-                  DefaultTextStyle(
-                    style: caption,
-                    child: labels.page(controller.page + 1, pages),
+                  Semantics(
+                    liveRegion: true,
+                    child: DefaultTextStyle(
+                      style: caption,
+                      child: labels.page(controller.page + 1, pages),
+                    ),
                   ),
                   SizedBox(width: metrics.gap),
                   CoilButton.icon(
                     variant: CoilButtonVariant.ghost,
                     size: CoilSize.compact,
-                    onPressed: controller.page > 0
-                        ? () => controller.page--
-                        : null,
+                    onPressed: controller.page > 0 ? () => _turnPage(-1) : null,
                     semanticLabel: labels.previousPageLabel,
                     icon: const CoilIcon(CoilIconRole.chevronStart),
                   ),
@@ -280,7 +305,7 @@ class _CoilDataTableState<T> extends State<CoilDataTable<T>> {
                     variant: CoilButtonVariant.ghost,
                     size: CoilSize.compact,
                     onPressed: controller.page < pages - 1
-                        ? () => controller.page++
+                        ? () => _turnPage(1)
                         : null,
                     semanticLabel: labels.nextPageLabel,
                     icon: const CoilIcon(CoilIconRole.chevronEnd),

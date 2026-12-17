@@ -53,6 +53,8 @@ class CoilDatePicker extends StatefulWidget {
     required this.value,
     required this.onChanged,
     super.key,
+    this.semanticLabel,
+    this.invalid = false,
     this.placeholder = const Text('Pick a date'),
     this.icon,
     this.firstDate,
@@ -74,6 +76,12 @@ class CoilDatePicker extends StatefulWidget {
 
   /// The picked date, or null.
   final DateTime? value;
+
+  /// Names the trigger for screen readers. The date is its value.
+  final String? semanticLabel;
+
+  /// Marks the trigger invalid. A surrounding field's error also sets this.
+  final bool invalid;
 
   /// Called with each date a popover applies, or the one the Done of a panel or
   /// sheet confirms.
@@ -178,6 +186,8 @@ class _CoilDatePickerState extends State<CoilDatePicker> {
   CoilPopupController get _popup =>
       widget.controller ?? (_ownPopup ??= CoilPopupController());
   bool get _enabled => widget.onChanged != null;
+  FocusNode? _ownFocus;
+  FocusNode get _focus => widget.focusNode ?? (_ownFocus ??= FocusNode());
 
   @override
   void initState() {
@@ -208,6 +218,7 @@ class _CoilDatePickerState extends State<CoilDatePicker> {
   void dispose() {
     _popup.removeListener(_onPopup);
     _ownPopup?.dispose();
+    _ownFocus?.dispose();
     _states.dispose();
     _draft.dispose();
     super.dispose();
@@ -236,11 +247,15 @@ class _CoilDatePickerState extends State<CoilDatePicker> {
     popup.close(CoilPopupCloseReason.selected);
   }
 
-  CoilSelectStyle _style(BuildContext context, CoilMetrics metrics) =>
-      CoilSelectStyle.fallback(
-        CoilTheme.of(context),
-        metrics,
-      ).merge(CoilTheme.styleOf<CoilSelectStyle>(context)).merge(widget.style);
+  CoilSelectStyle _style(
+    BuildContext context,
+    CoilMetrics metrics, {
+    bool invalid = false,
+  }) => CoilSelectStyle.fallback(
+    CoilTheme.of(context),
+    metrics,
+    invalid: invalid,
+  ).merge(CoilTheme.styleOf<CoilSelectStyle>(context)).merge(widget.style);
 
   /// The footer: what Done will confirm on the leading side, and Done,
   /// which confirms once something is picked, on the trailing side.
@@ -385,7 +400,9 @@ class _CoilDatePickerState extends State<CoilDatePicker> {
   @override
   Widget build(BuildContext context) {
     final metrics = CoilTheme.metricsOf(context, size: widget.size);
-    final style = _style(context, metrics);
+    final invalid =
+        widget.invalid || (CoilFieldScope.maybeOf(context)?.invalid ?? false);
+    final style = _style(context, metrics, invalid: invalid);
     final value = widget.value;
     final text = value == null
         ? null
@@ -420,50 +437,62 @@ class _CoilDatePickerState extends State<CoilDatePicker> {
       floatingAnchor: CoilModalAnchor.center,
       // The content builds its own panel, with the footer that confirms.
       sheet: (context, content) => content,
-      child: ListenableBuilder(
-        listenable: _popup,
-        builder: (context, _) => Semantics(
-          button: true,
-          enabled: _enabled,
-          expanded: _popup.isOpen,
-          value: text,
-          onTap: _enabled ? _open : null,
-          child: Shortcuts(
-            shortcuts: const {
-              SingleActivator(LogicalKeyboardKey.arrowDown): _OpenIntent(),
-              SingleActivator(LogicalKeyboardKey.arrowUp): _OpenIntent(),
-            },
-            child: Actions(
-              actions: {
-                _OpenIntent: CallbackAction<_OpenIntent>(
-                  onInvoke: (_) => _open(),
-                ),
+      child: CoilFieldControl(
+        onLabelTap: _enabled ? _focus.requestFocus : null,
+        child: ListenableBuilder(
+          listenable: _popup,
+          builder: (context, _) => Semantics(
+            button: true,
+            enabled: _enabled,
+            label: widget.semanticLabel,
+            validationResult: invalid
+                ? SemanticsValidationResult.invalid
+                : SemanticsValidationResult.none,
+            expanded: _popup.isOpen,
+            value: text,
+            onTap: _enabled ? _open : null,
+            child: Shortcuts(
+              shortcuts: const {
+                SingleActivator(LogicalKeyboardKey.arrowDown): _OpenIntent(),
+                SingleActivator(LogicalKeyboardKey.arrowUp): _OpenIntent(),
               },
-              child: CoilInteraction(
-                onPressed: _enabled ? _open : null,
-                focusNode: widget.focusNode,
-                autofocus: widget.autofocus,
-                statesController: _states,
-                excludeFromSemantics: true,
-                builder: (context, states, _) => CoilSelectTrigger(
-                  metrics: metrics,
-                  style: style,
-                  states: {...states, if (_popup.isOpen) WidgetState.selected},
-                  icon: widget.icon,
-                  label: ExcludeSemantics(
-                    excluding: value != null,
-                    child: value == null
-                        ? DefaultTextStyle.merge(
-                            style: TextStyle(color: style.placeholder),
-                            child: widget.placeholder,
-                          )
-                        : widget.labels.date(
-                            value,
-                            withTime: widget.withTime,
-                            use24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
-                              context,
+              child: Actions(
+                actions: {
+                  _OpenIntent: CallbackAction<_OpenIntent>(
+                    onInvoke: (_) => _open(),
+                  ),
+                },
+                child: CoilInteraction(
+                  onPressed: _enabled ? _open : null,
+                  focusNode: _focus,
+                  autofocus: widget.autofocus,
+                  statesController: _states,
+                  excludeFromSemantics: true,
+                  builder: (context, states, _) => CoilSelectTrigger(
+                    metrics: metrics,
+                    style: style,
+                    states: {
+                      ...states,
+                      if (invalid) WidgetState.error,
+                      if (_popup.isOpen) WidgetState.selected,
+                    },
+                    icon: widget.icon,
+                    label: ExcludeSemantics(
+                      excluding: value != null,
+                      child: value == null
+                          ? DefaultTextStyle.merge(
+                              style: TextStyle(color: style.placeholder),
+                              child: widget.placeholder,
+                            )
+                          : widget.labels.date(
+                              value,
+                              withTime: widget.withTime,
+                              use24HourFormat:
+                                  MediaQuery.alwaysUse24HourFormatOf(
+                                    context,
+                                  ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),
@@ -865,6 +894,9 @@ class _DateTimePanelState extends State<_DateTimePanel> {
     final day = value ?? DateTime.now();
     return CoilTimeColumns(
       value: time,
+      hourLabel: widget.labels.hourLabel,
+      minuteLabel: widget.labels.minuteLabel,
+      periodLabel: widget.labels.periodLabel,
       minuteInterval: widget.minuteInterval,
       motion: widget.motion,
       onChanged: (time) => widget.draft.value = DateTime(
@@ -944,6 +976,10 @@ class _DateTimePanelState extends State<_DateTimePanel> {
                   ),
                   CoilTimeField(
                     value: time,
+                    semanticLabel: widget.labels.timeLabel,
+                    hourLabel: widget.labels.hourLabel,
+                    minuteLabel: widget.labels.minuteLabel,
+                    periodLabel: widget.labels.periodLabel,
                     minuteInterval: widget.minuteInterval,
                     motion: widget.motion,
                     onChanged: (time) => widget.draft.value = DateTime(

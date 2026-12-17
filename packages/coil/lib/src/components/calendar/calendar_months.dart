@@ -28,8 +28,8 @@ import 'package:flutter/widgets.dart';
 /// the year in the middle of the view, so it changes mid-scroll.
 ///
 /// It's one focus stop: the arrows move a month (Up and Down a row of
-/// three), PageUp and PageDown a year, Enter or Space picks, and Escape
-/// calls [onClose]. A keyboard move into another year scrolls to it.
+/// three), PageUp and PageDown a year, Enter or Space picks. A keyboard
+/// move into another year scrolls to it.
 class CalendarMonthView extends StatefulWidget {
   /// Creates the month view.
   const CalendarMonthView({
@@ -43,7 +43,6 @@ class CalendarMonthView extends StatefulWidget {
     required this.focusNode,
     required this.onPicked,
     required this.onShown,
-    required this.onClose,
     super.key,
     this.motion,
   });
@@ -79,9 +78,6 @@ class CalendarMonthView extends StatefulWidget {
   /// Called with the month the title names when it changes: the
   /// keyboard's month in the year more than half in view.
   final ValueChanged<DateTime> onShown;
-
-  /// Called on Escape.
-  final VoidCallback onClose;
 
   /// Overrides the theme's motion tokens.
   final CoilMotion? motion;
@@ -259,7 +255,6 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
         const SingleActivator(LogicalKeyboardKey.numpadEnter):
             const ActivateIntent(),
         const SingleActivator(LogicalKeyboardKey.space): const ActivateIntent(),
-        const SingleActivator(LogicalKeyboardKey.escape): const _CloseIntent(),
       },
       child: Actions(
         actions: {
@@ -269,12 +264,10 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) => _pick(_cursor, touch: false),
           ),
-          _CloseIntent: CallbackAction<_CloseIntent>(
-            onInvoke: (_) => widget.onClose(),
-          ),
         },
         child: Focus(
           focusNode: widget.focusNode,
+          includeSemantics: false,
           onFocusChange: (focused) {
             // The ring starts on the month the grid showed.
             if (focused &&
@@ -379,11 +372,8 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
       bleed: ring ? widget.inset : 0,
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: widget.inset),
-        child: CoilHoverRegion(
-          axis: CoilHoverAxis.xy,
-          nearest: false,
+        child: CalendarHoverGrid(
           activeItem: current ? _active : null,
-          followFocus: false,
           child: ListenableBuilder(
             listenable: _active,
             builder: (context, child) => CoilHoverHighlight(
@@ -460,6 +450,7 @@ class CalendarMonthViewState extends State<CalendarMonthView> {
       index: month.month - 1,
       label: widget.monthLabel(month),
       selected: selected,
+      focused: widget.focusNode.hasPrimaryFocus && month == _cursor,
       thisMonth: thisMonth,
       gap: CoilTheme.metricsOf(context).gap / 2,
       onPressed: enabled
@@ -486,6 +477,7 @@ class _MonthCell extends StatefulWidget {
     required this.index,
     required this.label,
     required this.selected,
+    required this.focused,
     required this.thisMonth,
     required this.gap,
     required this.onPressed,
@@ -495,6 +487,7 @@ class _MonthCell extends StatefulWidget {
   final int index;
   final String label;
   final bool selected;
+  final bool focused;
   final bool thisMonth;
   final double gap;
   final VoidCallback? onPressed;
@@ -522,6 +515,7 @@ class _MonthCellState extends State<_MonthCell> {
     return Semantics(
       button: true,
       selected: widget.selected,
+      focused: widget.focused ? true : null,
       enabled: enabled,
       label: widget.label,
       excludeSemantics: true,
@@ -531,28 +525,31 @@ class _MonthCellState extends State<_MonthCell> {
         enabled: enabled,
         onTap: widget.onPressed,
         excludeFromSemantics: true,
-        child: Padding(
-          padding: EdgeInsets.all(widget.gap),
-          child: CoilHoverItem(
-            index: widget.index,
-            enabled: enabled,
-            child: Opacity(
-              opacity: enabled ? 1 : metrics.disabledOpacity,
-              child: Center(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: DefaultTextStyle(
-                    maxLines: 1,
-                    softWrap: false,
-                    style: text.body.copyWith(
-                      fontWeight: widget.thisMonth || widget.selected
-                          ? text.emphasis
-                          : text.body.fontWeight,
-                      color: widget.selected
-                          ? colors.background
-                          : colors.foreground,
+        child: CoilHoverExclude(
+          excluding: !enabled,
+          child: Padding(
+            padding: EdgeInsets.all(widget.gap),
+            child: CoilHoverItem(
+              index: widget.index,
+              enabled: enabled,
+              child: Opacity(
+                opacity: enabled ? 1 : metrics.disabledOpacity,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: DefaultTextStyle(
+                      maxLines: 1,
+                      softWrap: false,
+                      style: text.body.copyWith(
+                        fontWeight: widget.thisMonth || widget.selected
+                            ? text.emphasis
+                            : text.body.fontWeight,
+                        color: widget.selected
+                            ? colors.background
+                            : colors.foreground,
+                      ),
+                      child: widget.child,
                     ),
-                    child: widget.child,
                   ),
                 ),
               ),
@@ -569,9 +566,4 @@ class _MoveIntent extends Intent {
   const _MoveIntent(this.months);
 
   final int months;
-}
-
-/// Goes back to the day grid: Escape.
-class _CloseIntent extends Intent {
-  const _CloseIntent();
 }

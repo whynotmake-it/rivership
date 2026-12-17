@@ -11,7 +11,8 @@ import 'package:flutter/widgets.dart';
 /// [CoilThemeData.withComponentStyle], or per instance with `style:`.
 ///
 /// Trigger colors are resolved with [WidgetState.hovered],
-/// [WidgetState.pressed] and [WidgetState.selected] (open).
+/// [WidgetState.pressed], [WidgetState.selected] (open) and
+/// [WidgetState.error] (invalid).
 class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
   /// Creates a style.
   const CoilSelectStyle({
@@ -29,7 +30,11 @@ class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
   });
 
   /// The defaults from the theme's tokens.
-  factory CoilSelectStyle.fallback(CoilThemeData theme, CoilMetrics metrics) {
+  factory CoilSelectStyle.fallback(
+    CoilThemeData theme,
+    CoilMetrics metrics, {
+    bool invalid = false,
+  }) {
     final c = theme.colors;
     return CoilSelectStyle(
       plasticity: theme.plasticity,
@@ -39,7 +44,7 @@ class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
         WidgetState.hovered: c.hover,
         WidgetState.any: c.hover.withValues(alpha: 0),
       }),
-      triggerBorder: c.border,
+      triggerBorder: invalid ? c.error.onMuted : c.border,
       indicator: WidgetStateProperty<Color?>.fromMap({
         WidgetState.selected: c.mutedForeground,
         WidgetState.hovered: c.foreground,
@@ -64,7 +69,8 @@ class CoilSelectStyle extends CoilComponentStyle<CoilSelectStyle> {
   /// The trigger's background.
   final WidgetStateProperty<Color?>? triggerFill;
 
-  /// The trigger's hairline.
+  /// The trigger's hairline. An explicit color also overrides the default
+  /// error border.
   final Color? triggerBorder;
 
   /// The chevron and leading icon color.

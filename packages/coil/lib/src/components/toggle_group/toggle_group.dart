@@ -163,6 +163,7 @@ class CoilToggleGroup<T> extends StatelessWidget {
               };
         return Semantics(
           container: true,
+          button: true,
           selected: selected,
           enabled: onPressed != null,
           label: option.semanticLabel,
@@ -219,7 +220,10 @@ class CoilToggleGroup<T> extends StatelessWidget {
                             applyTextScaling: true,
                             color: color,
                           ),
-                          child: child!,
+                          child: ExcludeSemantics(
+                            excluding: option.semanticLabel != null,
+                            child: child,
+                          ),
                         ),
                       ),
                       child: Row(

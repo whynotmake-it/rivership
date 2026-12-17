@@ -78,6 +78,7 @@ class CoilTextFieldCore extends StatefulWidget {
   /// Creates a text field core.
   const CoilTextFieldCore({
     super.key,
+    this.groupId = EditableText,
     this.controller,
     this.focusNode,
     this.undoController,
@@ -131,7 +132,11 @@ class CoilTextFieldCore extends StatefulWidget {
          'maxLength must be null or greater than 0.',
        );
 
-  /// The text controller; one is created if null.
+  /// The [TextFieldTapRegion] group shared by the editor and its decoration.
+  final Object groupId;
+
+  /// The text controller; one is created if null. Removing a controller
+  /// preserves the current editing value.
   final TextEditingController? controller;
 
   /// The focus node; one is created if null.
@@ -223,7 +228,7 @@ class CoilTextFieldCore extends StatefulWidget {
   /// software keyboard) when the field scrolls itself into view.
   final EdgeInsets scrollPadding;
 
-  /// Scrolls a multi-line field's text.
+  /// Scrolls the text horizontally for one line, vertically for several.
   ///
   /// One is created if null.
   final ScrollController? scrollController;
@@ -429,6 +434,10 @@ class _CoilTextFieldCoreState extends State<CoilTextFieldCore>
       if (widget.controller != null) {
         _ownController?.dispose();
         _ownController = null;
+      } else {
+        _ownController = TextEditingController.fromValue(
+          oldWidget.controller!.value,
+        );
       }
       _controller.addListener(_onValueChanged);
       _onValueChanged();
@@ -598,6 +607,7 @@ class _CoilTextFieldCoreState extends State<CoilTextFieldCore>
 
     Widget editable = EditableText(
       key: editableTextKey,
+      groupId: widget.groupId,
       controller: _controller,
       focusNode: _focusNode,
       undoController: widget.undoController,
@@ -710,6 +720,7 @@ class _CoilTextFieldCoreState extends State<CoilTextFieldCore>
     );
 
     return TextFieldTapRegion(
+      groupId: widget.groupId,
       child: MouseRegion(
         cursor: widget.enabled ? SystemMouseCursors.text : MouseCursor.defer,
         child: IgnorePointer(
