@@ -84,36 +84,32 @@ class _Paragraph {
     required this.bounds,
   });
 
-  /// Lays out [text] again, the way [render] laid it out, and places it
-  /// where [render] painted it, in [root]'s coordinates.
+  /// Lays out the [painter]'s text again, the way [render] laid it out, and
+  /// places it where [render] painted it, in [root]'s coordinates.
   static _Paragraph? _of(
     RenderBox render,
     RenderBox root, {
-    required InlineSpan text,
     required TextPainter painter,
     required double minWidth,
     required double maxWidth,
     required List<TextBox> Function(TextSelection selection) boxesFor,
-    required Rect visible,
   }) {
     painter.layout(minWidth: minWidth, maxWidth: maxWidth);
     final all = TextSelection(
       baseOffset: 0,
-      extentOffset: text.toPlainText().length,
+      extentOffset: painter.text!.toPlainText().length,
     );
     final boxes = boxesFor(all);
     final own = painter.getBoxesForSelection(all);
-    if (boxes.isEmpty || own.isEmpty) {
-      painter.dispose();
-      return null;
-    }
+    // A long draft scrolls inside its field: only what shows flies.
+    final visible = Offset.zero & render.size;
     var shown = Rect.zero;
     for (final box in boxes) {
       final rect = box.toRect().intersect(visible);
       if (rect.isEmpty) continue;
       shown = shown.isEmpty ? rect : shown.expandToInclude(rect);
     }
-    if (shown.isEmpty) {
+    if (own.isEmpty || shown.isEmpty) {
       painter.dispose();
       return null;
     }
@@ -142,7 +138,6 @@ class _Paragraph {
     return _of(
       editable,
       root,
-      text: text,
       painter: TextPainter(
         text: text,
         textAlign: editable.textAlign,
@@ -158,8 +153,6 @@ class _Paragraph {
       minWidth: 0,
       maxWidth: width,
       boxesFor: editable.getBoxesForSelection,
-      // A long draft scrolls inside its field: only what shows flies.
-      visible: Offset.zero & editable.size,
     );
   }
 
@@ -176,7 +169,6 @@ class _Paragraph {
     return _of(
       paragraph,
       root,
-      text: paragraph.text,
       painter: TextPainter(
         text: paragraph.text,
         textAlign: paragraph.textAlign,
@@ -192,7 +184,6 @@ class _Paragraph {
       minWidth: constraints.minWidth,
       maxWidth: wraps ? constraints.maxWidth : double.infinity,
       boxesFor: paragraph.getBoxesForSelection,
-      visible: Offset.zero & paragraph.size,
     );
   }
 

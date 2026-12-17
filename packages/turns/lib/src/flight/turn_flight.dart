@@ -285,7 +285,7 @@ class _TurnFlightState extends State<TurnFlight>
 
   void _beginLanding(_Flight flight) {
     _landing = flight;
-    _box?.hidden = true;
+    _repaint();
     _carrier?._begin(this, flight);
     _syncPortal();
   }
@@ -293,7 +293,7 @@ class _TurnFlightState extends State<TurnFlight>
   void _endLanding(_Flight flight) {
     if (!identical(_landing, flight)) return;
     _landing = null;
-    _box?.hidden = false;
+    _repaint();
     _carrier?._end(this);
     _syncPortal();
   }
@@ -314,7 +314,6 @@ class _TurnFlightState extends State<TurnFlight>
     if (flight == null || _carrier != null) return const SizedBox.shrink();
     return _FlightPlacement(
       flight: flight,
-      frame: () => _box,
       child: ExcludeSemantics(
         child: _FlyingSite(flight: flight, child: widget.child),
       ),
@@ -332,11 +331,7 @@ class _TurnFlightState extends State<TurnFlight>
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: _buildFlying,
-      child: _TurnFlightBox(
-        state: this,
-        hidden: _landing != null,
-        child: widget.child,
-      ),
+      child: _TurnFlightBox(state: this, child: widget.child),
     );
   }
 }
@@ -497,7 +492,6 @@ class _TurnFlightCarrierState extends State<TurnFlightCarrier> {
       flight: flight,
       child: _FlightPlacement(
         flight: flight,
-        frame: () => _box,
         child: ExcludeSemantics(child: _buildChild(context)),
       ),
     );
@@ -647,9 +641,8 @@ class _Flight {
   /// in.
   late final Animation<double> progress = controller.animationOf(_progress);
 
-  /// Where it lands, and whether the text flies there yet.
+  /// Where it lands.
   _TurnFlightState? _site;
-  _TurnFlightState? _resolvedFor;
 
   /// The size the box the text flies in springs to.
   Size? _target;
@@ -693,10 +686,19 @@ class _Flight {
   bool get _shownAtSite {
     final site = _site;
     if (_phase != _Phase.flying || site == null) return false;
-    if (!identical(_resolvedFor, site)) return false;
     final portal = _carried ? site._carrier?._portal : site._portal;
     return portal != null && portal.isShowing;
   }
+
+  /// The destination, once laid out.
+  RenderBox? get _siteBox => _laidOut(_site?._box);
+
+  /// Where the corner the lines start at is in the destination [box], in the
+  /// coordinates of [frame].
+  Offset _landsIn(RenderBox box, RenderBox frame) => MatrixUtils.transformPoint(
+    box.getTransformTo(frame),
+    _startOf(Offset.zero & box.size),
+  );
 
   /// The top corner of [rect] on the side the lines start.
   Offset _startOf(Rect rect) =>
@@ -708,7 +710,6 @@ class _Flight {
     if (identical(current, site)) return;
     if (current != null && current.mounted) return;
     _site = site;
-    _resolvedFor = null;
     _carried = false;
     site._beginLanding(this);
     if (_phase == _Phase.flying) _phase = _Phase.waiting;
@@ -717,7 +718,6 @@ class _Flight {
   void _lose(_TurnFlightState site) {
     if (!identical(_site, site)) return;
     _site = null;
-    _resolvedFor = null;
     _carried = false;
     site._endLanding(this);
     if (_phase == _Phase.done || _phase == _Phase.fading) return;
@@ -735,7 +735,7 @@ class _Flight {
   /// Flies to the destination once it is laid out, from where the text is.
   void _resolve() {
     final site = _site;
-    final box = _laidOut(site?._box);
+    final box = _siteBox;
     if (site == null || box == null) return;
     final carrier = _laidOut(site._carrier?._box);
     final frame = carrier ?? box;
@@ -748,17 +748,13 @@ class _Flight {
     _fromScale =
         fromTransform.getMaxScaleOnAxis() / siteTransform.getMaxScaleOnAxis();
     _carried = carrier != null;
-    _resolvedFor = site;
     _target = box.size;
     _phase = _Phase.flying;
     // The corner the lines start at starts where it is, and flies to where
     // it is in the destination.
-    final lands = MatrixUtils.transformPoint(
-      box.getTransformTo(frame),
-      _startOf(Offset.zero & box.size),
-    );
     final shift =
-        MatrixUtils.transformPoint(frameInverse, _startOf(start)) - lands;
+        MatrixUtils.transformPoint(frameInverse, _startOf(start)) -
+        _landsIn(box, frame);
     final size = MatrixUtils.transformRect(siteInverse, start).size;
     final motion = site.widget.motion;
     controller
@@ -773,7 +769,7 @@ class _Flight {
   /// Springs on to the destination's new size when it changed, keeping its
   /// velocity.
   void _retarget() {
-    final box = _laidOut(_site?._box);
+    final box = _siteBox;
     if (_phase != _Phase.flying || box == null || box.size == _target) return;
     _target = box.size;
     controller.animate([
@@ -790,35 +786,30 @@ class _Flight {
   /// The constraints the destination was laid out with, for the text where
   /// it lands to lay out as it does there.
   BoxConstraints get _siteConstraints =>
-      _laidOut(_site?._box)?.constraints ?? const BoxConstraints();
+      _siteBox?.constraints ?? const BoxConstraints();
 
-  /// The constraints of what flies in the frame [frame]: the carrier's own,
-  /// so its copy lays out as it does, or none for the text on its own.
-  BoxConstraints _constraintsIn(RenderBox? frame) =>
-      _carried && frame != null && frame.hasSize
-      ? frame.constraints
+  /// The constraints of what flies: the carrier's own, so its copy lays out
+  /// as it does, or none for the text on its own.
+  BoxConstraints get _constraints => _carried
+      ? _frameBox?.constraints ?? const BoxConstraints()
       : const BoxConstraints();
 
   /// The transform from [content], what flies, to global coordinates, so
   /// that the box the text flies in, inside it, is where the text flies now.
   /// Null while the destination doesn't show the text flying.
   Matrix4? _transformOf(RenderBox content) {
-    final box = _laidOut(_site?._box);
+    final box = _siteBox;
     final frame = _frameBox;
     final flying = _laidOut(_flyingBox);
     if (!_shownAtSite || box == null || frame == null || flying == null) {
       return null;
     }
-    final lands = MatrixUtils.transformPoint(
-      box.getTransformTo(frame),
-      _startOf(Offset.zero & box.size),
-    );
     final flyingToContent = flying.getTransformTo(content);
     final corner = MatrixUtils.transformPoint(
       flyingToContent,
       _startOf(Offset.zero & flying.size),
     );
-    final at = lands + controller.value(_shift) - corner;
+    final at = _landsIn(box, frame) + controller.value(_shift) - corner;
     final transform = frame.getTransformTo(null)
       ..translateByDouble(at.dx, at.dy, 0, 1);
     _seen = MatrixUtils.transformRect(
@@ -900,7 +891,6 @@ class _Flight {
     _phase = _Phase.fading;
     final site = _site;
     _site = null;
-    _resolvedFor = null;
     site?._endLanding(this);
     controller.animate([
       _opacity([const TrackStep.to(0, motion: _fadeMotion)]),
@@ -913,7 +903,6 @@ class _Flight {
     _registry.finished(this);
     final site = _site;
     _site = null;
-    _resolvedFor = null;
     site?._endLanding(this);
     source._repaint();
     controller
@@ -936,29 +925,20 @@ class _Flight {
 }
 
 class _FlightPlacement extends SingleChildRenderObjectWidget {
-  const _FlightPlacement({
-    required this.flight,
-    required this.frame,
-    required super.child,
-  });
+  const _FlightPlacement({required this.flight, required super.child});
 
   final _Flight flight;
 
-  /// The box whose frame what flies moves in.
-  final RenderBox? Function() frame;
-
   @override
   _RenderFlightPlacement createRenderObject(BuildContext context) =>
-      _RenderFlightPlacement(flight: flight, frame: frame);
+      _RenderFlightPlacement(flight);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderFlightPlacement renderObject,
   ) {
-    renderObject
-      ..flight = flight
-      ..frame = frame;
+    renderObject.flight = flight;
   }
 }
 
@@ -992,10 +972,7 @@ mixin _FollowsFlight on RenderObject {
 /// Fills the overlay, lays out what flies as its destination is laid out,
 /// and paints it where the text flies now.
 class _RenderFlightPlacement extends RenderProxyBox with _FollowsFlight {
-  _RenderFlightPlacement({required _Flight flight, required this.frame})
-    : _flight = flight;
-
-  RenderBox? Function() frame;
+  _RenderFlightPlacement(this._flight);
 
   @override
   _Flight get flight => _flight;
@@ -1012,7 +989,7 @@ class _RenderFlightPlacement extends RenderProxyBox with _FollowsFlight {
   @override
   void performLayout() {
     size = constraints.biggest;
-    child?.layout(_flight._constraintsIn(frame()));
+    child?.layout(_flight._constraints);
   }
 
   @override
@@ -1022,7 +999,7 @@ class _RenderFlightPlacement extends RenderProxyBox with _FollowsFlight {
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
-    final frame = this.frame();
+    final frame = _flight._frameBox;
     final toGlobal = getTransformTo(null);
     final toThis = Matrix4.tryInvert(toGlobal);
     if (child == null || frame == null || toThis == null) return;
@@ -1234,10 +1211,6 @@ class _RenderLandingView extends RenderShiftedBox with _FollowsFlight {
         ? Offset(size.width - child.size.width, 0)
         : Offset.zero;
   }
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      false;
 }
 
 class _CarrierBox extends SingleChildRenderObjectWidget {
@@ -1248,11 +1221,6 @@ class _CarrierBox extends SingleChildRenderObjectWidget {
   @override
   _RenderCarrier createRenderObject(BuildContext context) =>
       state._box = _RenderCarrier(state);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderCarrier renderObject) {
-    state._box = renderObject;
-  }
 }
 
 /// Hides the carrier while text lands in it, as its copy flies in the
@@ -1269,47 +1237,25 @@ class _RenderCarrier extends RenderProxyBox {
 }
 
 class _TurnFlightBox extends SingleChildRenderObjectWidget {
-  const _TurnFlightBox({
-    required this.state,
-    required this.hidden,
-    required super.child,
-  });
+  const _TurnFlightBox({required this.state, required super.child});
 
   final _TurnFlightState state;
-  final bool hidden;
 
   @override
   _RenderTurnFlight createRenderObject(BuildContext context) =>
-      state._box = _RenderTurnFlight(state: state, hidden: hidden);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderTurnFlight renderObject,
-  ) {
-    state._box = renderObject..hidden = hidden;
-  }
+      state._box = _RenderTurnFlight(state);
 }
 
 /// The text of a [TurnFlight]: hidden while text lands on it, and painting
 /// the text that left it while that has no place to land.
 class _RenderTurnFlight extends RenderProxyBox implements TextSnapshotBoundary {
-  _RenderTurnFlight({required this.state, required bool hidden})
-    : _hidden = hidden;
+  _RenderTurnFlight(this.state);
 
   final _TurnFlightState state;
 
-  bool get hidden => _hidden;
-  bool _hidden;
-  set hidden(bool value) {
-    if (value == _hidden) return;
-    _hidden = value;
-    markNeedsPaint();
-  }
-
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (!_hidden) super.paint(context, offset);
+    if (state._landing == null) super.paint(context, offset);
     for (final flight in state._departures) {
       flight._paintAtSource(context.canvas, offset, this);
     }

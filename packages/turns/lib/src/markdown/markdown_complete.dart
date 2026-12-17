@@ -25,14 +25,16 @@ import 'dart:math' as math;
 ///   header never shows as a line of pipes. Rows of pipes that the next line
 ///   shows aren't a table show as they are.
 String completeMarkdown(String source) {
-  if (_fenceCount(source).isOdd) return source;
+  if (_fences.allMatches(source).length.isOdd) return source;
   final blockStart = _lastBlockStart(source);
   final head = source.substring(0, blockStart);
   var block = _holdUnfinishedLines(source.substring(blockStart));
 
   final open = <({String marker, int at})>[];
-  final drop = <int>[];
+  // Where each marker to drop starts, and how long it is.
+  final drop = <({int at, int length})>[];
   var codeOpen = -1;
+  var codeRun = 0;
   var i = 0;
   while (i < block.length) {
     final c = block[i];
@@ -49,6 +51,7 @@ String completeMarkdown(String source) {
         final close = block.indexOf('`' * run, i + run);
         if (close < 0) {
           codeOpen = i;
+          codeRun = run;
           break;
         }
         i = close + run;
@@ -87,12 +90,10 @@ String completeMarkdown(String source) {
   }
 
   if (codeOpen >= 0) {
-    final rest = block.substring(codeOpen).replaceFirst(RegExp('^`+'), '');
-    if (rest.trim().isEmpty) {
-      drop.add(codeOpen);
+    if (block.substring(codeOpen + codeRun).trim().isEmpty) {
+      drop.add((at: codeOpen, length: codeRun));
     } else {
-      final ticks = RegExp('^`+').firstMatch(block.substring(codeOpen))![0]!;
-      block = '$block$ticks';
+      block = '$block${'`' * codeRun}';
     }
   }
 
@@ -101,14 +102,13 @@ String completeMarkdown(String source) {
   final closers = StringBuffer();
   for (final o in open.reversed) {
     if (o.at + o.marker.length >= block.trimRight().length) {
-      drop.add(o.at);
+      drop.add((at: o.at, length: o.marker.length));
     } else {
       closers.write(o.marker);
     }
   }
-  for (final at in drop.toList()..sort((a, b) => b.compareTo(a))) {
-    final run = RegExp(r'^(\*\*|~~|\*|`+)').firstMatch(block.substring(at));
-    block = block.replaceRange(at, at + (run?[0]?.length ?? 1), '');
+  for (final (:at, :length) in drop..sort((a, b) => b.at.compareTo(a.at))) {
+    block = block.replaceRange(at, at + length, '');
   }
 
   final trimmed = block.trimRight();
@@ -183,10 +183,7 @@ String _holdLinkText(String body) {
   return body.replaceRange(start, open.end, open[1]!);
 }
 
-int _fenceCount(String source) => RegExp(
-  '^ {0,3}(`{3,}|~{3,})',
-  multiLine: true,
-).allMatches(source).length;
+final _fences = RegExp('^ {0,3}(`{3,}|~{3,})', multiLine: true);
 
 /// Where the last block starts: after the last blank line.
 int _lastBlockStart(String source) {
