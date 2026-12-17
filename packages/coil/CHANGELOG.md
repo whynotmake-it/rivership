@@ -1,3 +1,25 @@
+## 0.1.0-dev.7
+
+> Note: This release has breaking changes.
+
+ - **PERF**(coil): reuse button content and animate spacer widths directly.
+ - **FIX**(coil): respect native scroll intent and keep resting app bar titles legible.
+ - **FIX**(coil_cli): retain removed ejections and reject conflicting exports before writes.
+ - **FIX**(coil): cancel stale queue drains and isolate composer edits from the toolbar.
+ - **FIX**(coil): respect thinking step motion settings and size removable previews for touch.
+ - **FIX**(coil): preserve command results on rebuild and synchronize combobox queries.
+ - **FIX**(coil): leave disabled controls inert when sharing hover across gaps.
+ - **FIX**(coil): opt into window lifecycle observation only where chrome uses it.
+ - **FIX**(coil): wrap question option labels instead of cutting them off (#478).
+ - **FEAT**(coil): add adaptive app bars and intrinsic folding rows.
+ - **FEAT**(coil): add magnetic tooltips and refine thinking step transitions.
+ - **FEAT**(coil): refine keyboard traversal, semantics and pointer targeting.
+ - **FEAT**(coil): add inline command search and expose window activation.
+ - **DOCS**(coil): link composer and ejected-copy migration paths.
+ - **DOCS**(coil): show current catalog controls across all four themes.
+ - **DOCS**(coil): update interaction guidance and split agent skills by workflow.
+ - **BREAKING** **FEAT**(coil): replace InputMessage with composer recipes and refresh the catalog.
+
 ## 0.1.0-dev.6
 
  - Update a dependency to the latest release.
