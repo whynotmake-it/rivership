@@ -13,12 +13,11 @@ import 'package:coil_example/src/pages/components/calendar_page.dart';
 import 'package:coil_example/src/pages/components/card_page.dart';
 import 'package:coil_example/src/pages/components/carousel_dots_page.dart';
 import 'package:coil_example/src/pages/components/chat_message_page.dart';
+import 'package:coil_example/src/pages/components/composer_recipe_page.dart';
 import 'package:coil_example/src/pages/components/data_table_page.dart';
 import 'package:coil_example/src/pages/components/date_picker_page.dart';
-import 'package:coil_example/src/pages/components/dropdown_page.dart';
 import 'package:coil_example/src/pages/components/input_copy_page.dart';
 import 'package:coil_example/src/pages/components/input_group_page.dart';
-import 'package:coil_example/src/pages/components/input_message_page.dart';
 import 'package:coil_example/src/pages/components/queued_stack_page.dart';
 import 'package:coil_example/src/pages/components/radio_group_page.dart';
 import 'package:coil_example/src/pages/components/select_page.dart';
@@ -28,13 +27,19 @@ import 'package:coil_example/src/pages/components/textarea_page.dart';
 import 'package:coil_example/src/pages/components/thinking_steps_page.dart';
 import 'package:coil_example/src/pages/components/toggle_group_page.dart';
 import 'package:coil_example/src/pages/components/tooltip_page.dart';
+import 'package:coil_example/src/pages/foundations/hover_page.dart';
 import 'package:coil_example/src/pages/home/bento.dart';
 import 'package:coil_example/src/widgets/catalog_asset.dart';
+import 'package:coil_example/src/widgets/chat_composer.dart';
 import 'package:coil_example/src/widgets/chat_widgets.dart';
 import 'package:coil_example/src/widgets/icons.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lucide_icons_flutter/lucide_icons_300.dart';
+import 'package:lucide_icons_flutter/lucide_icons_400.dart';
 import 'package:turns/turns.dart';
+
+part 'now_playing.dart';
 
 /// The album cover and deck photo both share coil's one bundled image.
 /// [CatalogAsset] loads it whether the catalog runs on its own or inside the
@@ -43,7 +48,15 @@ const _photo = CatalogAsset('assets/images/dunes.jpg');
 
 /// Every tile, in reading order: the flagship surfaces first, the
 /// supporting ones below.
-final homeTiles = <BentoTileData>[
+List<BentoTileData> get homeTiles => [
+  BentoTileData(
+    title: 'Now playing',
+    links: const [sliderEntry, buttonEntry, hoverEntry],
+    stretch: false,
+    cornerItemExtent: _coverSize,
+    bleed: _rowInset,
+    builder: (_) => const NowPlayingTile(),
+  ),
   BentoTileData(
     title: 'Agent chat',
     span: 2,
@@ -51,14 +64,9 @@ final homeTiles = <BentoTileData>[
       chatMessageEntry,
       thinkingStepsEntry,
       queuedStackEntry,
-      inputMessageEntry,
+      composerRecipeEntry,
     ],
     builder: (_) => const AgentTile(),
-  ),
-  BentoTileData(
-    title: 'Now playing',
-    links: const [sliderEntry, buttonEntry, dropdownEntry],
-    builder: (_) => const NowPlayingTile(),
   ),
   // Checkout before Inbox so that, in the two-column layout, the span-one
   // tiles pair up instead of leaving one stretched across a whole row.
@@ -124,12 +132,6 @@ class _Eyebrow extends StatelessWidget {
   }
 }
 
-/// A duration as m:ss, for scrubbers and track lengths.
-String _time(num seconds) {
-  final s = seconds.round();
-  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
-}
-
 // ---------------------------------------------------------------------------
 // Agent chat
 
@@ -166,6 +168,7 @@ class _AgentMessage {
     required this.sender,
     required this.text,
     required this.time,
+    this.draft,
     this.thinkingLabel,
     this.thinkingSteps = const [],
     this.streaming = false,
@@ -175,6 +178,7 @@ class _AgentMessage {
   final CoilChatSender sender;
   final String text;
   final String time;
+  final ChatDraft? draft;
   final String? thinkingLabel;
   final List<_AgentStep> thinkingSteps;
   final bool streaming;
@@ -189,6 +193,7 @@ class _AgentMessage {
     sender: sender,
     text: text ?? this.text,
     time: time,
+    draft: draft,
     thinkingLabel: thinkingLabel ?? this.thinkingLabel,
     thinkingSteps: thinkingSteps ?? this.thinkingSteps,
     streaming: streaming ?? this.streaming,
@@ -307,22 +312,21 @@ class AgentTile extends StatefulWidget {
 
 class _AgentTileState extends State<AgentTile> {
   final _controller = TurnScrollController();
-  final _composer = TextEditingController();
+  final _composer = ChatDraftController();
   final _copyControllers = <String, CoilCopyController>{};
   final _freshIds = <String>{};
   final _expandedThinking = <String, bool>{};
   final _timers = <Timer>[];
-  final _texts = <Object, String>{};
 
   late List<_AgentMessage> _messages;
-  var _queue = <CoilQueuedMessage>[];
-  var _queueIds = 0;
+  var _queue = <ChatDraft>[];
   var _nextTurn = 3;
 
   String? _pinnedId;
   String? _streamingMessageId;
   Timer? _thinkingTimer;
   Timer? _streamTimer;
+  Timer? _drainTimer;
 
   bool get _isStreaming => _streamingMessageId != null;
 
@@ -331,13 +335,14 @@ class _AgentTileState extends State<AgentTile> {
     super.initState();
     _messages = [..._initialAgentMessages];
     _queue = [
-      _queuedMessage('Add a rollout timeline'),
-      _queuedMessage('Draft the kickoff note'),
+      ChatDraft('Add a rollout timeline'),
+      ChatDraft('Draft the kickoff note'),
     ];
   }
 
   @override
   void dispose() {
+    _drainTimer?.cancel();
     _thinkingTimer?.cancel();
     _streamTimer?.cancel();
     for (final timer in _timers) {
@@ -353,12 +358,6 @@ class _AgentTileState extends State<AgentTile> {
 
   CoilCopyController _copyFor(String id) =>
       _copyControllers.putIfAbsent(id, CoilCopyController.new);
-
-  CoilQueuedMessage _queuedMessage(String text) {
-    final id = _queueIds++;
-    _texts[id] = text;
-    return CoilQueuedMessage(id: id, child: Text(text));
-  }
 
   void _markFresh(String id) {
     _freshIds.add(id);
@@ -382,11 +381,12 @@ class _AgentTileState extends State<AgentTile> {
   }
 
   void _startTurn({
-    required String prompt,
+    required ChatDraft draft,
     required List<_AgentStep> steps,
     required String reply,
     int chunkSize = 8,
   }) {
+    _drainTimer?.cancel();
     if (_isStreaming) {
       _stopStreaming();
     }
@@ -406,7 +406,8 @@ class _AgentTileState extends State<AgentTile> {
         _AgentMessage(
           id: userId,
           sender: CoilChatSender.user,
-          text: prompt,
+          text: draft.text,
+          draft: draft,
           time: time,
         ),
         _AgentMessage(
@@ -501,18 +502,14 @@ class _AgentTileState extends State<AgentTile> {
         timer.cancel();
         _streamTimer = null;
         if (_queue.isNotEmpty) {
-          late final Timer nextTimer;
-          nextTimer = Timer(const Duration(milliseconds: 700), () {
-            _timers.remove(nextTimer);
-            if (mounted && !_isStreaming) _resumeQueue();
-          });
-          _timers.add(nextTimer);
+          _drainTimer = Timer(const Duration(milliseconds: 700), _resumeQueue);
         }
       }
     });
   }
 
   void _stopStreaming({bool drainQueue = false}) {
+    _drainTimer?.cancel();
     _thinkingTimer?.cancel();
     _thinkingTimer = null;
     _streamTimer?.cancel();
@@ -530,7 +527,7 @@ class _AgentTileState extends State<AgentTile> {
           thinkingLabel: m.thinkingSteps.isEmpty ? null : 'Stopped',
           thinkingSteps: [
             for (final step in m.thinkingSteps)
-              step.copyWith(status: CoilThinkingStepStatus.done),
+              if (step.status == CoilThinkingStepStatus.done) step,
           ],
         ),
       );
@@ -540,11 +537,14 @@ class _AgentTileState extends State<AgentTile> {
     }
   }
 
-  void _sendPrompt(String prompt) {
+  void _sendPrompt(ChatDraft draft) {
+    final prompt = draft.text.isEmpty
+        ? draft.files.map((file) => file.name).join(', ')
+        : draft.text;
     final lower = prompt.toLowerCase();
     if (lower.contains('timeline')) {
       _startTurn(
-        prompt: prompt,
+        draft: draft,
         steps: const [
           _AgentStep(
             id: 'scope',
@@ -567,7 +567,7 @@ class _AgentTileState extends State<AgentTile> {
     }
     if (lower.contains('kickoff') || lower.contains('email')) {
       _startTurn(
-        prompt: prompt,
+        draft: draft,
         steps: const [
           _AgentStep(
             id: 'summary',
@@ -588,7 +588,7 @@ class _AgentTileState extends State<AgentTile> {
       return;
     }
     _startTurn(
-      prompt: prompt,
+      draft: draft,
       steps: const [
         _AgentStep(
           id: 'context',
@@ -616,7 +616,9 @@ class _AgentTileState extends State<AgentTile> {
 
   void _sendDeepDive() {
     _startTurn(
-      prompt: 'Break down the funnel metrics and guardrails in detail',
+      draft: ChatDraft(
+        'Break down the funnel metrics and guardrails in detail',
+      ),
       steps: const [
         _AgentStep(
           id: 'metrics',
@@ -641,11 +643,8 @@ class _AgentTileState extends State<AgentTile> {
   void _resumeQueue() {
     if (_isStreaming || _queue.isEmpty) return;
     final next = _queue.first;
-    final text = _texts.remove(next.id);
     setState(() => _queue = _queue.sublist(1));
-    if (text != null) {
-      _sendPrompt(text);
-    }
+    _sendPrompt(next);
   }
 
   Widget _buildMessage(BuildContext context, _AgentMessage message) {
@@ -654,12 +653,10 @@ class _AgentTileState extends State<AgentTile> {
         : CoilChatMessageEntrance.none;
 
     if (message.sender == CoilChatSender.user) {
-      return CoilChatMessage(
-        sender: CoilChatSender.user,
+      return (message.draft ?? ChatDraft(message.text)).bubble(
+        context,
         entrance: entrance,
-        time: Text(message.time),
-        timeLabel: message.time,
-        child: Text(message.text),
+        time: message.time,
       );
     }
 
@@ -738,7 +735,8 @@ class _AgentTileState extends State<AgentTile> {
                   variant: CoilButtonVariant.secondary,
                   size: CoilSize.compact,
                   leading: const CatalogIcon(Glyph.zap),
-                  onPressed: () => _sendPrompt('Add a rollout timeline'),
+                  onPressed: () =>
+                      _sendPrompt(ChatDraft('Add a rollout timeline')),
                   child: const Text('Add timeline'),
                 ),
                 CoilButton(
@@ -764,371 +762,79 @@ class _AgentTileState extends State<AgentTile> {
             ),
           ),
           Expanded(
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
-              removeBottom: true,
-              child: MediaQuery.removeViewInsets(
-                context: context,
-                removeBottom: true,
-                child: CoilQueuedStack(
-                  messages: _queue,
-                  onChanged: (queue) => setState(() => _queue = queue),
-                  onEdit: (message) => setState(() {
-                    _composer.text = _texts.remove(message.id)!;
-                    _queue = [
-                      for (final m in _queue)
-                        if (m.id != message.id) m,
-                    ];
-                  }),
-                  icon: const CatalogIcon(Glyph.cornerDownRight),
-                  editIcon: const CatalogIcon(Glyph.pencil),
-                  child: Stack(
-                    children: [
-                      CoilScrollArea(
+            child: _ChatViewport(
+              child: ChatQueue(
+                draft: _composer,
+                messages: _queue,
+                onChanged: (queue) {
+                  _drainTimer?.cancel();
+                  setState(() => _queue = queue);
+                },
+                child: Stack(
+                  children: [
+                    CoilScrollArea(
+                      controller: _controller,
+                      edgeFades: CoilEdgeFades.none,
+                      keyboard: false,
+                      child: TurnScrollView<Object>(
                         controller: _controller,
-                        edgeFades: CoilEdgeFades.none,
-                        keyboard: false,
-                        child: TurnScrollView<Object>(
-                          controller: _controller,
-                          itemCount: _messages.length,
-                          itemId: (i) => _messages[i].id,
-                          pinnedId: _pinnedId,
-                          autoScrollMotion: motion.standard,
-                          applyTopPadding: false,
-                          itemSpacing: 14,
-                          jumpThreshold: 80,
-                          padding: const EdgeInsets.only(top: 4, bottom: 12),
-                          itemBuilder: (context, index) =>
-                              _buildMessage(context, _messages[index]),
-                        ),
+                        itemCount: _messages.length,
+                        itemId: (i) => _messages[i].id,
+                        pinnedId: _pinnedId,
+                        autoScrollMotion: motion.standard,
+                        applyTopPadding: false,
+                        itemSpacing: 14,
+                        jumpThreshold: 80,
+                        padding: const EdgeInsets.only(top: 4, bottom: 12),
+                        itemBuilder: (context, index) =>
+                            _buildMessage(context, _messages[index]),
                       ),
-                      Builder(
-                        builder: (context) => Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: MediaQuery.paddingOf(context).bottom + 10,
-                          child: Center(
-                            child: ChatJumpToBottomButton(
-                              controller: _controller,
-                            ),
+                    ),
+                    Builder(
+                      builder: (context) => Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: MediaQuery.paddingOf(context).bottom + 10,
+                        child: Center(
+                          child: ChatJumpToBottomButton(
+                            controller: _controller,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          CoilInputMessage(
-            controller: _composer,
-            placeholder: Text(
-              _isStreaming ? 'Send to queue a message…' : 'Ask for a change…',
-            ),
-            status: _isStreaming
-                ? CoilMessageStatus.streaming
-                : CoilMessageStatus.idle,
-            onSend: (text) {
-              final trimmed = text.trim();
-              if (trimmed.isEmpty) return;
-              if (_isStreaming) {
-                setState(() => _queue = [..._queue, _queuedMessage(trimmed)]);
-              } else {
-                _sendPrompt(trimmed);
-              }
-            },
-            onQueue: (text) {
-              final trimmed = text.trim();
-              if (trimmed.isEmpty) return;
-              setState(() => _queue = [..._queue, _queuedMessage(trimmed)]);
-            },
-            onStop: _stopStreaming,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Now playing
-
-typedef _Track = ({String title, String artist, int length});
-
-/// A music player: the cover, a scrubber you can drag, transport controls
-/// and a queue you can play from. Play advances the scrubber a second at a
-/// time; the up-next tracks move into the cover when you pick them.
-class NowPlayingTile extends StatefulWidget {
-  const NowPlayingTile({super.key});
-
-  @override
-  State<NowPlayingTile> createState() => _NowPlayingTileState();
-}
-
-class _NowPlayingTileState extends State<NowPlayingTile> {
-  static const _tracks = <_Track>[
-    (title: 'Coastline', artist: 'Hannah Park', length: 214),
-    (title: 'Paper Planes', artist: 'The Lowlands', length: 187),
-    (title: 'Golden Hour', artist: 'David Morales', length: 203),
-    (title: 'Night Drive', artist: 'Claire Bennett', length: 231),
-  ];
-
-  var _current = 0;
-  var _position = 72.0;
-  var _playing = false;
-  var _shuffle = false;
-  var _liked = true;
-  Timer? _timer;
-
-  _Track get _track => _tracks[_current];
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _togglePlay() {
-    setState(() => _playing = !_playing);
-    _timer?.cancel();
-    if (_playing) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        setState(() {
-          _position += 1;
-          if (_position >= _track.length) {
-            _position = 0;
-            _skip(1);
-          }
-        });
-      });
-    }
-  }
-
-  void _skip(int by) {
-    setState(() {
-      _current = (_current + by) % _tracks.length;
-      if (_current < 0) _current += _tracks.length;
-      _position = 0;
-    });
-  }
-
-  void _playFrom(int index) {
-    _timer?.cancel();
-    setState(() {
-      _current = index;
-      _position = 0;
-      _playing = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final text = CoilTheme.textOf(context);
-    final colors = CoilTheme.of(context).colors;
-    final touch = CoilTheme.tierOf(context) == CoilTier.touch;
-    final radius = BorderRadius.circular(CoilTheme.radiiOf(context).item + 2);
-    final upNext = [
-      for (var i = 1; i < _tracks.length; i++) (_current + i) % _tracks.length,
-    ];
-    return SizedBox(
-      height: touch ? 480 : 420,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const _Eyebrow('Now playing'),
-          Row(
-            children: [
-              SizedBox.square(
-                dimension: 56,
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: const Image(
-                    image: _photo,
-                    fit: BoxFit.cover,
-                    alignment: Alignment(0, -0.2),
-                    excludeFromSemantics: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _track.title,
-                      style: text.body.copyWith(fontWeight: text.emphasis),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      _track.artist,
-                      style: text.muted.caption,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
               ),
-              CoilButton.icon(
-                variant: CoilButtonVariant.ghost,
-                selected: _liked,
-                semanticLabel: _liked
-                    ? 'Remove from favorites'
-                    : 'Add to favorites',
-                icon: const CatalogIcon(Glyph.heart),
-                onPressed: () => setState(() => _liked = !_liked),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          CoilSlider(
-            value: _position.clamp(0, _track.length.toDouble()),
-            max: _track.length.toDouble(),
-            semanticLabel: 'Seek',
-            valueBuilder: (_, v) => Text(_time(v)),
-            semanticFormatter: _time,
-            onChanged: (v) => setState(() => _position = v),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Text(
-                _time(_position),
-                style: text.muted.micro.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _time(_track.length),
-                style: text.muted.micro.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              CoilButton.icon(
-                variant: CoilButtonVariant.ghost,
-                selected: _shuffle,
-                semanticLabel: 'Shuffle',
-                icon: const CatalogIcon(Glyph.shuffle),
-                onPressed: () => setState(() => _shuffle = !_shuffle),
-              ),
-              const SizedBox(width: 4),
-              CoilButton.icon(
-                variant: CoilButtonVariant.ghost,
-                semanticLabel: 'Previous track',
-                icon: const CatalogIcon(Glyph.skipBack),
-                onPressed: () => _skip(-1),
-              ),
-              const SizedBox(width: 4),
-              CoilButton.icon(
-                semanticLabel: _playing ? 'Pause' : 'Play',
-                icon: CatalogIcon(_playing ? Glyph.pause : Glyph.play),
-                onPressed: _togglePlay,
-              ),
-              const SizedBox(width: 4),
-              CoilButton.icon(
-                variant: CoilButtonVariant.ghost,
-                semanticLabel: 'Next track',
-                icon: const CatalogIcon(Glyph.skipForward),
-                onPressed: () => _skip(1),
-              ),
-              const SizedBox(width: 4),
-              CoilDropdown(
-                entries: [
-                  CoilAction(
-                    label: const Text('Add to playlist'),
-                    searchText: 'Add to playlist',
-                    leading: const CatalogIcon(Glyph.plus),
-                    onPressed: () {},
-                  ),
-                  CoilAction(
-                    label: const Text('Go to artist'),
-                    searchText: 'Go to artist',
-                    leading: const CatalogIcon(Glyph.user),
-                    onPressed: () {},
-                  ),
-                  CoilAction(
-                    label: const Text('Share'),
-                    searchText: 'Share',
-                    leading: const CatalogIcon(Glyph.link),
-                    onPressed: () {},
-                  ),
-                ],
-                builder: (context, menu) => CoilButton.icon(
-                  variant: CoilButtonVariant.ghost,
-                  semanticLabel: 'More',
-                  icon: const CatalogIcon(Glyph.more),
-                  onPressed: menu.open,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              const CatalogIcon(Glyph.listMusic),
-              const SizedBox(width: 8),
-              Text('Up next', style: text.muted.caption),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Expanded(
-            child: ListView(
-              primary: false,
-              padding: EdgeInsets.zero,
-              children: [
-                for (final index in upNext)
-                  CoilButton(
-                    variant: CoilButtonVariant.ghost,
-                    onPressed: () => _playFrom(index),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _tracks[index].title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                _tracks[index].artist,
-                                style: text.muted.caption,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _time(_tracks[index].length),
-                          style: text.muted.caption.copyWith(
-                            color: colors.mutedForeground,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
             ),
+          ),
+          ChatComposer(
+            draft: _composer,
+            onSend: _sendPrompt,
+            onQueue: _isStreaming
+                ? (draft) => setState(() => _queue = [..._queue, draft])
+                : null,
+            onStop: _isStreaming ? _stopStreaming : null,
           ),
         ],
       ),
     );
   }
+}
+
+// Only this wrapper needs to forward new window dimensions. Reading the
+// entire MediaQuery in AgentTile would rebuild the chat on every resize.
+class _ChatViewport extends StatelessWidget {
+  const _ChatViewport({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery(
+    data: MediaQuery.of(context)
+        .removePadding(removeTop: true, removeBottom: true)
+        .removeViewInsets(removeBottom: true),
+    child: child,
+  );
 }
 
 // ---------------------------------------------------------------------------

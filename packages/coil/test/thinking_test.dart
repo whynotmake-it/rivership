@@ -227,6 +227,48 @@ void main() {
       expect(tester.getSize(_target).height, height);
     });
 
+    testWidgets('reduced motion: retry replaces the status without travel', (
+      tester,
+    ) async {
+      Widget activity(String label, CoilThinkingStep step) => CoilThinkingSteps(
+        label: Text(label),
+        expanded: true,
+        onChanged: _ignore,
+        steps: [step],
+      );
+      final content = await _pumpLive(
+        tester,
+        activity(
+          'Read failed',
+          const CoilThinkingStep(
+            status: CoilThinkingStepStatus.error,
+            title: Text('Timed out'),
+            detail: Text('Check your connection and try again.'),
+          ),
+        ),
+        reduceMotion: true,
+      );
+      final before = tester.getSize(_target).height;
+      content.value = activity(
+        'Retrying…',
+        const CoilThinkingStep(
+          status: CoilThinkingStepStatus.running,
+          title: Text('Reading…'),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final after = tester.getSize(_target).height;
+      expect(after, lessThan(before));
+      expect(find.semantics.byLabel('Timed out'), findsNothing);
+      expect(
+        tester.getSemantics(find.text('Reading…')),
+        matchesSemantics(label: 'Reading…', value: 'In progress'),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_target).height, after);
+    });
+
     testWidgets('a touch presses the trigger and leaves nothing lit', (
       tester,
     ) async {
@@ -238,6 +280,196 @@ void main() {
       await tester.pumpAndSettle();
       expect(_states(tester), isEmpty);
     });
+
+    for (final (width, direction) in [
+      (220.0, TextDirection.rtl),
+      (480.0, TextDirection.ltr),
+    ]) {
+      testWidgets('$width: summary, dot and glyph share the transcript grid', (
+        tester,
+      ) async {
+        const summary = ValueKey('summary glyph');
+        const row = ValueKey('row glyph');
+        await tester.pumpWidget(
+          _app(
+            Directionality(
+              textDirection: direction,
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+                child: SizedBox(
+                  width: width,
+                  child: CoilThinkingSteps(
+                    size: CoilSize.compact,
+                    style: CoilThinkingStepsStyle(maxWidth: width),
+                    label: const Text('Finding stop handlers…'),
+                    leading: const SizedBox.square(key: summary, dimension: 10),
+                    expanded: true,
+                    onChanged: _ignore,
+                    steps: const [
+                      CoilThinkingStep(
+                        title: Text('Searching for “void _stop”…'),
+                        status: CoilThinkingStepStatus.running,
+                      ),
+                      CoilThinkingStep(
+                        leading: TestIcon(TestGlyph.search, key: row),
+                        title: Text('Reading files'),
+                        detail: Text('Found three handlers'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        double start(Finder finder) => direction == TextDirection.ltr
+            ? tester.getTopLeft(finder).dx
+            : tester.getTopRight(finder).dx;
+        final axis = tester.getCenter(find.byKey(summary)).dx;
+        final column = start(find.text('Finding stop handlers…'));
+        final dot = find.descendant(
+          of: find.ancestor(
+            of: find.text('Searching for “void _stop”…'),
+            matching: find.byType(Row),
+          ),
+          matching: find.byType(DecoratedBox),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(tester.getCenter(dot).dx, axis);
+        expect(tester.getCenter(find.byKey(row)).dx, axis);
+        expect(start(find.text('Searching for “void _stop”…')), column);
+        expect(start(find.text('Reading files')), column);
+        expect(start(find.text('Found three handlers')), column);
+      });
+    }
+
+    testWidgets('an open replay can reverse a resize and clear its history', (
+      tester,
+    ) async {
+      Widget activity(String summary, {String? detail, bool clear = false}) =>
+          SizedBox(
+            width: 240,
+            child: CoilThinkingSteps(
+              expanded: !clear,
+              onChanged: clear ? null : _ignore,
+              active: clear,
+              label: Semantics(
+                key: ValueKey(summary),
+                liveRegion: true,
+                child: Text(summary),
+              ),
+              steps: [
+                if (!clear) ...[
+                  CoilThinkingStep(
+                    key: const ValueKey('search'),
+                    title: Text(detail == null ? 'Search' : 'Found handlers'),
+                    detail: detail == null ? null : Text(detail),
+                  ),
+                  const CoilThinkingStep(
+                    key: ValueKey('read'),
+                    title: Text('Read files'),
+                  ),
+                ],
+              ],
+            ),
+          );
+      final short = activity('Checked');
+      final tall = activity('Checked 3 files', detail: 'Three results\nin lib');
+      final content = await _pumpLive(tester, short);
+      double height() => tester.getSize(_target).height;
+      double nextRow() => tester.getTopLeft(find.text('Read files')).dy;
+      final initial = height();
+      final before = nextRow();
+      content.value = tall;
+      await tester.pump();
+      expect(height(), initial);
+      expect(find.semantics.byLabel('Search'), findsNothing);
+      expect(find.semantics.byLabel('Found handlers'), findsOne);
+      expect(find.semantics.byLabel('Checked 3 files'), findsOne);
+      await tester.pump(const Duration(milliseconds: 64));
+      final growing = nextRow();
+      expect(growing, greaterThan(before));
+      content.value = short;
+      await tester.pump();
+      expect(nextRow(), closeTo(growing, 0.001));
+      await tester.pumpAndSettle();
+      expect(height(), initial);
+
+      content.value = tall;
+      await tester.pumpAndSettle();
+      expect(nextRow(), greaterThan(growing));
+      final full = height();
+      content.value = activity('Finding stop handlers…', clear: true);
+      await tester.pump();
+      expect(height(), full);
+      expect(find.semantics.byLabel('Read files'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 40));
+      final closing = height();
+      content.value = tall;
+      await tester.pump();
+      expect(height(), closeTo(closing, 0.001));
+      await tester.pumpAndSettle();
+      expect(height(), full);
+      content.value = activity('Searching', clear: true);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(closing, inExclusiveRange(height(), full));
+    });
+
+    testWidgets(
+      'a file preview moves the next step with it, even on reversal',
+      (tester) async {
+        var open = false;
+        const file = 'calendar.dart';
+        const preview = ValueKey('preview');
+        await tester.pumpWidget(
+          _app(
+            StatefulBuilder(
+              builder: (context, setState) => _Steps(
+                expanded: true,
+                steps: [
+                  CoilThinkingStep(
+                    title: const Text('Read file'),
+                    detail: CoilAccordion.single(
+                      key: preview,
+                      value: open ? file : null,
+                      onChanged: (value) =>
+                          setState(() => open = value != null),
+                      items: const [
+                        CoilAccordionItem(
+                          value: file,
+                          label: Text(file),
+                          panel: Text('void stop() {\n  timer.cancel();\n}'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const CoilThinkingStep(title: Text('Ran tests')),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        double nextRow() => tester.getTopLeft(find.text('Ran tests')).dy;
+        double gap() =>
+            nextRow() - tester.getBottomLeft(find.byKey(preview)).dy;
+        final restingGap = gap();
+        final start = nextRow();
+        Future<void> toggle() async {
+          await tester.tap(find.text(file));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(gap(), closeTo(restingGap, 0.001));
+        }
+
+        await toggle();
+        expect(nextRow(), greaterThan(start));
+        await toggle();
+        await tester.pumpAndSettle();
+        expect(nextRow(), closeTo(start, 0.001));
+      },
+    );
 
     group('connector', () {
       const ink = Color(0xFFFF00FF);
@@ -728,6 +960,28 @@ void main() {
       expect(await distinctSizes(TickerRate.fps(10)), lessThanOrEqualTo(11));
     });
 
+    testWidgets('a hidden running step schedules no frames on its own', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          const CoilThinkingSteps(
+            label: Text('Working'),
+            steps: [running],
+            expanded: false,
+            active: false,
+            onChanged: _ignore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 3),
+      );
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
     testWidgets('reduced motion: a running step holds still', (tester) async {
       await tester.pumpWidget(
         _app(
@@ -740,8 +994,7 @@ void main() {
     });
 
     testWidgets(
-      'header shimmers while any step runs and aligns flush with '
-      'triggerPadding',
+      'only a closed header shimmers while a step runs',
       (tester) async {
         final content = await _pumpLive(
           tester,
@@ -750,11 +1003,6 @@ void main() {
             steps: [running],
             expanded: true,
             onChanged: _ignore,
-            style: CoilThinkingStepsStyle(
-              triggerPadding: EdgeInsets.symmetric(vertical: 4),
-              panelPadding: EdgeInsets.zero,
-              stepPadding: EdgeInsets.symmetric(vertical: 4),
-            ),
           ),
         );
         await tester.pump();
@@ -767,9 +1015,12 @@ void main() {
                 ),
               )
               .active,
-          isTrue,
+          isFalse,
         );
-        expect(tester.getTopLeft(find.text('Working…')).dx, 0);
+        expect(
+          tester.getTopLeft(find.text('Working…')).dx,
+          tester.getTopLeft(_target).dx,
+        );
 
         content.value = const CoilThinkingSteps(
           label: Text('Worked'),
@@ -793,7 +1044,7 @@ void main() {
         content.value = const CoilThinkingSteps(
           label: Text('Working again…'),
           steps: [done, running],
-          expanded: true,
+          expanded: false,
           onChanged: _ignore,
         );
         await tester.pump();
@@ -923,7 +1174,7 @@ void main() {
     });
 
     testWidgets(
-      'header rolls vertically on label change and animates leading slot',
+      'header crossfades in place and animates the leading slot',
       (tester) async {
         final content = await _pumpLive(
           tester,
@@ -940,7 +1191,7 @@ void main() {
             .getSize(find.byType(CoilDisclosureTrigger))
             .width;
 
-        // Label change mounts both old and new words inside ThinkingRoll.
+        // The words share one baseline, including while both are visible.
         content.value = const CoilThinkingSteps(
           label: Text('Reading docs…'),
           steps: [done, running],
@@ -950,8 +1201,10 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 40));
-        expect(find.text('Thinking…'), findsOneWidget);
-        expect(find.text('Reading docs…'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('Thinking…')),
+          tester.getTopLeft(find.text('Reading docs…')),
+        );
         await tester.pump(const Duration(milliseconds: 600));
         expect(find.text('Thinking…'), findsNothing);
 

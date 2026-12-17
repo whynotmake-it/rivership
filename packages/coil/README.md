@@ -1,17 +1,17 @@
 # Coil
 
-A Flutter design system built on [Motor](https://pub.dev/packages/motor) motion. Coil works under any `WidgetsApp` with no Material or Cupertino app shell, and adapts to mouse, touch, keyboard, and screen readers on every platform.
+A Flutter design system built on [Motor](https://pub.dev/packages/motor) springs. Use Coil under a `WidgetsApp` or alongside an existing Material or Cupertino interface.
 
 ![Coil component bento: buttons, controls, tabs, forms, chat, and feedback](./doc/coil_hero_bento.png)
 
-- **Complete component set:** Controls, forms, menus, overlays, tables, sidebars, calendars, and chat interfaces.
-- **Physics-based transitions:** Every animation runs on a spring, so interrupting a transition carries its velocity instead of restarting.
+- **Pointer and touch:** Tooltips follow the cursor with a pull toward the center of the control. Phone app bars move long headings below their actions rather than shrinking the buttons.
+- **Interruptible motion:** Move between tabs or reverse a switch mid-flight. The spring carries its velocity into the new movement.
 - **Consistent look, native feel:** One visual language across platforms, while respecting platform conventions for menus, scrolling, text selection, haptics, and back gestures.
 - **Themeable and ejectable:** Customize colors, shapes, typography, motion, and icons from one theme — or copy any component into your app to edit it directly.
 
 [Open the interactive catalog](https://whynotmake-it.github.io/rivership/#/coil) to try every component in your browser.
 
-> **Pre-release:** Coil's API may change before 1.0. Requires Flutter 3.47 or later.
+Requires Flutter 3.47 or later. Coil's API may change before 1.0.
 
 ## Installation
 
@@ -54,14 +54,18 @@ void main() => runApp(
 | Controls | `CoilButton`, `CoilBadge`, `CoilKbd`, `CoilCheckbox`, `CoilSwitch`, `CoilSlider`, `CoilRangeSlider`, `CoilStepper`, `CoilInput` (and `.multiline`), `CoilInputGroup`, `CoilInputCopy`, `CoilSkeleton` |
 | Forms | `CoilField` (with `CoilFieldSet`, `CoilFieldGroup`, `CoilFieldSeparator`), `CoilCheckboxGroup`, `CoilRadioGroup`, `CoilToggleGroup`, `CoilTabs`, `CoilSelect`, `CoilMultiSelect`, `CoilCombobox`, `CoilCalendar`, `CoilDatePicker` |
 | Menus & overlays | `CoilDialog`, `CoilSettingsDialog`, `CoilTooltip`, `CoilDropdown`, `CoilContextMenu`, `CoilCommandMenu` |
-| Layout & display | `CoilAccordion`, `CoilCard`, `CoilTable`, `CoilDataTable`, `CoilBanner`, `CoilBreadcrumb`, `CoilScrollArea`, `CoilCarouselDots`, `CoilFileThumbnail`, `CoilReveal`, `CoilSidebarScaffold` (with `CoilSidebar`) |
-| Chat | `CoilChatMessage`, `CoilInputMessage`, `CoilQueuedStack`, `CoilThinkingSteps`, `CoilThinkingIndicator`, `CoilAskUserQuestions` |
+| Layout & display | `CoilAppBar`, `CoilAccordion`, `CoilCard`, `CoilTable`, `CoilDataTable`, `CoilBanner`, `CoilBreadcrumb`, `CoilScrollArea`, `CoilCarouselDots`, `CoilFileThumbnail`, `CoilReveal`, `CoilSidebarScaffold` (with `CoilSidebar`) |
+| Chat | `CoilChatMessage`, `CoilQueuedStack`, `CoilThinkingSteps`, `CoilThinkingIndicator`, `CoilAskUserQuestions` |
+
+Migrating from `CoilInputMessage`? Use `CoilInput.multiline` with a trailing `CoilButton`, or start from the [folding composer recipe](example/lib/src/pages/components/composer_recipe.dart) for a custom layout. Your app decides when to send, stop, or queue a message. If you already ejected `input_message`, [keep your local copy](../coil_cli/README.md#ejecting-and-updating-components).
 
 The underlying building blocks — `CoilHoverHighlight`, `CoilHoverRegion`, `CoilHoverScope`, `CoilHoverItem`, `CoilHoverExclude`, `CoilInteraction`, `CoilFocusRing`, `CoilPopover`, `CoilSheetRoute`, `CoilTextFieldCore`, and friends — are public in `package:coil/primitives.dart` (and re-exported from `package:coil/coil.dart`) so you can build custom components with the same behavior. Browse every component live in [`example/`](example) or [online](https://whynotmake-it.github.io/rivership/#/coil).
 
 ## Theming
 
-![Coil theming comparison: Light Rounded, Dark Pill, and Light Sharp](./doc/coil_theming_bento.png)
+![The same music player in Coil, Relay, Folio and Pop](./doc/coil_theming_bento.png)
+
+Switch themes on the catalog home page without resetting the player. Open **Colors** to compare Coil, Relay, Folio and Pop side by side. Each is a [recipe](example/lib/src/shell/settings.dart) for the same components, not a separate widget library. Preview one in light or dark, apply it, then edit its typography, spacing, shape, lighting or springs in Preview settings.
 
 Start with `CoilThemeData` before overriding individual widgets:
 
@@ -122,19 +126,17 @@ In debug builds, Coil warns if a preset's font isn't bundled in the app. To appl
 
 Coil doesn't bundle an icon pack. Icon slots accept any `Widget` and inherit Flutter's `IconTheme`. The small set of built-in glyphs (check, dash, copy, close, alert, chevrons, send, stop) can be replaced in one place via `CoilThemeData.icons`. See [`doc/icons.md`](doc/icons.md) for ready-to-use mappings for Lucide and Material Symbols.
 
+## Command search
+
+Use `showCoilCommandMenu` for a modal or `CoilCommandMenu.inline` inside a bounded panel. Bind shortcuts in your app, not in the library. Text labels are searchable automatically; set `searchText` for keywords or a custom label.
+
+For your own ranking or remote results, pass `search: (query) => ...`. Return a `List<CoilMenuEntry>` or a future of one, including group headings. Coil keeps that order, ignores stale responses and goes back to `entries` when cleared. Your app owns debouncing and cancellation. See the [inline project search](example/lib/src/pages/components/command_menu_page.dart).
+
 ## Accessibility
 
-Every component includes:
+Give icon buttons an accessible name, pair inputs with `CoilField`, and supply a `semanticLabel` for custom labels. In a tab strip, Tab enters once, arrows move focus and Enter selects. On touch, use the touch tier rather than reducing hit areas to make controls fit.
 
-- Semantics for role, name, and state.
-- Full keyboard navigation that stays safe during IME composition.
-- A focus ring that appears only during keyboard navigation.
-- Text scaling up to 2×, with controls expanding to fit.
-- High-contrast, bold-text, and right-to-left (RTL) support.
-- Reduced-motion support (spatial springs become instant while fades remain).
-- 44 px touch targets on touch devices.
-
-Hover highlights only trigger for hover-capable pointers, and pressed states clear on release, cancel, or scroll so touch interactions never leave sticky highlights behind.
+Use Preview settings to try 2× text, high contrast, RTL and reduced motion. Check the finished flow with a keyboard and a screen reader too: the semantics of custom widgets, navigation and focus return depend on how the app composes them.
 
 ## Ejecting components
 
@@ -147,16 +149,19 @@ dart run coil_cli:eject button
 dart run coil_cli:update button   # Later: three-way merge of upstream Coil changes
 ```
 
-Your app then imports its generated `lib/coil.dart` instead of `package:coil/coil.dart`. Interaction behavior stays in Coil's primitives, so only visual styling and composition are copied into your project, and ejected components automatically reference each other's local copies.
+Use the printed import for the generated `lib/coil.dart` instead of `package:coil/coil.dart`. Declare the direct dependencies reported by the CLI and commit `.coil/` alongside the copies. Ejected components reference each other's local copies, but they still depend on Coil's shared primitives and theme. Ejection is not a way to remove the package dependency.
 
 You can also rename copies on the first eject — for example, `dart run coil_cli:eject --all --prefix Acme` renames `CoilButton` to `AcmeButton`, and `coil_cli:update` applies the same rename before merging future updates.
+
+## Agent skills
+
+From an app that depends on Coil, run `dart run skills@ get -p coil` and choose the skills for your agent: `coil-ui`, `coil-critique`, `coil-motion`, or `coil-eject`. [The skill guide](SKILL.md) includes sample requests and manual setup.
 
 ## Documentation
 
 - [`DESIGN.md`](DESIGN.md) — Coil's design specification: color, typography, spacing, shape, motion, interaction rules, and component anatomy.
 - [`doc/hover.md`](doc/hover.md) — Gliding hover primitives (`CoilHoverHighlight`, `CoilHoverItem`, `CoilHoverRegion`, `CoilHoverScope`, `CoilHoverExclude`), dead-space reduction, and multi-section sharing.
 - [`doc/icons.md`](doc/icons.md) — Icon role map, Lucide and Material Symbols setups, and animated icons.
-- [`SKILL.md`](SKILL.md) — End-to-end guide to using, theming, ejecting, updating, and testing Coil (for developers and coding agents).
 
 ## Limitations
 

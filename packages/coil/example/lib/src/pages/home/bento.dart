@@ -19,6 +19,9 @@ class BentoTileData {
     required this.links,
     required this.builder,
     this.span = 1,
+    this.stretch = true,
+    this.cornerItemExtent,
+    this.bleed = 0,
   });
 
   /// What the tile shows, for screen readers and tests.
@@ -31,12 +34,21 @@ class BentoTileData {
 
   /// How many columns the tile takes where there are that many.
   final int span;
+
+  /// Whether to pin the footer to the bottom of the tallest tile in the row.
+  final bool stretch;
+
+  /// The side of an item in the top corner to round the tile around.
+  final double? cornerItemExtent;
+
+  /// Room for hit targets and highlights outside the content's inset.
+  final double bleed;
 }
 
 /// The home page's grid: 3 columns on a wide pane, 2 on a medium one, 1 on
 /// a phone. Tiles fill rows in order, a wide tile taking 2 columns, and
-/// every tile in a row is as tall as the tallest, so rows line up without
-/// fixed heights (text can grow to 2×).
+/// tiles stretch to the tallest by default, so rows line up without fixed
+/// heights (text can grow to 2×).
 class BentoGrid extends StatelessWidget {
   const BentoGrid({required this.tiles, super.key});
 
@@ -50,39 +62,53 @@ class BentoGrid extends StatelessWidget {
       : 1;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final columns = columnsFor(constraints.maxWidth);
-      final gap = CoilTheme.tierOf(context) == CoilTier.touch ? 16.0 : 12.0;
-      final rows = <List<BentoTileData>>[];
-      var row = <BentoTileData>[];
-      var used = 0;
-      for (final tile in tiles) {
-        final span = math.min(tile.span, columns);
-        if (used + span > columns) {
-          rows.add(row);
-          row = [];
-          used = 0;
+  Widget build(BuildContext context) {
+    // Resizing changes the row grouping, not the live demos or their links.
+    final children = [
+      for (final tile in tiles)
+        FocusTraversalGroup(
+          child: tile.stretch
+              ? BentoTile(data: tile)
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: BentoTile(data: tile),
+                ),
+        ),
+    ];
+    final gap = CoilTheme.tierOf(context) == CoilTier.touch ? 16.0 : 12.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = columnsFor(constraints.maxWidth);
+        final rows = <List<int>>[];
+        var row = <int>[];
+        var used = 0;
+        for (final (index, tile) in tiles.indexed) {
+          final span = math.min(tile.span, columns);
+          if (used + span > columns) {
+            rows.add(row);
+            row = [];
+            used = 0;
+          }
+          row.add(index);
+          used += span;
         }
-        row.add(tile);
-        used += span;
-      }
-      if (row.isNotEmpty) rows.add(row);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: gap,
-        children: [
-          for (final row in rows)
-            _EqualHeightRow(
-              gap: gap,
-              spans: [for (final tile in row) math.min(tile.span, columns)],
-              textDirection: Directionality.of(context),
-              children: [for (final tile in row) BentoTile(data: tile)],
-            ),
-        ],
-      );
-    },
-  );
+        if (row.isNotEmpty) rows.add(row);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: gap,
+          children: [
+            for (final row in rows)
+              _EqualHeightRow(
+                gap: gap,
+                spans: [for (final i in row) math.min(tiles[i].span, columns)],
+                textDirection: Directionality.of(context),
+                children: [for (final i in row) children[i]],
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 /// A tile: the live composition on top, and a footer naming the
@@ -95,10 +121,12 @@ class BentoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = CoilTheme.of(context).colors;
-    final radius = BorderRadius.circular(
-      CoilTheme.radiiOf(context).container + 4,
-    );
-    final touch = CoilTheme.tierOf(context) == CoilTier.touch;
+    final radii = CoilTheme.radiiOf(context);
+    final inset = CoilTheme.tierOf(context) == CoilTier.touch ? 16.0 : 20.0;
+    final radius = switch (data.cornerItemExtent) {
+      final extent? => radii.concentric(radii.item, inset, innerExtent: extent),
+      null => radii.container + 4,
+    };
     return Semantics(
       container: true,
       label: data.title,
@@ -107,7 +135,7 @@ class BentoTile extends StatelessWidget {
         decoration: ShapeDecoration(
           color: colors.background,
           shape: RoundedSuperellipseBorder(
-            borderRadius: radius,
+            borderRadius: BorderRadius.circular(radius),
             side: BorderSide(color: colors.border),
           ),
         ),
@@ -117,7 +145,7 @@ class BentoTile extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Padding(
-              padding: EdgeInsets.all(touch ? 16 : 20),
+              padding: EdgeInsets.all(inset - data.bleed),
               child: Builder(builder: data.builder),
             ),
             DecoratedBox(

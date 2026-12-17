@@ -1,3 +1,4 @@
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:coil_cli/src/coil_source.dart';
 import 'package:path/path.dart' as p;
 
@@ -30,7 +31,7 @@ class Naming {
   final Map<String, String> renames;
 
   static final _typeName = RegExp(r'^[A-Z][A-Za-z0-9]*$');
-  static final _identifier = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
+  static final _identifier = RegExp(r'^[A-Za-z$][A-Za-z0-9_$]*$');
 
   // `Coil` as a camel-case word: `CoilButton`, `showCoilModal`.
   static final _coilWord = RegExp(r'(?<![A-Z])Coil(?=[A-Z0-9_]|$)');
@@ -53,10 +54,12 @@ class Naming {
   ///
   /// Validates that each entry in [explicit] (e.g. `CoilButton` →
   /// `AcmeButton`) refers to a symbol in [names], targets a valid identifier,
-  /// and does not collide with another symbol.
+  /// and does not collide with another symbol. Names in [fixed] have already
+  /// been ejected, even if they kept their original spelling.
   void addNames(
     Iterable<String> names, {
     Map<String, String> explicit = const {},
+    Set<String> fixed = const {},
   }) {
     final known = names.toSet();
     for (final MapEntry(key: from, value: to) in explicit.entries) {
@@ -65,10 +68,14 @@ class Naming {
           '--rename $from=$to: none of the ejected components declares $from.',
         );
       }
-      if (!_identifier.hasMatch(to)) {
-        throw EjectException('--rename $from=$to: $to is not an identifier.');
+      if (!_identifier.hasMatch(to) ||
+          (Keyword.keywords[to]?.isReservedWord ?? false)) {
+        throw EjectException(
+          '--rename $from=$to: $to is not a public identifier.',
+        );
       }
-      if (renames[from] case final existing? when existing != to) {
+      final existing = renames[from] ?? (fixed.contains(from) ? from : null);
+      if (existing != null && existing != to) {
         throw EjectException(
           '$from is already ejected as $existing. Renames are fixed once '
           'ejected.',
@@ -81,7 +88,8 @@ class Naming {
       if (to != name) renames[name] = to;
     }
     final seen = <String, String>{};
-    for (final MapEntry(key: from, value: to) in renames.entries) {
+    for (final from in {...known, ...renames.keys}) {
+      final to = nameFor(from);
       if (seen[to] case final other?) {
         throw EjectException('$other and $from would both be named $to.');
       }

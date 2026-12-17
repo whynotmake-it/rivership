@@ -10,7 +10,7 @@ const tooltipEntry = CatalogEntry(
   slug: 'tooltip',
   title: 'Tooltip',
   group: CatalogGroup.menusAndOverlays,
-  summary: 'Names icon-only controls on hover, focus or a long press.',
+  summary: 'Magnetic labels for icon-only controls.',
   page: TooltipPage.new,
 );
 
@@ -23,15 +23,15 @@ class TooltipPage extends StatefulWidget {
 
 class _TooltipPageState extends State<TooltipPage> {
   var _side = CoilTooltipSide.top;
+  var _follow = CoilTooltipFollow.magnetic;
   var _shortcut = true;
 
   @override
   Widget build(BuildContext context) => CatalogPage(
     title: 'Tooltip',
     summary:
-        'A tooltip names a control that has no visible label. Inside a '
-        'group, a single bubble glides from one button to the next instead '
-        'of closing and reopening.',
+        'Move across the formatting buttons. The label leans toward the '
+        'pointer, then glides to the next button without closing.',
     hero: const _EditorToolbar(),
     usage: '''
 CoilTooltipGroup(
@@ -60,8 +60,9 @@ CoilTooltipGroup(
       ),
       CatalogNote(
         'Keyboard',
-        'Keyboard focus shows the bubble immediately, so tabbing through a '
-            'toolbar names each button as it is reached.',
+        'Tab shows the label immediately, centered on the focused button. '
+            'With reduced motion, hover labels also stay centered and fade '
+            'in place.',
       ),
       CatalogNote(
         'Touch',
@@ -72,8 +73,8 @@ CoilTooltipGroup(
       ),
       CatalogNote(
         'Screen readers',
-        'The message is also exposed as the tooltip semantics of the '
-            'trigger.',
+        'Give the button its own accessible name. The tooltip adds a hint '
+            'to that same control, not a second stop.',
       ),
       CatalogNote(
         "Do / Don't",
@@ -85,9 +86,27 @@ CoilTooltipGroup(
     children: [
       DemoSection(
         title: 'Playground',
-        description: 'Hover over the button or focus it with the keyboard.',
+        description:
+            'Sweep along the longer edge. Magnetic keeps a pull toward the '
+            'middle. Compare it with a fixed label or an exact pointer '
+            'follow, useful on a resize handle.',
         controls: DemoControls(
           children: [
+            DemoControl.choice(
+              label: 'Follow',
+              value: _follow,
+              values: const [
+                CoilTooltipFollow.magnetic,
+                CoilTooltipFollow.trigger,
+                CoilTooltipFollow.pointer,
+              ],
+              labelOf: (v) => switch (v) {
+                CoilTooltipFollow.magnetic => 'Magnetic',
+                CoilTooltipFollow.trigger => 'Fixed',
+                CoilTooltipFollow.pointer => 'Pointer',
+              },
+              onChanged: (v) => setState(() => _follow = v),
+            ),
             DemoControl.choice(
               label: 'Side',
               value: _side,
@@ -108,19 +127,28 @@ CoilTooltipGroup(
           ],
         ),
         child: SizedBox(
-          height: 96,
+          height: 168,
           child: Center(
             child: CoilTooltip(
               side: _side,
+              follow: _follow,
               message: const Text('Download'),
               shortcut: _shortcut
                   ? CoilKbd(shortcutOf(context, 'S', shift: true))
                   : null,
-              child: CoilButton.icon(
-                variant: CoilButtonVariant.secondary,
-                semanticLabel: 'Download',
-                icon: const CatalogIcon(Glyph.download),
-                onPressed: () {},
+              child: SizedBox.fromSize(
+                size: switch (_side) {
+                  CoilTooltipSide.top ||
+                  CoilTooltipSide.bottom => const Size(220, 48),
+                  CoilTooltipSide.start ||
+                  CoilTooltipSide.end => const Size(48, 132),
+                },
+                child: CoilButton.icon(
+                  variant: CoilButtonVariant.secondary,
+                  semanticLabel: 'Download',
+                  icon: const CatalogIcon(Glyph.download),
+                  onPressed: () {},
+                ),
               ),
             ),
           ),

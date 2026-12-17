@@ -35,6 +35,9 @@ flutter:
   uses-material-design: false
   assets:
     - assets/images/dunes.jpg
+    # Show the same Dart files the composer examples run.
+    - lib/src/pages/components/composer_recipe.dart
+    - lib/src/widgets/chat_composer.dart
   # The fonts coil has tuned typography for. coil bundles none: an app adds
   # the ones it uses, with their licenses, and picks the matching
   # CoilTypography preset.

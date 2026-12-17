@@ -21,6 +21,10 @@ import 'package:motor_widgets/motor_widgets.dart';
 class CoilTooltip extends StatelessWidget {
   /// Creates a tooltip for [child].
   ///
+  /// On hover the bubble follows the pointer along the edge of [child],
+  /// drawn back toward its center. Set [follow] to [CoilTooltipFollow.trigger]
+  /// for a stationary label.
+  ///
   /// [semanticLabel] is required unless [message] is a [Text] or
   /// [RichText], whose text screen readers then announce.
   const CoilTooltip({
@@ -30,7 +34,7 @@ class CoilTooltip extends StatelessWidget {
     this.semanticLabel,
     this.shortcut,
     this.side = CoilTooltipSide.top,
-    this.follow = CoilTooltipFollow.trigger,
+    this.follow = CoilTooltipFollow.magnetic,
     this.motion,
   }) : assert(
          semanticLabel != null || message is Text || message is RichText,
@@ -68,8 +72,9 @@ class CoilTooltip extends StatelessWidget {
   /// Inside a [CoilTooltipGroup], the group's side counts instead.
   final CoilTooltipSide side;
 
-  /// What the bubble lines up with along [child]'s edge: its center, or
-  /// the hovering pointer for a long trigger such as a resize strip.
+  /// How the bubble follows a hovering pointer, including inside a group.
+  ///
+  /// Keyboard focus and touch always use the center of [child].
   final CoilTooltipFollow follow;
 
   /// Overrides the theme's motion tokens.
@@ -78,6 +83,7 @@ class CoilTooltip extends StatelessWidget {
   String get _semanticLabel =>
       semanticLabel ??
       switch (message) {
+        Text(:final semanticsLabel?) => semanticsLabel,
         Text(:final data?) => data,
         Text(:final textSpan?) => textSpan.toPlainText(),
         RichText(:final text) => text.toPlainText(),

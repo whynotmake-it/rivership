@@ -168,7 +168,7 @@ class CoilQueuedStackLabels {
 /// queue there). A message queued behind the visible cards makes the pile
 /// recoil, so the user feels it land.
 ///
-/// Place it right above the composer and pass the transcript as [child].
+/// Place it right above your composer and pass the transcript as [child].
 /// The transcript's [ListView] then keeps its last message clear of the
 /// pile on its own:
 ///
@@ -177,12 +177,12 @@ class CoilQueuedStackLabels {
 ///   Expanded(
 ///     child: CoilQueuedStack(
 ///       messages: queue,
-///       onChanged: …,
-///       onEdit: …,
+///       onChanged: updateQueue,
+///       onEdit: editMessage,
 ///       child: ListView(reverse: true, children: transcript),
 ///     ),
 ///   ),
-///   CoilInputMessage(onSend: …, onQueue: …),
+///   composer,
 /// ])
 /// ```
 class CoilQueuedStack extends StatefulWidget {
@@ -322,6 +322,11 @@ class _CoilQueuedStackState extends State<CoilQueuedStack> {
     for (final entry in _entries) {
       if (entry.exiting || !ids.contains(entry.message.id)) {
         if (!entry.exiting && entry == _dragging) _dragging = null;
+        // Keep keyboard focus in the queue when its card is removed. Prefer
+        // the card that replaces it, or the new last card at the back.
+        if (!entry.exiting && entry.focusNode.hasFocus && ids.isNotEmpty) {
+          next[entry.slot.clamp(0, ids.length - 1)].focusNode.requestFocus();
+        }
         next.add(entry..exiting = true);
       }
     }
@@ -483,7 +488,9 @@ class _CoilQueuedStackState extends State<CoilQueuedStack> {
       lifted: entry == _dragging,
       front: entry.slot == 0 && !entry.exiting,
       showActions: touch,
-      semanticLabel: widget.labels.messageLabel(entry.slot + 1, count),
+      semanticLabel: entry.exiting
+          ? ''
+          : widget.labels.messageLabel(entry.slot + 1, count),
       labels: widget.labels,
       editIcon: widget.editIcon,
       removeIcon: widget.removeIcon,

@@ -19,6 +19,7 @@ import 'package:motor/motor.dart';
 /// The dots are one adjustable control on every tier: one tab stop, arrow
 /// keys and Home/End step through slides, and screen readers hear the
 /// position ("Slide 2 of 5") with increase and decrease actions.
+/// A single slide is announced as a position only and skipped by Tab.
 ///
 /// * **Pointer:** each dot has its own click target, and one hover
 ///   highlight glides between them.
@@ -107,8 +108,6 @@ class _CoilCarouselDotsState extends State<CoilCarouselDots> {
       widget.focusNode ??
       (_ownFocusNode ??= FocusNode(debugLabel: 'CoilCarouselDots'));
 
-  bool get _enabled => widget.onChanged != null;
-
   late final Map<Type, Action<Intent>> _actions = {
     _StepIntent: CallbackAction<_StepIntent>(
       onInvoke: (intent) {
@@ -191,7 +190,8 @@ class _CoilCarouselDotsState extends State<CoilCarouselDots> {
         .merge(CoilTheme.styleOf<CoilCarouselDotsStyle>(context))
         .merge(widget.style);
     final pill = _motionFor(style, CoilCarouselDotsTrack.pill, tokens.standard);
-    final enabled = _enabled;
+    final adjustable = widget.count > 1;
+    final enabled = adjustable && widget.onChanged != null;
     final touch = metrics.tier == CoilTier.touch;
 
     final dots = MotorInspectionScope(
@@ -272,23 +272,19 @@ class _CoilCarouselDotsState extends State<CoilCarouselDots> {
 
     final labels = widget.labels;
     String position(int index) => labels.positionLabel(index + 1, widget.count);
+    final canIncrease = enabled && widget.value < widget.count - 1;
+    final canDecrease = enabled && widget.value > 0;
 
     return Semantics(
       container: true,
-      slider: true,
-      enabled: enabled,
+      slider: adjustable,
+      enabled: adjustable ? enabled : null,
       label: labels.slidesLabel,
       value: position(widget.value),
-      increasedValue: widget.value < widget.count - 1
-          ? position(widget.value + 1)
-          : null,
-      decreasedValue: widget.value > 0 ? position(widget.value - 1) : null,
-      onIncrease: enabled && widget.value < widget.count - 1
-          ? () => _select(widget.value + 1)
-          : null,
-      onDecrease: enabled && widget.value > 0
-          ? () => _select(widget.value - 1)
-          : null,
+      increasedValue: canIncrease ? position(widget.value + 1) : null,
+      decreasedValue: canDecrease ? position(widget.value - 1) : null,
+      onIncrease: canIncrease ? () => _select(widget.value + 1) : null,
+      onDecrease: canDecrease ? () => _select(widget.value - 1) : null,
       child: FocusableActionDetector(
         enabled: enabled,
         focusNode: _focusNode,
@@ -302,7 +298,7 @@ class _CoilCarouselDotsState extends State<CoilCarouselDots> {
           trackPress: false,
           child: ExcludeSemantics(
             child: Opacity(
-              opacity: enabled ? 1 : metrics.disabledOpacity,
+              opacity: widget.onChanged == null ? metrics.disabledOpacity : 1,
               child: strip,
             ),
           ),

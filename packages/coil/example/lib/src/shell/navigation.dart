@@ -5,7 +5,10 @@ import 'package:coil/coil.dart';
 import 'package:coil_example/src/registry.dart';
 import 'package:coil_example/src/shell/catalog_shell.dart';
 import 'package:coil_example/src/shell/routes.dart';
+import 'package:coil_example/src/shell/settings.dart';
 import 'package:coil_example/src/widgets/icons.dart';
+import 'package:coil_example/src/widgets/shortcut.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// Shows [entry]'s page in the catalog's [router], or the home page when
@@ -26,40 +29,49 @@ CatalogEntry? currentCatalogEntry(StackRouter router) {
   final stack = router.stackData;
   // A routed dialog sits on its page; the page is the one in the sidebar.
   for (final data in stack.reversed) {
-    for (final entry in catalogEntries) {
-      if (data.name == catalogRouteName(entry)) return entry;
-    }
+    final entry = catalogEntryForRoute(data.name);
+    if (entry != null) return entry;
   }
   return null;
 }
 
+/// The entry for this page, even while another page is fading in.
+CatalogEntry? catalogEntryForRoute(String name) => catalogEntries
+    .where((entry) => catalogRouteName(entry) == name)
+    .firstOrNull;
+
 /// Opens the command menu over every catalog page: type to jump.
-Future<void> showCatalogSearch(BuildContext context, StackRouter router) =>
-    showCoilCommandMenu(
-      context: context,
-      placeholder: const Text('Search components…'),
-      semanticLabel: 'Search components',
-      empty: const Text('No matching components'),
-      entries: [
+/// A phone's search button supplies its bounds as the panel's [origin].
+Future<void> showCatalogSearch(
+  BuildContext context,
+  StackRouter router, {
+  Rect? origin,
+}) => showCoilCommandMenu(
+  context: context,
+  origin: origin,
+  placeholder: const Text('Search components…'),
+  semanticLabel: 'Search components',
+  empty: const Text('No matching components'),
+  entries: [
+    CoilAction(
+      label: const Text('Home'),
+      searchText: 'Home',
+      leading: const CatalogIcon(Glyph.home),
+      onPressed: () => unawaited(openCatalogPage(router, null)),
+    ),
+    for (final group in CatalogGroup.values) ...[
+      CoilMenuLabel(Text(group.title)),
+      for (final entry in catalogEntries.where((e) => e.group == group))
         CoilAction(
-          label: const Text('Home'),
-          searchText: 'Home',
-          leading: const CatalogIcon(Glyph.home),
-          onPressed: () => unawaited(openCatalogPage(router, null)),
+          label: Text(entry.title),
+          // The summary too, so "loading" finds Button and "range"
+          // finds Slider.
+          searchText: '${entry.title} ${entry.summary}',
+          onPressed: () => unawaited(openCatalogPage(router, entry)),
         ),
-        for (final group in CatalogGroup.values) ...[
-          CoilMenuLabel(Text(group.title)),
-          for (final entry in catalogEntries.where((e) => e.group == group))
-            CoilAction(
-              label: Text(entry.title),
-              // The summary too, so "loading" finds Button and "range"
-              // finds Slider.
-              searchText: '${entry.title} ${entry.summary}',
-              onPressed: () => unawaited(openCatalogPage(router, entry)),
-            ),
-        ],
-      ],
-    );
+    ],
+  ],
+);
 
 class _SearchIntent extends Intent {
   const _SearchIntent();
@@ -90,6 +102,10 @@ class _CatalogNavigationState extends State<CatalogNavigation> {
   final _sidebar = CoilSidebarController(width: 248);
   final _expanded = {for (final group in CatalogGroup.values) group: true};
 
+  // Keep the navigator, scroll positions, open groups and drafts alive
+  // when moving into and out of the device preview.
+  final _contentKey = GlobalKey(debugLabel: 'catalog content');
+
   @override
   void dispose() {
     _sidebar.dispose();
@@ -101,14 +117,28 @@ class _CatalogNavigationState extends State<CatalogNavigation> {
 
   @override
   Widget build(BuildContext context) {
-    final apple = switch (CoilTheme.platformOf(context)) {
-      TargetPlatform.iOS || TargetPlatform.macOS => true,
-      _ => false,
-    };
+    // The host keyboard searches from the toolbar as well as the page,
+    // even while previewing a device with different modifier keys.
+    final apple = usesCommandKey(context);
+    final settings = CatalogSettingsScope.of(context);
+    // Let the pointer stay over the exact same control during comparison.
+    SingleActivator compare(LogicalKeyboardKey key) => SingleActivator(
+      key,
+      meta: apple,
+      control: !apple,
+      shift: true,
+      includeRepeats: false,
+    );
     return Shortcuts(
       shortcuts: {
         CharacterActivator('k', meta: apple, control: !apple):
             const _SearchIntent(),
+        compare(LogicalKeyboardKey.digit1): VoidCallbackIntent(
+          () => settings.tintedStates = !settings.tintedStates,
+        ),
+        compare(LogicalKeyboardKey.digit2): VoidCallbackIntent(
+          () => settings.containedLight = !settings.containedLight,
+        ),
       },
       child: Actions(
         actions: {
@@ -116,12 +146,19 @@ class _CatalogNavigationState extends State<CatalogNavigation> {
             onInvoke: (_) => showCatalogSearch(context, widget.router),
           ),
         },
-        child: ListenableBuilder(
-          listenable: widget.router,
-          builder: (context, _) => CoilSidebarScaffold(
-            controller: _sidebar,
-            sidebar: _sidebarFor(context),
-            body: widget.child,
+        child: CatalogFrame(
+          content: ListenableBuilder(
+            key: _contentKey,
+            listenable: widget.router,
+            builder: (context, _) => CoilSidebarScaffold(
+              controller: _sidebar,
+              // A phone held sideways is still a drawer, not a split view.
+              drawerBreakpoint: CatalogChrome.isPhoneOf(context)
+                  ? double.infinity
+                  : 768,
+              sidebar: Builder(builder: _sidebarFor),
+              body: widget.child,
+            ),
           ),
         ),
       ),
@@ -133,12 +170,9 @@ class _CatalogNavigationState extends State<CatalogNavigation> {
     final onHome =
         current == null &&
         widget.router.stackData.lastOrNull?.name == catalogHomeRouteName;
-    final apple = switch (CoilTheme.platformOf(context)) {
-      TargetPlatform.iOS || TargetPlatform.macOS => true,
-      _ => false,
-    };
     final touch = CoilTheme.tierOf(context) == CoilTier.touch;
-    return CoilSidebar(
+    final inactive = CatalogChrome.inactiveSelectionOf(context);
+    final sidebar = CoilSidebar(
       semanticLabel: 'Catalog',
       header: CoilSidebarMenu(
         items: [
@@ -156,13 +190,16 @@ class _CatalogNavigationState extends State<CatalogNavigation> {
             label: const Text('Search'),
             leading: const CatalogIcon(Glyph.search),
             // No keys to show on a phone.
-            trailing: touch ? null : CoilKbd(apple ? '⌘K' : 'Ctrl+K'),
+            trailing: touch ? null : CoilKbd(shortcutOf(context, 'K')),
             onPressed: () =>
                 unawaited(showCatalogSearch(context, widget.router)),
           ),
           CoilSidebarItem(
             label: const Text('Home'),
-            leading: const CatalogIcon(Glyph.home),
+            leading: IconTheme.merge(
+              data: IconThemeData(color: inactive?.onMuted),
+              child: const CatalogIcon(Glyph.home),
+            ),
             selected: onHome,
             onPressed: () => _open(null),
           ),
@@ -189,6 +226,14 @@ class _CatalogNavigationState extends State<CatalogNavigation> {
             ),
           ),
       ],
+    );
+    // Keep the scope mounted across activation so menu focus and scroll
+    // position survive. The page beside the sidebar keeps its own selection.
+    return CoilTheme.override(
+      transform: (theme) => inactive == null
+          ? theme
+          : theme.copyWith(colors: theme.colors.copyWith(selection: inactive)),
+      child: sidebar,
     );
   }
 }

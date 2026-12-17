@@ -358,7 +358,7 @@ class _CoilStepperState extends State<CoilStepper> {
   @override
   void didUpdateWidget(CoilStepper oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_enabled && _editing) setState(() => _editing = false);
+    if (!_enabled || !widget.editable) _editing = false;
   }
 
   void _onFieldFocus() {
@@ -662,6 +662,8 @@ class _CoilStepperState extends State<CoilStepper> {
       ),
     );
     return Semantics(
+      container: true,
+      enabled: _enabled,
       label: widget.semanticLabel,
       value: shown,
       increasedValue: up == null ? null : _semantic(up),
@@ -670,33 +672,29 @@ class _CoilStepperState extends State<CoilStepper> {
       onDecrease: down == null ? null : () => _set(down),
       onTap: _enabled && widget.editable ? _startEdit : null,
       textField: _enabled && widget.editable,
-      child: ExcludeSemantics(
-        child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.arrowUp): _StepIntent(1),
-            SingleActivator(LogicalKeyboardKey.arrowDown): _StepIntent(-1),
-          },
-          child: Actions(
-            actions: {
-              _StepIntent: CallbackAction<_StepIntent>(
-                onInvoke: (i) => _bump(i.direction),
-              ),
-            },
-            child: CoilInteraction(
-              focusNode: _focus,
-              autofocus: widget.autofocus,
-              statesController: _numberStates,
-              excludeFromSemantics: true,
-              mouseCursor: widget.editable && _enabled
-                  ? SystemMouseCursors.text
-                  : null,
-              onPressed: _enabled
-                  ? (widget.editable ? _startEdit : () {})
-                  : null,
-              // The box shows the states, and the ring goes around it.
-              builder: (context, states, child) => child!,
-              child: SizedBox.expand(child: number),
+      child: Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.arrowUp): _StepIntent(1),
+          SingleActivator(LogicalKeyboardKey.arrowDown): _StepIntent(-1),
+        },
+        child: Actions(
+          actions: {
+            _StepIntent: CallbackAction<_StepIntent>(
+              onInvoke: (i) => _bump(i.direction),
             ),
+          },
+          child: CoilInteraction(
+            focusNode: _focus,
+            autofocus: widget.autofocus,
+            statesController: _numberStates,
+            excludeFromSemantics: true,
+            mouseCursor: widget.editable && _enabled
+                ? SystemMouseCursors.text
+                : null,
+            onPressed: _enabled ? (widget.editable ? _startEdit : () {}) : null,
+            // The box shows the states, and the ring goes around it.
+            builder: (context, states, child) => child!,
+            child: ExcludeSemantics(child: SizedBox.expand(child: number)),
           ),
         ),
       ),

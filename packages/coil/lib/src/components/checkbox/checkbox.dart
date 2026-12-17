@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsValidationResult;
 
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
@@ -74,6 +75,7 @@ class CoilCheckbox extends StatelessWidget {
   final bool tristate;
 
   /// Marks the box as invalid (a red-tinted border while unchecked).
+  /// An error on the surrounding [CoilFieldScope] also marks it invalid.
   final bool invalid;
 
   /// Pins the box to one size step.
@@ -125,6 +127,7 @@ class CoilCheckbox extends StatelessWidget {
     ).merge(CoilTheme.styleOf<CoilCheckboxStyle>(context)).merge(style);
     final enabled = onChanged != null;
     final field = CoilFieldScope.maybeOf(context);
+    final hasError = invalid || (field?.invalid ?? false);
     void report() {
       unawaited(CoilHaptics.play(context, CoilHapticEvent.toggle));
       onChanged!(_next);
@@ -139,6 +142,9 @@ class CoilCheckbox extends StatelessWidget {
         mixed: value == null,
         enabled: enabled,
         label: semanticLabel,
+        validationResult: hasError
+            ? SemanticsValidationResult.invalid
+            : SemanticsValidationResult.none,
         child: CoilInteraction(
           onPressed: enabled ? report : null,
           focusNode: focusNode,
@@ -156,7 +162,7 @@ class CoilCheckbox extends StatelessWidget {
               child: CoilCheckboxIndicator(
                 value: value,
                 states: {
-                  if (invalid) WidgetState.error,
+                  if (hasError) WidgetState.error,
                   if (enabled && (field?.containerHovered ?? false))
                     WidgetState.hovered,
                   if (enabled && (field?.containerPressed ?? false))

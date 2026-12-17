@@ -58,7 +58,7 @@ class CoilOptionList<T> extends StatefulWidget {
   final bool multiple;
 
   /// Whether the list was opened from the keyboard: it then starts on the
-  /// picked row (or the first) with the ring showing.
+  /// first enabled picked row (or the first enabled row) with the ring showing.
   final bool keyboardOpened;
 
   /// Whether the picked row gets a fill (popovers).
@@ -120,13 +120,14 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
   /// The rows showing as picked.
   final Set<int> _checked = {};
   bool _done = false;
+  bool _listFocused = false;
 
   @override
   void initState() {
     super.initState();
     _syncChecked();
-    final first = _checked.isEmpty ? null : _checked.reduce(math.min);
     if (widget.keyboardOpened) {
+      final first = _checked.where(_enabled).firstOrNull;
       if (first != null) {
         _active.activate(first, via: CoilModality.keyboard);
       } else {
@@ -136,7 +137,7 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
     _active.addListener(_onActive);
     // Scrolls the picked (or active) row into view once the list is laid
     // out; Scrollable.ensureVisible needs the row's render box.
-    if (_active.index != null || first != null) {
+    if (_active.index != null || _checked.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
     }
   }
@@ -160,7 +161,7 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
     if (!mounted) return;
     final i =
         _active.index ?? (_checked.isEmpty ? null : _checked.reduce(math.min));
-    final row = i == null ? null : _rowKeys[i].currentContext;
+    final row = i == null ? null : _rowKeys.elementAtOrNull(i)?.currentContext;
     if (row == null) return;
     Scrollable.ensureVisible(
       row,
@@ -177,7 +178,7 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
   /// A pick by touch leaves nothing lit; the keyboard and hovering pointers
   /// keep the highlight on the row through the acknowledgement.
   void _pick(int index, {required bool touch}) {
-    if (_done || !_enabled(index)) return;
+    if (_done || index >= widget.options.length || !_enabled(index)) return;
     setState(() {
       if (widget.multiple) {
         _checked.contains(index) ? _checked.remove(index) : _checked.add(index);
@@ -214,6 +215,7 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
         ActivateIntent(),
     SingleActivator(LogicalKeyboardKey.escape): CoilDismissIntent(),
     SingleActivator(LogicalKeyboardKey.tab): _TabOutIntent(),
+    SingleActivator(LogicalKeyboardKey.tab, shift: true): _TabOutIntent(),
   };
 
   void _pickActive() {
@@ -269,6 +271,14 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
             option: option,
             metrics: metrics,
             checked: _checked.contains(i),
+            focused:
+                _listFocused && _active.keyboardDriven && _active.index == i,
+            // A combobox keeps focus in its editor while the active
+            // suggestion changes. Announce it without stealing focus.
+            liveRegion:
+                widget.activeItem != null &&
+                _active.keyboardDriven &&
+                _active.index == i,
             fullEmphasis: widget.fullEmphasis,
             checkmark: widget.checkmark,
             onPressed: option.enabled && !_done
@@ -342,7 +352,7 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
     );
     if (widget.activeItem != null) return list;
     return CoilTypeahead(
-      searchTexts: [for (final o in widget.options) o.searchText],
+      searchTexts: [for (final o in widget.options) o.effectiveSearchText],
       current: _active.index,
       isEnabled: _enabled,
       onMatch: (i) => _done ? null : _active.activate(i, via: .keyboard),
@@ -374,6 +384,10 @@ class _CoilOptionListState<T> extends State<CoilOptionList<T>>
           child: Focus(
             autofocus: true,
             debugLabel: 'CoilSelect list',
+            // Report the keyboard target, not a second focus on the menu.
+            // In a combobox the field owns focus and bypasses this wrapper.
+            includeSemantics: false,
+            onFocusChange: (focused) => setState(() => _listFocused = focused),
             child: list,
           ),
         ),
@@ -393,6 +407,8 @@ class _OptionRow extends StatefulWidget {
     required this.option,
     required this.metrics,
     required this.checked,
+    required this.focused,
+    required this.liveRegion,
     required this.fullEmphasis,
     required this.checkmark,
     required this.onPressed,
@@ -403,6 +419,8 @@ class _OptionRow extends StatefulWidget {
   final CoilOption<Object?> option;
   final CoilMetrics metrics;
   final bool checked;
+  final bool focused;
+  final bool liveRegion;
   final bool fullEmphasis;
   final Widget? checkmark;
   final VoidCallback? onPressed;
@@ -443,6 +461,8 @@ class _OptionRowState extends State<_OptionRow> {
     })!;
     return Semantics(
       selected: checked,
+      focused: widget.focused && option.enabled ? true : null,
+      liveRegion: widget.liveRegion && option.enabled,
       enabled: option.enabled,
       button: true,
       container: true,

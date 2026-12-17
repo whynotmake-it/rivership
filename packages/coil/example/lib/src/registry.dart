@@ -1,4 +1,5 @@
 import 'package:coil_example/src/pages/components/accordion_page.dart';
+import 'package:coil_example/src/pages/components/app_bar_page.dart';
 import 'package:coil_example/src/pages/components/ask_user_questions_page.dart';
 import 'package:coil_example/src/pages/components/badge_page.dart';
 import 'package:coil_example/src/pages/components/banner_page.dart';
@@ -12,6 +13,7 @@ import 'package:coil_example/src/pages/components/checkbox_group_page.dart';
 import 'package:coil_example/src/pages/components/checkbox_page.dart';
 import 'package:coil_example/src/pages/components/combobox_page.dart';
 import 'package:coil_example/src/pages/components/command_menu_page.dart';
+import 'package:coil_example/src/pages/components/composer_recipe_page.dart';
 import 'package:coil_example/src/pages/components/context_menu_page.dart';
 import 'package:coil_example/src/pages/components/data_table_page.dart';
 import 'package:coil_example/src/pages/components/date_picker_page.dart';
@@ -21,7 +23,6 @@ import 'package:coil_example/src/pages/components/field_page.dart';
 import 'package:coil_example/src/pages/components/file_thumbnail_page.dart';
 import 'package:coil_example/src/pages/components/input_copy_page.dart';
 import 'package:coil_example/src/pages/components/input_group_page.dart';
-import 'package:coil_example/src/pages/components/input_message_page.dart';
 import 'package:coil_example/src/pages/components/input_page.dart';
 import 'package:coil_example/src/pages/components/queued_stack_page.dart';
 import 'package:coil_example/src/pages/components/radio_group_page.dart';
@@ -136,11 +137,12 @@ const catalogEntries = <CatalogEntry>[
   contextMenuEntry,
   comboboxEntry,
   commandMenuEntry,
+  appBarEntry,
   sidebarEntry,
   settingsDialogEntry,
   calendarEntry,
   datePickerEntry,
-  inputMessageEntry,
+  composerRecipeEntry,
   queuedStackEntry,
   fileThumbnailEntry,
   dataTableEntry,
@@ -202,11 +204,11 @@ const designComponents = <CatalogGroup, List<String>>{
     'Reveal',
   ],
   CatalogGroup.shellAndComposites: [
+    'AppBar',
     'Sidebar',
     'SettingsDialog',
     'Calendar',
     'DatePicker',
-    'InputMessage',
     'QueuedStack',
     'FileThumbnail',
     'DataTable',

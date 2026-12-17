@@ -355,7 +355,7 @@ Reduced motion (`MediaQuery.disableAnimations`) is applied last:
 - `fade` / `fadeExit` stay, so opacity and color still transition (fewer and gentler, not none);
 - overlays fade only, with no blur, scale, or slide;
 - `stagger` becomes zero, so revealed siblings fade in together;
-- icon presences (§11) land at once: a checkbox tick or a select check appears complete, and swapped icons (the copy feedback, send and stop) trade places without crossing. Coil's copy check still draws itself in on `fade` inside its presence;
+- icon presences (§11) land at once: a checkbox tick or a select check appears complete, and swapped icons (the copy feedback) trade places without crossing. Coil's copy check still draws itself in on `fade` inside its presence;
 - loops (spinners, Skeleton pulse) stop. The ThinkingIndicator keeps its word cycle as a crossfade (§14.4), because the changing word is the content;
 - the holds stay.
 
@@ -384,7 +384,7 @@ Text fields are the exception: they show their focus border (`foreground` @ 40 %
 ### 8.2 The gliding highlight
 
 - **One highlight per list or sidebar** (`CoilHoverHighlight` / `CoilHoverRegion` + `CoilHoverItem`). It glides between rows on `quick` (`quickExit` when leaving) and fades on `fade`. `CoilHoverHighlight` works standalone (creating its own region) and `CoilHoverItem` allocates a unique ID when `index` is omitted, so separate groups and custom sections share one highlight without colliding.
-- **No dead space between items (`nearest: true` by default):** gaps, disabled items, and purely decorative elements (separators, static headings, padding) split their space equally from edge to edge between adjacent enabled items, so the highlight glides directly to the next available item. Empty space outside the items' bounding span stays unlit, and independent interactive controls (collapsible headers, standalone buttons/inputs, open accordion panels, nested hover regions) opt out via `CoilHoverExclude`.
+- **Match hover to the click target.** Menus and custom regions use direct hits and a 4 px seam hold. Sidebars and card groups use `nearest: true` to share wider gaps between enabled neighbors. Protect independent controls with `CoilHoverExclude`. Calendar grids light the whole clickable cell but never route a disabled date to a neighbor. Input groups share hover across gaps without routing clicks. See [hover rules](doc/hover.md).
 - **It starts fresh after empty space.** When the pointer re-enters a list, the highlight fades in at the row instead of sliding over from where it last was.
 - **Keyboard focus moves it too:** arrows move the active item, and the highlight follows (unless a component keeps focus on a ring).
 - **On touch it isn't a highlight.** It becomes the press fill in place: it never travels between taps and never stays.
@@ -397,7 +397,7 @@ Lists keep an **active item** separate from focus and hover (like `aria-activede
 - Enter, Space, and the soft keyboard's Search key act on it;
 - in search and combobox lists, completed taps move it too.
 
-**Typeahead:** a 1 s buffer, prefix-matched on each item's `searchText`, searching from the active item and skipping disabled rows.
+**Typeahead:** a 1 s buffer, prefix-matched on each item's `searchText`, searching from the active item and skipping disabled rows. Options, actions and submenus default to the visible text of `Text` or `RichText`; give a custom label a `searchText`. A combobox uses that same text in its editor.
 
 ### 8.4 Merged selection
 
@@ -507,7 +507,7 @@ Every component ships with all of these. They're required to call it done.
 - Variable icon fonts read `weight` directly. Stroke icons scale their stroke by `1.5 · weight / 400`. A set with one static font per stroke picks its font by `weight`; a filled set loses the cue.
 - **Glyphs Coil draws** are icons with a role, named for what they mean: `check`, `dash`, `copy`, `failed`, `close`, `alert`, `chevronStart`, `chevronEnd`, `chevronDown`, `chevronUp`, `send`, `stop`, `increment`, and `decrement` (`CoilIconRole`). Each is a field of `CoilIcons`, the theme's role map (`CoilThemeData.icons`), so an app can swap Coil's glyphs for its own icon set app-wide, even where a component has no slot (calendar arrows, the sheet's close button). Precedence: a component's slot (`checkmark`, `indicator`, `dismissIcon`, `separator`, `glyphBuilder`, …), then the theme's entry, then Coil's drawn glyph (`CoilDrawnGlyph`: a 24-unit grid, round caps, the stroke following `weight`; the select trigger's chevron keeps a fixed 2). Icons are plain widgets in the slot's `IconTheme`, never `IconData`, and a custom icon sits where Coil's glyph sat, at the same size and center. [doc/icons.md](doc/icons.md) lists where each role shows and includes complete Lucide and Material Symbols sets.
 - **Direction:** Coil's `chevronStart` and `chevronEnd` mirror in RTL. A custom icon mirrors itself (`matchTextDirection: true`).
-- **Animated icons:** where Coil animates an icon in, out, or into another (checkbox tick and dash, select and question-row check, the copy feedback, the composer's send and stop), it wraps it in a `CoilIconPresence`: an `Animation<double>` from 0 when absent to 1 when fully visible, clamped (a bounce belongs outside the icon), running on the component's motion tokens and jumping to its end under reduced motion. An icon that reads it (`CoilIconPresence.maybeOf`) animates itself, as Coil's tick does by drawing in; any other gets Coil's fallback (a fade and scale from 80 %), applied when it paints. A swap is two presences crossing. Coil's own glyphs keep their look: the tick and dash draw in, while the copy feedback and send/stop blur-fade. Morphs between two shapes and a linear-progress contract are out of scope.
+- **Animated icons:** where Coil animates an icon in, out, or into another (checkbox tick and dash, select and question-row check, the copy feedback), it wraps it in a `CoilIconPresence`: an `Animation<double>` from 0 when absent to 1 when fully visible, clamped (a bounce belongs outside the icon), running on the component's motion tokens and jumping to its end under reduced motion. An icon that reads it (`CoilIconPresence.maybeOf`) animates itself, as Coil's tick does by drawing in; any other gets Coil's fallback (a fade and scale from 80 %), applied when it paints. A swap is two presences crossing. Coil's own glyphs keep their look: the tick and dash draw in, while the copy feedback blur-fades. Morphs between two shapes and a linear-progress contract are out of scope.
 - **Not icons:** the spinner (it loops; `loadingIndicator` replaces it), the radio dot, and the thinking steps' dots are drawn and aren't roles.
 - **Icons are optional decoration.** Never put meaning only in an icon: icon-only buttons need `semanticLabel`, on the button or, where the component takes it from its icon (a chat message's actions), on the icon. `CoilIcon` takes one, as `Icon` does; without it the icon is left out of semantics.
 
@@ -686,7 +686,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 - **States:**
   - `loading`: at full strength, `Semantics(value: 'Loading')`. A spinner replaces the leading widget (or an icon-only button's icon) in place, at the same size. Without a leading widget, the spinner enters as a leading slot: the button grows by the spinner plus `buttonGap` and the label stays visible ("spinner Save").
-  - `selected`: held pressed colors, for a menu trigger while its menu shows.
+  - `selected`: held pressed colors and selected semantics, for a menu trigger while its menu shows.
   - Disabled: 50 %.
 - **Motion:** fill and label colors on `fade`; press collapse on `quick` (release on `standard`); icon weight on `fade`; leading/loading swap with the blur-fade on `quick`. The width springs on `standard` (`standardExit` shrinking) when the label changes (cross-fading on `fade`) or a leading part, a trailing part, or the loading spinner comes or goes, each with its gap and the padding it changes (`CoilButtonTrack.size`). A change of the room around the button relayouts at once.
 - **Keyboard:** Enter or Space activates.
@@ -775,11 +775,11 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### Textarea
 
-- **`CoilInput.multiline`:** the same widget, chrome, and style as Input. It grows from 3 lines to 10, then scrolls. Inline slots sit on the first line; an inset slot (a button) sits in the bottom corner, as far in as it would be in a single-line field, like the composer's send button.
+- **`CoilInput.multiline`:** the same widget, chrome, and style as Input. It grows from 3 lines to 10, then scrolls. Inline slots sit on the first line; an inset slot (a button) sits in the bottom corner, as far in as it would be in a single-line field.
 - **Radius:** the item radius, capped at the `rounded` container radius (12 / 16), so a `pill` shape doesn't make a capsule.
 - **Sizes:** min 3 lines and max 10, each plus the vertical pad. The first line aligns with Input text.
 - **Motion:** growth is instant; colors on `fade`.
-- **Keyboard:** Return inserts a newline. (Composers decide sending; see InputMessage.)
+- **Keyboard:** Return inserts a newline. If a chat composer sends on Enter, map it through the field's `shortcuts` so Shift+Enter still inserts a newline and Enter can commit an IME composition without sending.
 - **Don't:** animate growth (it jitters while typing).
 
 #### Skeleton
@@ -887,7 +887,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Motion:** thumbs and fill settle on `standard` after a jump, a key, or a typed value; follow the finger 1:1 while dragging a continuous slider; with steps they spring to each step and retarget as the pointer crosses steps, while the value bubble follows the finger 1:1. Pointer positions are mapped into the track as it is laid out at that moment, so a track that shifts mid-drag (the pill's text turning semibold) doesn't put the thumb or bubble off the pointer. Handle and color on `fade`; pip growth `standard`. `CoilSliderTrack.thumb` moves both thumbs of a range.
 - **Keyboard:** arrows ±step (a step list walks the list); PageUp/PageDown and Shift+arrow ±10 %, at least one step; Home and End go to min and max, or to the other thumb in a range. A range is two tab stops.
 - **Haptic:** a stepped slider ticks a `step` haptic as a drag or tap moves it to another step, once per move however many steps it crosses. Keys, screen-reader actions, typed values, and the parent's changes stay silent, and so does a continuous slider.
-- **Semantics:** `slider` / adjustable, a formatted `value`, increase and decrease actions. A range is a group (the label) with one slider node per thumb, named `startSemanticLabel` and `endSemanticLabel` ("Minimum" and "Maximum" by default). An open value field is its own text-field node.
+- **Semantics:** `slider` / adjustable, a formatted `value`, and actions only in the directions the thumb can move. A range is a group (the label) with one slider node per thumb, named `startSemanticLabel` and `endSemanticLabel` ("Minimum" and "Maximum" by default). Activating an editable thumb opens its value as a separate text-field node.
 - **Bubbles:** every value bubble (hover, press, and tooltip mode) is a `CoilTooltipAnchor.controlled` with the `CoilTooltipBubble` look, faded in and out on `CoilSliderTrack.bubble`. Its anchor is a knob-wide box as tall as the track, at the bubble's fraction, so the bubble sits 8 above the track and follows the thumb in layout. Bubbles live in the overlay and stay out of semantics; the slider's nodes carry the value.
 
 #### Stepper
@@ -914,11 +914,11 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Anatomy:** a row of tabs: [icon] label. The **selected pill** (`selection.fill`) sits under the selected tab.
 - **Sizes:** tab height `controlHeight`, padding `controlPaddingX`, icon gap `gap`.
 - **States:** selected is `selection.on` semibold (ghost width) with icon weight 533; others are muted; hover is a neutral pill (`pressed` @ 40 %, `hoverPill`) that grows out of the selected pill (pointer only).
-- **`labels: CoilTabLabels`:** `always` or `selected` (unselected tabs show the icon only, and the label width springs).
+- **`labels: CoilTabLabels`:** `always` or `selected` (unselected tabs show the icon only, and the label width springs). A collapsed tab keeps its text label for screen readers; give other labels a `semanticLabel`.
 - **Motion:** selected pill `standard`; hover pill `quick` (glides back into the selected pill on leave); ring `quick`; label width `quick`; scroll into view `standard`.
 - **Overflow:** the strip scrolls horizontally with 24 px edge fades, and the selected tab scrolls into view on `standard`.
 - **Touch:** no hover pill. Swipe between panels is opt-in. iOS `selectionClick` on change.
-- **Keyboard:** roving; arrows move focus, Enter or Space selects (manual activation); Home and End jump.
+- **Keyboard:** roving; arrows move focus, Enter or Space selects (manual activation); Home and End jump. Disabled tabs stay visible but are skipped. If the selection is disabled or absent, Tab enters at the first enabled tab.
 - **Semantics:** tab, `selected`.
 - **Do:** use it for 2–6 peer views.
 - **Don't:** use tabs as navigation between pages of a flow.
@@ -978,13 +978,16 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - opens after 200 ms of hover, or immediately on keyboard focus;
   - closes on leave, blur, Esc, or pointer-down;
   - within 300 ms of another closing, it opens without delay;
-  - **TooltipGroup:** one bubble glides between adjacent triggers on `quick`, morphing its width and crossfading the label on `fade`.
+  - **Magnetic by default:** the bubble opens at the latest hover position, biased toward the trigger's center. It springs continuously along the facing edge on `quick`, never toward or away from the cursor. For an edge of length `L`, take `L / (L + 64)` of the pointer's distance from center: a slight lean on an icon, a long sweep on a wide control. Leaving doesn't tug it back to center.
+  - **Follow modes:** `CoilTooltipFollow.trigger` stays centered; `.pointer` tracks exactly, without a spring (the sidebar resize rail). Controlled anchors default to `.trigger`, so slider bubbles stay on their thumbs.
+  - **TooltipGroup:** one bubble glides between adjacent triggers, morphing its width and crossfading the label on `fade`. The same `quick` spring handles the handoff and the pull within each button.
+- **Placement:** choose the side from the trigger, not the pointer. Flip if needed; if neither side fits, favor the roomier one. Keep the bubble inside the safe area with an 8 px margin throughout travel and resize.
 - **Touch:**
   - Android: long-press on icon-only buttons shows it above the finger (8 + 24), held while pressed and faded on release. It never fires the button.
   - iOS: none by default.
   - If the element has a context menu, long-press opens the menu instead.
-- **Motion:** blur-fade + a 4 px slide out from the trigger (it starts 4 px closer and moves away) on `quick`, out on `quickExit`.
-- **Semantics:** the text is also `Semantics(tooltip: ...)`.
+- **Motion:** blur-fade + a 4 px slide out from the trigger on `quick`, out on `quickExit`. Keyboard and long-press open centered. Reduced motion keeps the fade, without slide, blur, magnetic travel or group glide.
+- **Semantics:** the trigger carries `Semantics(tooltip: ...)` alongside its accessible name. The bubble ignores hits and is excluded from semantics. Use `semanticLabel` for custom content or to include the shortcut.
 - **Don't:** put required information in a tooltip; tooltip a labeled button.
 
 #### Dropdown (action menu; +sub, +search)
@@ -1008,10 +1011,10 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 - **Trigger:** like Input (hairline, `controlHeight`, `controlPaddingX`, min width 160) → [icon] value (placeholder muted) → chevron (muted → foreground on hover). Hover is the `hover` fill. While open it holds the `pressed` fill.
 - **List:** popup rows; a trailing check; selected `pressed` fill in popovers; check only in sheets; multi-select uses merged blocks plus checks.
-- **Presentation:** pointer popover (max height 300); phone ≤ 8 options touch popover; > 8 options or multi → sheet with the field label as its title. Lists over 12 options add a search row.
+- **Presentation:** pointer popover (max height 300); phone ≤ 8 options touch popover; > 8 options or multi → sheet with an optional `sheetTitle`. For a searchable list use Combobox.
 - **Motion:** the check draws on `fade`; a pick holds `acknowledgeDuration` (300 ms), ignoring input but handing the page back at once (§7.1), then closes; the selected fill glides `standard`.
-- **Keyboard:** the trigger opens on Enter, Space, Up, or Down (the list starts on the picked row with the ring). The list has arrows, Home/End, PageUp/PageDown, typeahead, Enter/Space to pick, and Esc/Tab to dismiss. Focus returns to the trigger.
-- **Semantics:** the trigger is a button with `expanded` and its value; the list is a menu; rows are `selected`.
+- **Keyboard:** the trigger opens on Enter, Space, Up, or Down (the list starts on the first enabled picked row, or the first enabled row). The list has arrows, Home/End, PageUp/PageDown, typeahead, Enter/Space to pick, and Esc/Tab/Shift+Tab to dismiss. Focus returns to the trigger.
+- **Semantics:** the trigger is a button with `expanded` and its value. Keyboard focus on a row is separate from `selected`. Select, Combobox and DatePicker take `semanticLabel` and `invalid`, and respect a surrounding field's validation and label taps.
 - **Don't:** use it for fewer than 3 options (use a RadioGroup or Tabs) or for actions (use Dropdown).
 
 #### ContextMenu
@@ -1023,13 +1026,13 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 #### Combobox
 
-- **Anatomy:** an input (field role) with an optional clear button and chevron; a list below (§13.2) with match highlighting (semibold on the matched prefix); an optional "Create '…'" row last; an empty state.
+- **Anatomy:** an input with a chevron, a list of matching options and an empty state. A case-insensitive substring search matches `searchText` or the text label.
 - **Multi:** the picks sit **inside** the field as chips before the editable text, which takes the rest of their last row and wraps with them (`ComboboxChipsRun` lays a run of chips out, then gives the text what's left of the last run, or a row of its own when too little is). A chip is 24 / 20 / 28 / 24 high — the row the padding centers in the field's height — padding 8, caption, `muted` fill, item radius (pill → full). Its remove × is an icon's size (`iconSize`) with the hit box growing to the chip's full height (never into the next chip). The field grows in height as chips wrap and springs to it on `quick`; a window resize that rewraps snaps. The chevron stays centered on the first row. Chips first, the field's leading padding equals its vertical one, so the leading chip (and each wrapped row of chips) sits evenly inset all round with a concentric radius (field radius − inset, §5) that never drops below the item radius, while text first, or text on a row of its own, keeps `controlPaddingX`.
 - **Pointer:** the list anchors under the input, at least the input's width, max height 300; the input keeps focus, and the list counts as part of it, so pressing a row never takes the input's focus. A click or tap on the input opens the list (a second one leaves it open) and the chevron toggles it; focus alone (Tab) doesn't, as a Select's trigger opens only when pressed or on Enter, Space, or the arrows.
-- **Phone:** a **floating panel** (§13.6), top-anchored, swiped away sideways or down: the trigger stays on the page and the panel has the field. The input is on top, focused, with the keyboard up; the panel's height doesn't follow the results. Chips sit inside the field before the input, results below, and Done in the header for multi.
+- **Phone:** a **floating panel** (§13.6), top-anchored, swiped away sideways or down: the trigger stays on the page and the panel has the field. The input is on top, focused, with the keyboard up; the panel's height doesn't follow the results. Multi-select picks toggle immediately and leave the panel open.
 - **Motion:** the field's height springs as a chip wraps or unwraps (`quick`); the list blur-fades on the tier's popover tokens (§7.2).
-- **Keyboard:** typing filters and the active item resets to the first match; Up and Down move the active item; Enter picks it (IME-safe); Esc clears, then closes; Backspace on an empty input removes the last chip.
-- **Semantics:** a combobox textField with `expanded`; rows `selected`; a live result count; the chip toolbar is labeled "Selected".
+- **Keyboard:** typing filters and the active item resets to the first enabled match; Up and Down move the active item; Enter picks it (IME-safe); Esc closes, then restores the picked text; Backspace on an empty input removes the last chip.
+- **Semantics:** the phone trigger reports its value and expanded state. In the editor, keyboard focus stays in the text field; the active suggestion is a live region and selected rows retain their `selected` state. Each chip has a named remove action.
 - **Do:** use it for long or open-ended option sets.
 - **Don't:** autocomplete inline over the user's typing.
 
@@ -1040,10 +1043,11 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Pointer:** a centered dialog panel, `min(560, window − 32)` wide, a fifth of the way down the window (top at 20 % of its height), at most `min(440, 76 %)` tall with the search line and footer (`CoilCommandMenu.maxHeight`, `maxHeightFraction`); the list scrolls inside. Opened with ⌘K / Ctrl+K through `Shortcuts`.
 - **Touch phone:** a **floating panel** (§13.6), top-anchored, swiped away sideways or down (`CoilCommandMenu.presentationOf`, with `anchor: top`), with a stable height, so the field stays put as the results change; the search line ends in the close button (`CoilSheetCloseSlot`). The field is focused (the keyboard is the primary input). No shortcut caps, no footer. The soft keyboard's Search key runs the active row. The app must provide a visible entry point, since there's no shortcut.
 - **iPad with keyboard:** the dialog, with ⌘ caps and the footer.
-- **Filtering:** per-word prefix/substring matching (not fuzzy); groups with no hits hide.
-- **Motion:** the dialog's panel height springs to the result height on `standard` (the phone's floating panel keeps its height); the highlight on `quick`; keyboard moves scroll the row to the center on `quick`.
-- **Keyboard:** Up and Down wrap and skip disabled rows; Enter runs; Esc clears, then closes.
-- **Semantics:** a combobox with a live result count.
+- **Inline:** `CoilCommandMenu.inline` puts the same field and list in a bounded space without a panel, footer or route. It doesn't autofocus by default. The host handles `onClose` instead of the menu popping a route. Tab and Shift+Tab move to adjacent controls.
+- **Filtering:** by default the whole trimmed query must occur in a row's `searchText` or text label, ignoring case. Groups with no hits hide. Pass `search` to supply rows and headings in your own order, synchronously or asynchronously. Only the latest query can publish results. While waiting, `loading` replaces stale commands; `error` and `empty` distinguish a failure from no matches. Clearing restores `entries`.
+- **Motion:** the dialog hugs its results; the highlight glides on `quick`. Keyboard moves bring the active row into view.
+- **Keyboard:** Up and Down skip disabled rows and stop at either end. Enter runs the active row unless an IME is composing. Esc, Tab and Shift+Tab dismiss a popup, even with text in the field.
+- **Semantics:** a named text field keeps focus over a menu. The keyboard's active row is selected and live; the loading, empty and error states are live regions. An explicit row `semanticLabel` replaces the visible label.
 
 ### 14.4 Layout and display
 
@@ -1078,8 +1082,8 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **States:** the row highlight glides (pointer); selected rows merge (§8.4); press fill on touch. A header cell that sorts is pressable.
 - **Overflow:** scrolls horizontally inside a ScrollArea, with its edge fades where columns are hidden. A fade, not a shadow: it is the same signal every Coil scroll region uses.
 - **Motion:** highlight `quick`; selection `standard`.
-- **Keyboard:** Tab to the table; arrows move the active row (and cell in interactive tables); Space selects; Enter opens.
-- **Semantics:** table / row / cell roles with column headers.
+- **Keyboard:** one Tab stop for the rows; sortable headers and controls in cells take their own stops. Up/Down and Home/End move the active row and keep it visible; Left/Right scroll a wide table; Space selects; Enter opens.
+- **Semantics:** table / row / cell roles with column headers. Focus follows the active row. If tapping opens a selectable row, a separate screen-reader action selects or deselects it (`CoilTableLabels`).
 - **Don't:** zebra stripes.
 
 #### Banner
@@ -1094,6 +1098,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - Reduced motion: fade only.
   - A description that comes, goes, or changes springs the banner's height on `standard` (`CoilBannerTrack.size`), the text fading on `fade`. The actions move under the text as soon as a description arrives, and back beside it once a leaving one has closed; that step is a change of layout, not a spring.
 - **Semantics:** a live region (polite; assertive for destructive); the ✕ is labeled "Dismiss".
+- **Keyboard:** when the banner closes with focus inside, focus moves past all its actions to the next control.
 - **Don't:** stack more than 2; use it for transient confirmations (use inline feedback).
 
 #### Breadcrumb
@@ -1108,11 +1113,11 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 #### ThinkingSteps / ThinkingIndicator
 
 - **ThinkingSteps:**
-  - Anatomy: a collapsible trigger ("Thought for 12s", body semibold when open, chevron) → a list of steps (panel padding 4 top, 12 bottom). A step (padding 8 × 6) is [icon or a 6 dot, in a one-icon square centered on the title's first line] title (body, semibold) → detail (body muted, 4 below) → sources (small solid badges, 8 below, gap 6) → an image (max 200 wide, 8 below).
-  - Connector: every step except the last draws a 1 px line in `border` @ 60 %, centered under its glyph, from 4 below the glyph's square to the bottom of the step's content. It runs beside the detail, sources, and image, so a single-line step with no detail, sources, or image has no connector line. It is part of the step's layout, so it follows wrapping, text scale, and RTL, and is revealed with the step's height as the step grows in. When a step stops being the last, its connector fades in on `fade`. Color, width, and gap are style fields.
-  - Width 320, max full.
-  - Motion: collapse on `standard`; each new step grows its height on `gentle` and fades in after 80 ms; source badges scale 0.85 → 1 on `standard` with a 1.5 → 0 blur.
-  - Status (`CoilThinkingStepStatus`): **done** (default) is the 6 dot in `glyphColor`. **Running** is an 8 dot in `foreground` breathing between 55 % and 100 % of its size and opacity every 1.3 s, with a highlight sweeping across the title (`CoilShimmer`, 2.2 s a pass). **Error** is the 6 dot in `destructive`. A `leading` glyph replaces the dot whatever the status. Screen readers hear the title, then "In progress" or "Failed". Reduced motion stills the dot at full size and drops the sweep, so a running title should say so in words ("Searching…").
+  - Grid: start at the surrounding text edge. The trigger's hover fill and focus ring extend into the gutter; its ink doesn't move in. With a leading glyph, the trigger and steps share one text-scaled icon square and one `gap` to the label. Center dots and smaller glyphs on that axis, beside the first line. Without a leading glyph the summary starts flush; steps keep their icon column. Mirror in RTL.
+  - Anatomy: summary (body, semibold when open) and chevron → steps (panel padding 4 top, 12 bottom; 6 above and below each step). Title (regular body) → detail (muted body, 4 below) → sources (small solid badges, 8 below, gap 6) → image (max 200 wide, 8 below). Width 320, max full.
+  - Connector: a 1 px `borderFaint` rail joins consecutive glyphs across the row seam, including single-line steps. Leave 4 around the dot or icon square. The rail follows the row's height as text wraps or content changes; a new connection fades in on `fade`.
+  - Motion: disclose on `standard`. Crossfade changed words in place, keeping the summary anchored. Key steps by identity: rows open and close on `gentle`; changed sections resize from the top, taking their gap with them. A reversal continues from the current frame. Outgoing content is inert. Reduced motion keeps fades, not travel.
+  - Status (`CoilThinkingStepStatus`): when closed, the active summary shimmers. When open, let the running step carry the cue: an 8 dot in `foreground` breathing between 55 % and 100 % size and opacity every 1.3 s. Done (default) is a 6 dot in `glyphColor`; error is a 6 dot in the error color. A `leading` glyph replaces the dot. Screen readers hear the title, then "In progress" or "Failed". Reduced motion stills the dot and sweep; say what's happening in words ("Searching…").
 - **ThinkingIndicator:**
   - Anatomy: [glyph 20 / 18, muted] label (body muted). The width is reserved by the longest word.
   - Motion: the word cycles every 4 s; the incoming word rises 80 % → 0 and fades on `standard`, the outgoing word rises out on `standardExit`. The words are a parameter. Reduced motion: crossfade only, every 4 s.
@@ -1124,7 +1129,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Pointer:** each dot has its own 18 round click target; the highlight glides across dots. For screen readers the row is still one adjustable control.
 - **Touch:** the group is **one adjustable control**, 44 high. Tap or drag along it to scrub; swipe the carousel itself to page. Single dots don't get 44 boxes.
 - **Motion:** pill width 6 ↔ 24 on `standard`; fill driven by progress. The dots never advance by themselves: autoplay belongs to the carousel that owns them, which stops it under reduced motion.
-- **Semantics:** adjustable, "Slide 2 of 5".
+- **Semantics:** adjustable, "Slide 2 of 5". A single slide announces its position without an adjustable role or a tab stop.
 
 #### ChatMessage
 
@@ -1136,7 +1141,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Meta row:** pointer shows it on hover or focus within the message; **touch always shows it**. Long-press on touch opens a context menu (Copy, Retry…). A Copy action uses the shared copy feedback: its icon is `CoilCopyGlyph.listening(controller: ...)` and it calls `CoilCopyController.copy`, so it shows a copy glyph that cross-fades to a check like InputCopy.
 - **Motion:** enter fade + rise 8 + scale 0.96 → 1 on `standard`, from the sender's bottom corner; earlier messages slide to make room on `standard`.
 - **Action names:** an action's `label` is its menu row's text and, on pointer, the tooltip of its icon-only button (one tooltip group across the meta row, so the bubble glides between actions). Touch shows no tooltip: the long-press menu already shows the labels. As with IconButton, the icon names the icon-only button for screen readers, so give it a `semanticLabel` (`Icon`, `CoilIcon`) or wrap it in `Semantics(label: ...)`.
-- **Semantics:** each message is a container labeled with sender and time. An action's button reads "button, <its icon's `semanticLabel`>"; its menu row is named by its visible label.
+- **Semantics:** each message is a container labeled with sender and time. An action's button reads "button, <its icon's `semanticLabel`>"; its menu row is named by its visible label. On pointer, screen readers can activate the buttons without hovering first.
 
 #### Markdown
 
@@ -1181,6 +1186,16 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 
 ### 14.5 Shell and composites
 
+#### AppBar
+
+- **Anatomy:** `[navigation] heading [actions]` on the page surface. The compact heading is a `title` over an optional `muted.caption` for context. No shadow, raised strip or extra boxes around the icons.
+- **Placement:** use `CoilAppBar` above a scroll view in a `Column`, or `CoilAppBar.sliver` first in a vertical `CustomScrollView`. Both sliver sizes pin the controls and compact heading. Neither form needs a scaffold or shared controller. The bar clears the physical top and side safe areas. Its minimum row is `max(controlHeight, minHitTarget)`, with `popupInset` above and below. A regular touch ghost button sits 4 from the side so the glyph starts on the 16 page gutter.
+- **Large title:** set `large: true` on the sliver. The heading and optional subtitle scroll up with the content as one `CoilBlurFade` shrinks them around the same leading corner, then reveals them in the toolbar. Reduced motion removes scale and blur. After a drag or fling ends within the measured collapse range, `CoilScrollSpring` settles the scroll position on `gentle`: open below halfway, closed from halfway on. Only snap if both endpoints are reachable. Wheel and programmatic scrolling keep their own positions. At rest the heading is always readable.
+- **Scrolled content:** both sizes let rows pass behind the pinned toolbar. The gradient starts inside its lower half, quickly becomes opaque toward the controls and tapers over 256 logical pixels below the bar. No backdrop blur. With `fadeExtent: 0`, a `border` hairline replaces the gradient only when content scrolls under the toolbar. Set `fadeStartExtent: 0` on a surrounding `CoilScrollArea` to avoid fading the top twice.
+- **Fit:** iOS and macOS center the heading on the safe width, shifting only enough to clear the controls by `buttonGap`. Elsewhere it starts after navigation, or on the page gutter without it. `centerTitle` overrides the convention. When the heading won't fit it moves as a unit below the controls. Both lines scale and only ellipsize at the full text width. Layout changes keep actions mounted and focused.
+- **Navigation:** a pushed route implies a `chevronStart` Back button, a full-screen dialog a `close` button. Both ask the nearest navigator to `maybePop`; the route owns gestures and system back. An explicit `leading` wins (the catalog uses its sidebar trigger for peer pages). Directional glyphs and slot order mirror in RTL.
+- **Actions:** one or two ghost icon buttons with accessible names, further choices in a menu. Controls keep their own press, focus, keyboard and touch behavior; the action group wraps rather than clipping. The title alone is the heading in semantics.
+
 #### Sidebar
 
 - **Anatomy:**
@@ -1223,7 +1238,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - It **closes on navigation** (a row pick), on a press on the page or scrim, Escape, and system back.
   - Focus moves into it and returns on close.
 - **Persistence:** `CoilSidebarController` holds `open` and `width`. The app saves them and restores them by creating the controller; Coil stores nothing. The drawer and peeks never change `open`.
-- **Keyboard:** roving within each menu; Up and Down; Right and Left expand and collapse sub-trees; Enter navigates; the ring travels. Group labels are tab stops that Enter or Space folds. A folded sidebar leaves the focus order.
+- **Keyboard:** Tab walks the sidebar as one column (header, scrolling content, footer) regardless of its scroll position. Roving within each menu: Up and Down; Right and Left expand and collapse sub-trees; Enter navigates; the ring travels. Group labels are tab stops that Enter or Space folds. A folded sidebar leaves the focus order.
 - **Semantics:** a navigation landmark when the sidebar has a label (each needs its own); the active row is `selected`; collapsible labels are buttons with `expanded`; the rail offers increase, decrease, and tap; the drawer is a named route scope, and while it is open the page is hidden from screen readers except for its dismiss action.
 
 #### SettingsDialog
@@ -1274,7 +1289,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   Highlight `quick`; range band `standard`.
 - **Haptics:** `toggle` as a time column passes a row; `pick` when a finger picks a day (not on a click, Enter, or Space, as in the select's list). Scrolling months plays none, as in iOS's calendar.
 - **Keyboard:** Tab reaches the title, the arrows, then the grid. Arrows move the day; PageUp/PageDown change the month; Shift+PageUp/PageDown change the year (a move out of the month scrolls to it); Home and End go to the week's start and end; Enter selects and submits (`onSubmitted`, which a date picker confirms with); Space only selects.
-- **Semantics:** grid cells carry full-date labels; previous and next month are semantics actions (the buttons, ⌃ ⌄); the rows scrolled out of view are left out; the title is a button named by `monthLabel`, with the `chooseMonthLabel` hint and an expanded state; in the month view it's named by `yearLabel` ("2026"), with the `showDaysLabel` hint ("Back to the days of November 2026"); month cells carry "Month Year" labels and selected/enabled states.
+- **Semantics:** keyboard focus follows the current day or month independently of selection. Grid cells carry full-date labels; previous and next month are semantics actions (the buttons, ⌃ ⌄); the rows scrolled out of view are left out; the title is a button named by `monthLabel`, with the `chooseMonthLabel` hint and an expanded state; in the month view it's named by `yearLabel` ("2026"), with the `showDaysLabel` hint ("Back to the days of November 2026"); month cells carry "Month Year" labels and selected/enabled states.
 
 #### DatePicker
 
@@ -1313,23 +1328,9 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - **Popover, date only: a tap on a day confirms and closes.** One tap is the whole answer, so a button would only add a step.
   - **Popover with time: each pick applies at once and the popover stays open**; a tap outside, Escape, or Enter closes it with what's picked. The field's label follows every day and every turn of a time column, so it is the summary. No Done, no Cancel.
   - In the panel, Done is disabled until something is picked. Enter anywhere in the popup confirms (on the grid it picks the focused day first); Space only picks; Escape closes (in the month view it returns to the days first). Dismissing a panel or sheet discards its unconfirmed draft, while dismissing a popover keeps whatever picks were already applied.
-- **Keyboard:** as Calendar, plus Enter to confirm and Escape to close. Esc restores the previous range. Hardware keyboards on iPad get the typed time field.
+- **Keyboard:** as Calendar, plus Enter to confirm and Escape to close. Escape in month view returns to days first, including from the header. Esc restores the previous range. Tab skips the hidden number-pad input. Hardware keyboards on iPad get the typed time field.
+- **Time semantics:** `CoilCalendarLabels` names the field (`timeLabel`) and each adjustable segment or column (`hourLabel`, `minuteLabel`, `periodLabel`).
 - **Semantics:** the snap columns are adjustable and named ("Hour", "Minute", "AM/PM"), with the column's own value ("2", "30", "PM"); VoiceOver swipe up/down steps it. The time field is a group ("Time") of the same adjustable segments, each with increase and decrease actions.
-
-#### InputMessage (chat composer)
-
-- **Anatomy:** a container (hairline, padding 8) → attachment tray (FileThumbnail 80 tiles, each with a 20 × badge with a 32 / 44 hit) → queue rows (32 / 28 / 44, muted, reorderable) → textarea (subtitle role, 1–10 lines) → toolbar (attach, model, trailing **send button**).
-- **Corners:** concentric with the send button in the bottom trailing corner (§5): its drawn radius + its visual inset. Pointer 8 + 8 = **16**, touch 10 + 16 = **26** (`rounded`); pointer 14 + 8 = **22**, touch 18 + 16 = **34** (`pill`); `sharp` stays 1. The corner holds however tall the draft grows, and the attach button in the other bottom corner shares it. The attachment tray's tiles take the nested radius (corner − 8), so the top corners match too.
-- **Send button:** icon-only primary, 28 / 24 / 36 (44 hit). It morphs **send ↔ stop ↔ queue**. Send and queue share the arrow, so only the swap to and from stop animates: two icon presences crossing on `quick` (§11), with Coil's arrow and square blur-fading along with them. The icons are the theme's `send` and `stop`.
-- **Queue:** while a reply streams, a draft queues instead of sending. Enter or the queue button hands the trimmed text to `onQueue` and clears the field. With an empty field the button is stop. Without `onQueue`, nothing sends until the reply ends. The app owns the queue: it shows it in a QueuedStack and sends the front message when the reply ends.
-- **Behavior:**
-  - **Hardware keyboard:** Enter sends, Shift+Enter makes a newline, ↑ in an empty field recalls history.
-  - **Touch:** Return inserts a newline; Send is the button.
-  - Suggestions: chips above the field (touch: above the keyboard).
-- **States:** focus (container border foreground 40 %), drag-over (`brand` 30 % dashed border), disabled, streaming.
-- **Motion:** tray, queue, and suggestion regions open with height on `standard` and opacity on `fade`; tiles scale 0.9 → 1 on `quick` and siblings slide on `standard`; queue rows reorder on `standard`.
-- **Touch:** the tile × and queue × are always visible; swipe a queue row to delete.
-- **Semantics:** textField multiline, labeled "Message"; send is a button whose label follows its mode.
 
 #### QueuedStack
 
@@ -1345,25 +1346,21 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
 - **Pointer:** hover or keyboard focus inside fans it out. A card shows its actions on hover or focus within. Double-click edits. Drag a fanned-out card to reorder.
 - **Touch:** a tap fans it out and pins it open. The start gutter becomes a collapse button (chevron down) while two or more messages are queued; when the queue drops to one the button goes and the pin is cleared, so the next message queued finds the pile folded. Actions always show. Drag to reorder.
 - **Reach:** fanned out, every card takes taps, hovers, and focus where it shows. Folded, only the front card's controls do; a tap on a card peeking behind it fans the pile out instead of pressing the action under the peek. A peeking card's buttons (drawn at 95 % and 90 %, under the hit target) are left out of semantics too; screen readers get Edit and Remove as actions on the card.
-- **Keyboard:** each card is a tab stop, in queue order (front first). Enter or F2 edits, Delete or Backspace removes, Alt+↑ / Alt+↓ move the card back or forward.
+- **Keyboard:** each card is a tab stop, in queue order (front first). Enter or F2 edits, Delete or Backspace removes, Alt+↑ / Alt+↓ move the card back or forward. Removing a focused card moves focus to its replacement, or the previous card if it was last.
 - **Motion:**
   - fan out and fold on `standard` / `standardExit`;
   - reorders slide on `standard`, and a dragged card follows the finger, lifted to 1.03 on `quick`;
   - a queued card fades in on `fade` and rises 14 from 0.96 on `standard`; a removed one fades on `fadeExit` and shrinks to 0.9 on `standardExit`;
   - a message queued behind the folded pile makes it recoil 7 px on `gentle`.
-- **Semantics:** each card is a container labeled "Queued message 2 of 3" followed by the message's own semantics (its text), with an Edit action (and Remove while it peeks behind the folded pile). The gutter reads "3 queued messages".
+- **Semantics:** each card is a container labeled "Queued message 2 of 3" followed by the message's own semantics (its text), with an Edit action and a Remove action whenever the remove button is hidden or unreachable. The gutter reads "3 queued messages".
 - **Layout:** pass the transcript as `child`. With a child the stack fills its space, so give it a bounded height (`Expanded` in a `Column`); without one it is as tall as its pile. Either way it needs a bounded width. The stack fills its space, lays the transcript out under the pile, and adds the folded pile's height (from the cards' real layout, plus the 8 gap) to the transcript's bottom `MediaQuery` padding, so a `ListView` keeps its last message clear. Only the pile's own area fans it out on hover.
 
 #### FileThumbnail
 
 - **Anatomy:** a square preview (`dimension`, 56 by default), radius item (or nested), `fill` background.
-- **States:**
-  - pending: spinner 24, muted;
-  - image: cover-fit;
-  - PDF: page 1 via a pluggable renderer;
-  - failed or unsupported: a document glyph at 35 % of the size (min 16), muted.
-- **Motion:** none of its own; the image fades in on `fade`.
-- **Semantics:** an image labeled with the file name; the spinner announces "Loading preview".
+- **States:** show the placeholder (the upper-case extension by default) while loading, on failure, or without an image. Previews use cover fit; the app supplies the image, including for documents.
+- **Removal:** the optional × sits on a small surface inside the top end corner, with a 32 / 44 hit target growing inward and a keyboard focus ring. Hover raises the contrast of the glyph and edge. On small tiles the extension clears the button. Enter or Space removes the file.
+- **Semantics:** the file name stays stable as the preview loads. `removeLabel` names the separate button; include the file name in a tray with multiple attachments.
 
 #### DataTable
 
@@ -1387,7 +1384,7 @@ Every component follows §8 and §10. Each entry gives anatomy, sizes, states, m
   - an optional `mobileLayout: cards` below 600 (label : value pairs);
   - selection shows a bottom action bar above the safe area.
 - **Keyboard:** arrows move the active row; Space selects; Shift+arrows extend; Enter opens; ⌘A / Ctrl+A selects all; Esc clears the selection; Shift+F10 opens row actions.
-- **Semantics:** table roles, the header with sort state, rows `selected`.
+- **Semantics:** table roles, the header with sort state, rows `selected`. The footer announces the page and counts selection among matching rows across all pages. When a paging button disables itself, keyboard focus returns to the new rows.
 - **Title:** display role, aligned past the select column.
 
 #### AskUserQuestions

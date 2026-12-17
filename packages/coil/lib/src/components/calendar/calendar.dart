@@ -43,6 +43,10 @@ class CoilCalendarLabels {
     this.showDaysLabel = _showDaysLabel,
     this.confirm = const Text('Done'),
     this.time = const Text('Time'),
+    this.timeLabel = 'Time',
+    this.hourLabel = 'Hour',
+    this.minuteLabel = 'Minute',
+    this.periodLabel = 'AM/PM',
     this.summary = _summary,
     this.summaryLabel = _summaryLabel,
     this.previousYearLabel = 'Previous year',
@@ -127,6 +131,18 @@ class CoilCalendarLabels {
   ///
   /// Screen readers skip it because the field names itself.
   final Widget time;
+
+  /// The typed time field's group name for screen readers.
+  final String timeLabel;
+
+  /// The hour segment or column's name for screen readers.
+  final String hourLabel;
+
+  /// The minute segment or column's name for screen readers.
+  final String minuteLabel;
+
+  /// The AM/PM segment or column's name for screen readers.
+  final String periodLabel;
 
   /// A weekday's column heading, like "Mo", from [DateTime.weekday].
   final Widget Function(int weekday) weekday;
@@ -539,17 +555,21 @@ class _CoilCalendarState extends State<CoilCalendar> {
     super.dispose();
   }
 
-  bool _enabled(DateTime day) {
-    if (widget.onSelected == null) return false;
+  DateTime _clampDay(DateTime day) {
     if (widget.firstDate case final first?
         when _day(day).isBefore(_day(first))) {
-      return false;
+      return _day(first);
     }
     if (widget.lastDate case final last? when _day(day).isAfter(_day(last))) {
-      return false;
+      return _day(last);
     }
-    return !(widget.isDisabled?.call(day) ?? false);
+    return day;
   }
+
+  bool _enabled(DateTime day) =>
+      widget.onSelected != null &&
+      _sameDay(day, _clampDay(day)) &&
+      !(widget.isDisabled?.call(day) ?? false);
 
   bool _canShow(DateTime month) {
     if (widget.firstDate case final first?
@@ -692,20 +712,21 @@ class _CoilCalendarState extends State<CoilCalendar> {
   }
 
   /// The day the keyboard acts on: the active cell, else the selected day
-  /// or the first of the month.
+  /// or the first in-range day of the month.
   DateTime get _current {
     if (_active.index case final index?) {
       if (_activeItem case final item?) return _weeks.day(item, index);
     }
     final selected = widget.selected;
-    if (selected != null && _monthOf(selected) == _month) return selected;
-    return _month;
+    return _clampDay(
+      selected != null && _monthOf(selected) == _month ? selected : _month,
+    );
   }
 
   void _moveTo(DateTime day) {
     final month = _monthOf(day);
     if (!_canShow(month)) return;
-    final place = _weeks.locate(day);
+    final place = _weeks.locate(_clampDay(day));
     if (place == null) return;
     final turn = month != _month;
     setState(() {
@@ -750,6 +771,7 @@ class _CoilCalendarState extends State<CoilCalendar> {
 
     // The arrows scroll a month of days, or a year of months.
     VoidCallback? turn(int step) {
+      if (widget.onSelected == null) return null;
       if (_monthsOpen) {
         final year = _monthsTitle.year + step;
         if (!_canShow(DateTime(year, step < 0 ? 12 : 1))) return null;
@@ -957,6 +979,8 @@ class _CoilCalendarState extends State<CoilCalendar> {
               child: Focus(
                 focusNode: _focus,
                 autofocus: widget.autofocus,
+                // The current day, not a second unnamed node, reports focus.
+                includeSemantics: false,
                 canRequestFocus: widget.onSelected != null,
                 onFocusChange: (focused) {
                   // The ring shows where the keyboard is; it starts on the
@@ -980,50 +1004,68 @@ class _CoilCalendarState extends State<CoilCalendar> {
     // Seven cells wide when the calendar can choose; it fills a wider
     // space it's given up to its max and centers past it, and shares a
     // narrower one.
-    return Focus(
-      focusNode: _within,
-      canRequestFocus: false,
-      skipTraversal: true,
-      child: CoilCalendarWidth(
-        child: Column(
-          mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: metrics.gap,
-          children: [
-            header,
-            grow(
-              _CalendarZoom(
-                open: _monthsOpen,
+    final calendar = CoilCalendarWidth(
+      child: Column(
+        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: metrics.gap,
+        children: [
+          header,
+          grow(
+            _CalendarZoom(
+              open: _monthsOpen,
+              motion: widget.motion,
+              days: days,
+              months: (context) => CalendarMonthView(
+                key: _monthsView,
+                month: _month,
+                selected: widget.selected,
+                firstMonth: switch (widget.firstDate) {
+                  final first? => _monthOf(first),
+                  null => null,
+                },
+                lastMonth: switch (widget.lastDate) {
+                  final last? => _monthOf(last),
+                  null => null,
+                },
+                monthName: labels.monthName,
+                monthLabel: labels.monthLabel,
+                inset: inset,
+                focusNode: _monthsFocus,
                 motion: widget.motion,
-                days: days,
-                months: (context) => CalendarMonthView(
-                  key: _monthsView,
-                  month: _month,
-                  selected: widget.selected,
-                  firstMonth: switch (widget.firstDate) {
-                    final first? => _monthOf(first),
-                    null => null,
-                  },
-                  lastMonth: switch (widget.lastDate) {
-                    final last? => _monthOf(last),
-                    null => null,
-                  },
-                  monthName: labels.monthName,
-                  monthLabel: labels.monthLabel,
-                  inset: inset,
-                  focusNode: _monthsFocus,
-                  motion: widget.motion,
-                  onPicked: _pickMonth,
-                  onShown: (month) {
-                    if (month != _monthsTitle) {
-                      setState(() => _monthsTitle = month);
-                    }
-                  },
-                  onClose: () => _pickMonth(_monthsTitle),
-                ),
+                onPicked: _pickMonth,
+                onShown: (month) {
+                  if (month != _monthsTitle) {
+                    setState(() => _monthsTitle = month);
+                  }
+                },
               ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+    // Include the year arrows and the title. Only a subsequent Escape
+    // should reach the enclosing date picker's dismiss shortcut.
+    return Shortcuts(
+      shortcuts: {
+        if (_monthsOpen)
+          const SingleActivator(
+            LogicalKeyboardKey.escape,
+            includeRepeats: false,
+          ): const _CloseMonthsIntent(),
+      },
+      child: Actions(
+        actions: {
+          _CloseMonthsIntent: CallbackAction<_CloseMonthsIntent>(
+            onInvoke: (_) => _toggleMonths(),
+          ),
+        },
+        child: Focus(
+          focusNode: _within,
+          canRequestFocus: false,
+          skipTraversal: true,
+          child: calendar,
         ),
       ),
     );
@@ -1079,11 +1121,8 @@ class _CoilCalendarState extends State<CoilCalendar> {
         inset: inset,
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: inset),
-          child: CoilHoverRegion(
-            axis: CoilHoverAxis.xy,
-            nearest: false,
+          child: CalendarHoverGrid(
             activeItem: current ? _active : null,
-            followFocus: false,
             child: ListenableBuilder(
               listenable: _active,
               builder: (context, child) => CoilHoverHighlight(
@@ -1148,6 +1187,7 @@ class _CoilCalendarState extends State<CoilCalendar> {
       outside: _monthOf(day) != _title,
       today: _sameDay(day, DateTime.now()),
       selected: index == selected,
+      focused: _focus.hasPrimaryFocus && _sameDay(day, _current),
       onPressed: enabled
           ? () => _pick(
               day,
@@ -1175,6 +1215,7 @@ class _Day extends StatefulWidget {
     required this.outside,
     required this.today,
     required this.selected,
+    required this.focused,
     required this.onPressed,
   });
 
@@ -1185,6 +1226,7 @@ class _Day extends StatefulWidget {
   final bool outside;
   final bool today;
   final bool selected;
+  final bool focused;
   final VoidCallback? onPressed;
 
   @override
@@ -1214,6 +1256,7 @@ class _DayState extends State<_Day> {
     return Semantics(
       button: true,
       selected: widget.selected,
+      focused: widget.focused ? true : null,
       enabled: enabled,
       label: widget.label,
       excludeSemantics: true,
@@ -1223,34 +1266,37 @@ class _DayState extends State<_Day> {
         enabled: enabled,
         onTap: widget.onPressed,
         excludeFromSemantics: true,
-        child: Center(
-          // A square of the natural side, or of the cell's smaller side
-          // (the rows of a calendar sized from its height are shorter than
-          // its columns are wide).
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: widget.extent,
-              maxHeight: widget.extent,
-            ),
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: CoilHoverItem(
-                index: widget.index,
-                enabled: enabled,
-                child: Opacity(
-                  opacity: enabled ? 1 : metrics.disabledOpacity,
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '${widget.day.day}',
-                        maxLines: 1,
-                        softWrap: false,
-                        style: text.body.tabular.copyWith(
-                          fontWeight: widget.today || widget.selected
-                              ? text.emphasis
-                              : text.body.fontWeight,
-                          color: color,
+        child: CoilHoverExclude(
+          excluding: !enabled,
+          child: Center(
+            // A square of the natural side, or of the cell's smaller side
+            // (the rows of a calendar sized from its height are shorter than
+            // its columns are wide).
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: widget.extent,
+                maxHeight: widget.extent,
+              ),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: CoilHoverItem(
+                  index: widget.index,
+                  enabled: enabled,
+                  child: Opacity(
+                    opacity: enabled ? 1 : metrics.disabledOpacity,
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${widget.day.day}',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: text.body.tabular.copyWith(
+                            fontWeight: widget.today || widget.selected
+                                ? text.emphasis
+                                : text.body.fontWeight,
+                            color: color,
+                          ),
                         ),
                       ),
                     ),
@@ -1263,6 +1309,10 @@ class _DayState extends State<_Day> {
       ),
     );
   }
+}
+
+class _CloseMonthsIntent extends Intent {
+  const _CloseMonthsIntent();
 }
 
 /// Moves the keyboard's day by [days]: the arrow keys.
@@ -1370,7 +1420,6 @@ class _MonthTitle extends StatelessWidget {
       liveRegion: true,
       label: open ? labels.yearLabel(title.year) : labels.monthLabel(title),
       hint: open ? labels.showDaysLabel(title) : labels.chooseMonthLabel,
-      excludeSemantics: true,
       onTap: onPressed,
       child: CoilInteraction(
         onPressed: onPressed,
@@ -1380,7 +1429,7 @@ class _MonthTitle extends StatelessWidget {
           final hovered = states.contains(WidgetState.hovered);
           final pressed = states.contains(WidgetState.pressed);
           final fill = pressed ? colors.pressed : colors.hover;
-          return CoilFocusRing(
+          final visual = CoilFocusRing(
             visible: states.contains(WidgetState.focused),
             borderRadius: BorderRadius.circular(radius),
             child: SingleMotionBuilder(
@@ -1445,6 +1494,8 @@ class _MonthTitle extends StatelessWidget {
               ),
             ),
           );
+          // Keep the interaction's focus semantics, not the animated text.
+          return ExcludeSemantics(child: visual);
         },
       ),
     );

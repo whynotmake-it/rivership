@@ -101,6 +101,8 @@ class CoilButton extends StatefulWidget {
     this.selected = false,
     this.focusNode,
     this.autofocus = false,
+    this.onFocusChange,
+    this.mouseCursor,
     this.statesController,
     this.motion,
     this.motions,
@@ -130,6 +132,8 @@ class CoilButton extends StatefulWidget {
     this.selected = false,
     this.focusNode,
     this.autofocus = false,
+    this.onFocusChange,
+    this.mouseCursor,
     this.statesController,
     this.motion,
     this.motions,
@@ -176,6 +180,12 @@ class CoilButton extends StatefulWidget {
 
   /// Whether to take focus when first built.
   final bool autofocus;
+
+  /// Called when the button gains or loses focus, even without a focus ring.
+  final ValueChanged<bool>? onFocusChange;
+
+  /// The pointer cursor. Defaults to the theme's control cursor when enabled.
+  final MouseCursor? mouseCursor;
 
   /// Observes, and can force, hover/focus/press states.
   final WidgetStatesController? statesController;
@@ -233,27 +243,6 @@ class _ButtonLook {
 }
 
 class _CoilButtonState extends State<CoilButton> {
-  /// The motion tokens, read where each animation starts so runtime
-  /// theme changes apply to the next one.
-  CoilMotion get _motion =>
-      CoilTheme.motionOf(context, override: widget.motion);
-
-  Motion _motionFor(
-    CoilButtonTrack<Object> track,
-    Motion token, {
-    bool spatial = true,
-  }) => CoilTheme.trackMotionOf(
-    context,
-    track,
-    instance: widget.motions,
-    styled:
-        (CoilTheme.styleOf<CoilButtonStyle>(context)?.merge(widget.style) ??
-                widget.style)
-            ?.motions,
-    token: token,
-    spatial: spatial,
-  );
-
   bool get _enabled => widget.onPressed != null && !widget.loading;
 
   _ButtonLook _look(CoilButtonStyle style, Set<WidgetState> raw) {
@@ -288,7 +277,6 @@ class _CoilButtonState extends State<CoilButton> {
         sizes.controlHeight > slot.maxExtent) {
       sizes = sizes.copyWith(controlHeight: slot.maxExtent);
     }
-    final iconOnly = widget.icon != null;
     var style = CoilButtonStyle.fallback(
       theme,
       sizes,
@@ -299,19 +287,50 @@ class _CoilButtonState extends State<CoilButton> {
     }
     style = style.merge(widget.style);
     final iconSize = style.iconSize!;
+    final tokens = CoilTheme.motionOf(context, override: widget.motion);
+    Motion motionFor(
+      CoilButtonTrack<Object> track,
+      Motion token, {
+      bool spatial = true,
+    }) => CoilTheme.trackMotionOf(
+      context,
+      track,
+      instance: widget.motions,
+      styled: style.motions,
+      token: token,
+      spatial: spatial,
+    );
+    Motion fade(CoilButtonTrack<Object> track) =>
+        motionFor(track, tokens.fade, spatial: false);
+
+    // Hover and press change the inherited colors and weight, not the content.
+    final content = widget.icon != null
+        ? _iconContent(style, tokens)
+        : _labelContent(
+            sizes,
+            style,
+            tokens,
+            sizeMotion: motionFor(CoilButtonTrack.size, tokens.standard),
+            sizeExitMotion: motionFor(
+              CoilButtonTrack.size,
+              tokens.standardExit,
+            ),
+          );
 
     return CoilHoverExclude(
-      excluding: _enabled,
       child: Semantics(
         container: true,
         button: true,
         enabled: widget.onPressed != null,
+        selected: widget.selected ? true : null,
         label: widget.semanticLabel,
         value: widget.loading ? widget.loadingLabel : null,
         child: CoilInteraction(
           onPressed: _enabled ? widget.onPressed : null,
           focusNode: widget.focusNode,
           autofocus: widget.autofocus,
+          onFocusChange: widget.onFocusChange,
+          mouseCursor: widget.mouseCursor,
           statesController: widget.statesController,
           minHitTarget: slot == null ? sizes.minHitTarget : 0,
           builder: (context, states, _) {
@@ -335,52 +354,27 @@ class _CoilButtonState extends State<CoilButton> {
                   ],
                   animations: [
                     CoilButtonTrack.fill([
-                      .to(
-                        look.fill,
-                        motion: _motionFor(
-                          CoilButtonTrack.fill,
-                          _motion.fade,
-                          spatial: false,
-                        ),
-                      ),
+                      .to(look.fill, motion: fade(CoilButtonTrack.fill)),
                     ]),
                     CoilButtonTrack.label([
-                      .to(
-                        look.label,
-                        motion: _motionFor(
-                          CoilButtonTrack.label,
-                          _motion.fade,
-                          spatial: false,
-                        ),
-                      ),
+                      .to(look.label, motion: fade(CoilButtonTrack.label)),
                     ]),
                     CoilButtonTrack.collapse([
                       .to(
                         look.spread,
-                        motion: _motionFor(
+                        motion: motionFor(
                           CoilButtonTrack.collapse,
-                          pressing ? _motion.quick : _motion.standard,
+                          pressing ? tokens.quick : tokens.standard,
                         ),
                       ),
                     ]),
                     CoilButtonTrack.light([
-                      .to(
-                        look.light,
-                        motion: _motionFor(
-                          CoilButtonTrack.light,
-                          _motion.fade,
-                          spatial: false,
-                        ),
-                      ),
+                      .to(look.light, motion: fade(CoilButtonTrack.light)),
                     ]),
                     CoilButtonTrack.weight([
                       .to(
                         look.iconWeight,
-                        motion: _motionFor(
-                          CoilButtonTrack.weight,
-                          _motion.fade,
-                          spatial: false,
-                        ),
+                        motion: fade(CoilButtonTrack.weight),
                       ),
                     ]),
                   ],
@@ -418,9 +412,12 @@ class _CoilButtonState extends State<CoilButton> {
                           // A label too long for the room ends in an
                           // ellipsis, as platform buttons do.
                           overflow: TextOverflow.ellipsis,
-                          child: iconOnly
-                              ? _iconContent(sizes, style)
-                              : _labelContent(sizes, style),
+                          // Replace the content's name, not the interaction's
+                          // focus and activation actions.
+                          child: ExcludeSemantics(
+                            excluding: widget.semanticLabel != null,
+                            child: content,
+                          ),
                         ),
                       ),
                     );
@@ -469,15 +466,17 @@ class _CoilButtonState extends State<CoilButton> {
 
   /// The swap between idle content and the spinner: the blur-fade on
   /// [CoilMotion.quick], out on [CoilMotion.quickExit].
-  Widget _swap(Widget child) => MotionSwitcher(
-    motion: _motion.quick,
-    exitMotion: _motion.quickExit,
+  Widget _swap(Widget idle, CoilMotion tokens) => MotionSwitcher(
+    motion: tokens.quick,
+    exitMotion: tokens.quickExit,
     transitionBuilder: CoilBlurFade.transition(
       blur: CoilBlurFade.defaultBlur / 2,
       scale: 0.9,
     ),
     debugLabel: 'CoilButton.loading',
-    child: child,
+    child: widget.loading
+        ? _spinner()
+        : KeyedSubtree(key: const ValueKey('idle'), child: idle),
   );
 
   Widget _spinner() => KeyedSubtree(
@@ -491,68 +490,49 @@ class _CoilButtonState extends State<CoilButton> {
     ),
   );
 
-  Widget _iconContent(CoilMetrics sizes, CoilButtonStyle style) {
-    final box = style.minHeight!;
-    return SizedBox.square(
-      dimension: box,
-      child: Center(
-        child: _swap(
-          widget.loading
-              ? _spinner()
-              : KeyedSubtree(key: const ValueKey('idle'), child: widget.icon!),
-        ),
-      ),
-    );
-  }
+  Widget _iconContent(CoilButtonStyle style, CoilMotion tokens) =>
+      SizedBox.square(
+        dimension: style.minHeight,
+        child: Center(child: _swap(widget.icon!, tokens)),
+      );
 
-  /// A part that comes and goes beside the label: it owns its gap, so the
-  /// button grows by the part and its gap together.
-  Widget _slot(
-    Widget? child, {
-    required double gap,
-    required CoilPresentSlotGap gapSide,
+  Widget _labelContent(
+    CoilMetrics sizes,
+    CoilButtonStyle style,
+    CoilMotion tokens, {
+    required Motion sizeMotion,
+    required Motion sizeExitMotion,
   }) {
-    final tokens = _motion;
-    return CoilPresentSlot(
-      axis: Axis.horizontal,
-      gap: gap,
-      gapSide: gapSide,
-      motion: widget.motion,
-      presenceMotion: _motionFor(CoilButtonTrack.size, tokens.standard),
-      presenceExitMotion: _motionFor(
-        CoilButtonTrack.size,
-        tokens.standardExit,
-      ),
-      child: child,
-    );
-  }
-
-  Widget _labelContent(CoilMetrics sizes, CoilButtonStyle style) {
     final leading = widget.leading;
     final trailing = widget.trailing;
-    final loading = widget.loading;
     // The leading slot is the leading widget, which the spinner replaces in
     // place; or, without one, the spinner entering beside the label.
     final leadingContent = leading != null
-        ? _swap(
-            loading
-                ? _spinner()
-                : KeyedSubtree(key: const ValueKey('idle'), child: leading),
-          )
-        : (loading ? _spinner() : null);
-    // The padding is the one a slotted button has; a missing slot hands
-    // back the difference as a spacer, so it grows with the slot.
-    final extraX = sizes.buttonPaddingX - sizes.buttonIconPaddingX;
-    Widget spacer({required bool present}) => _slot(
-      present ? SizedBox(width: extraX) : null,
-      gap: 0,
-      gapSide: CoilPresentSlotGap.before,
+        ? _swap(leading, tokens)
+        : (widget.loading ? _spinner() : null);
+
+    Widget slot(Widget? child, CoilPresentSlotGap gapSide) => CoilPresentSlot(
+      axis: Axis.horizontal,
+      gap: sizes.buttonGap,
+      gapSide: gapSide,
+      motion: widget.motion,
+      presenceMotion: sizeMotion,
+      presenceExitMotion: sizeExitMotion,
+      child: child,
     );
+
+    // A missing icon hands back the difference in padding.
+    Widget spacer({required bool present}) => _ButtonSpacer(
+      width: sizes.buttonPaddingX - sizes.buttonIconPaddingX,
+      present: present,
+      motion: present ? sizeMotion : sizeExitMotion,
+    );
+
     final label = CoilSizeSwitcher(
       // Start-pinned, so only the trailing edge can be clipped; the row
       // around it stays centered in the button.
       alignment: AlignmentDirectional.centerStart,
-      sizeMotion: _motionFor(CoilButtonTrack.size, _motion.standard),
+      sizeMotion: sizeMotion,
       motion: widget.motion,
       debugLabel: 'CoilButton.label',
       child: widget.child,
@@ -577,17 +557,9 @@ class _CoilButtonState extends State<CoilButton> {
             mainAxisSize: MainAxisSize.min,
             children: [
               spacer(present: leadingContent == null),
-              _slot(
-                leadingContent,
-                gap: sizes.buttonGap,
-                gapSide: CoilPresentSlotGap.after,
-              ),
+              slot(leadingContent, CoilPresentSlotGap.after),
               Flexible(child: label),
-              _slot(
-                trailing,
-                gap: sizes.buttonGap,
-                gapSide: CoilPresentSlotGap.before,
-              ),
+              slot(trailing, CoilPresentSlotGap.before),
               spacer(present: trailing == null),
             ],
           ),
@@ -595,6 +567,44 @@ class _CoilButtonState extends State<CoilButton> {
       ),
     );
   }
+}
+
+/// Only the space moves: there's no content to fade, clip or keep mounted.
+class _ButtonSpacer extends StatefulWidget {
+  const _ButtonSpacer({
+    required this.width,
+    required this.present,
+    required this.motion,
+  });
+
+  final double width;
+  final bool present;
+  final Motion motion;
+
+  @override
+  State<_ButtonSpacer> createState() => _ButtonSpacerState();
+}
+
+class _ButtonSpacerState extends State<_ButtonSpacer> {
+  // Like the icon slot, pick up a new theme on the next change of presence,
+  // not in the middle of a transition.
+  late Motion _motion = widget.motion;
+
+  @override
+  void didUpdateWidget(_ButtonSpacer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.present != oldWidget.present) _motion = widget.motion;
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleMotionBuilder(
+    value: widget.present ? 1 : 0,
+    motion: _motion,
+    velocityTracking: const VelocityTracking.off(),
+    debugLabel: 'CoilButton.spacer',
+    builder: (context, amount, _) =>
+        SizedBox(width: widget.width * math.max(0, amount)),
+  );
 }
 
 /// Paints the button's fill (and the tertiary hairline).

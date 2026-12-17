@@ -84,6 +84,51 @@ double _dismissOpacity(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('gaps pick the lit card but static content never does', (
+    tester,
+  ) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      _app(
+        CoilCardGroup(
+          layout: CoilCardGroupLayout.separated,
+          children: [
+            _card(title: 'Inbox', onPressed: () => opened.add('Inbox')),
+            _card(title: 'Drafts', onPressed: () => opened.add('Drafts')),
+            _card(title: 'Storage used'),
+          ],
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer();
+    final cards = find.byType(CoilCard);
+    final gap = Offset.lerp(
+      tester.getBottomLeft(cards.first),
+      tester.getTopRight(cards.at(1)),
+      0.75,
+    )!;
+    await mouse.moveTo(gap);
+    await tester.pumpAndSettle();
+    expect(
+      CoilHoverItem.isActiveOf(tester.element(find.text('Drafts'))),
+      isTrue,
+    );
+    await mouse.down(gap);
+    await mouse.up();
+    final info = tester.getCenter(find.text('Storage used'));
+    await mouse.moveTo(info);
+    await tester.pumpAndSettle();
+    expect(
+      CoilHoverItem.isActiveOf(tester.element(find.text('Drafts'))),
+      isFalse,
+    );
+    await mouse.down(info);
+    await mouse.up();
+    expect(opened, ['Drafts']);
+  });
+
   testWidgets('a card with an action is one tab stop (LTR and RTL)', (
     tester,
   ) async {

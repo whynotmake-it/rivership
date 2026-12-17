@@ -4,6 +4,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:coil/foundation.dart';
+import 'package:coil/primitives.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
@@ -619,6 +620,35 @@ class RenderCalendarGridBox extends RenderProxyBox {
     size = computeDryLayout(constraints);
     child?.layout(BoxConstraints.tight(size));
   }
+}
+
+/// In both grids the cells tile the entire region but their fills are inset.
+/// Light the nearest fill all the way to the edges. The cells themselves
+/// already take every click and exclude disabled dates from snapping.
+class CalendarHoverGrid extends StatelessWidget {
+  /// Wraps a grid of days or months.
+  const CalendarHoverGrid({
+    required this.activeItem,
+    required this.child,
+    super.key,
+  });
+
+  /// The keyboard's active cell in the current grid.
+  final CoilActiveItemController? activeItem;
+
+  /// The grid with its highlight layer.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CoilHoverRegion(
+    axis: CoilHoverAxis.xy,
+    nearest: true,
+    extendToEdges: true,
+    gapClick: false,
+    activeItem: activeItem,
+    followFocus: false,
+    child: child,
+  );
 }
 
 /// Hands a hit in the [inset] at either side of [child] (room for the

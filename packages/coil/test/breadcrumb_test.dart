@@ -267,6 +267,55 @@ void main() {
   });
 
   group('pointer vs touch', () {
+    testWidgets('nearest clicks skip disabled crumbs and the current page', (
+      tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(
+        _app(
+          CoilHoverScope(
+            nearest: true,
+            child: CoilBreadcrumb(
+              crumbs: [
+                CoilCrumb(
+                  label: const Text('Home'),
+                  onPressed: () => log.add('Home'),
+                ),
+                const CoilCrumb(label: Text('Archive')),
+                CoilCrumb(
+                  label: const Text('Coil'),
+                  onPressed: () => log.add('Coil'),
+                ),
+                const CoilCrumb(label: Text('Current')),
+              ],
+            ),
+          ),
+        ),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer();
+      Future<void> click(Offset point) async {
+        await mouse.moveTo(point);
+        await tester.pumpAndSettle();
+        await mouse.down(point);
+        await mouse.up();
+        await tester.pumpAndSettle();
+      }
+
+      final archive = tester.getRect(find.text('Archive'));
+      await click(archive.centerLeft);
+      expect(
+        CoilHoverItem.isActiveOf(tester.element(find.text('Home'))),
+        isTrue,
+      );
+      expect(log, isEmpty, reason: 'the disabled crumb is not a gap');
+      await click(tester.getCenter(find.text('Home')));
+      await click(tester.getCenter(find.text('Coil')));
+      await click(tester.getCenter(find.text('Current')));
+      expect(log, ['Home', 'Coil']);
+    });
+
     testWidgets('a mouse lights the crumb under it', (tester) async {
       await tester.pumpWidget(_app(CoilBreadcrumb(crumbs: _crumbs())));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);

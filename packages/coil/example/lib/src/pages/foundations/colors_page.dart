@@ -1,5 +1,7 @@
 import 'package:coil/coil.dart';
 import 'package:coil_example/src/registry.dart';
+import 'package:coil_example/src/shell/preset_chooser.dart';
+import 'package:coil_example/src/shell/preview_settings.dart';
 import 'package:coil_example/src/shell/settings.dart';
 import 'package:coil_example/src/widgets/catalog_page.dart';
 import 'package:flutter/widgets.dart';
@@ -8,9 +10,7 @@ const colorsEntry = CatalogEntry(
   slug: 'colors',
   title: 'Colors',
   group: CatalogGroup.foundations,
-  summary:
-      'Every painted color is a token: surfaces, neutrals, washes, the '
-      'brand, and the roles that carry fills and their labels.',
+  summary: 'Try a theme, then inspect its light and dark color tokens.',
   page: ColorsPage.new,
 );
 
@@ -67,26 +67,27 @@ class ColorsPage extends StatelessWidget {
   const ColorsPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const CatalogPage(
+  Widget build(BuildContext context) => CatalogPage(
     title: 'Colors',
     summary:
-        'Every token is shown in both themes side by side, and turning on '
-        'high contrast in the settings strengthens the borders, accent and '
-        'focus ring.',
+        'Preview each theme in light or dark. Apply a look to the catalog, '
+        'then inspect its color tokens below.',
     children: [
-      _TokenSection(
+      if (CatalogSettingsScope.maybeOf(context) != null)
+        PresetChooser.gallery(onCustomize: () => showPreviewSettings(context)),
+      const _TokenSection(
         title: 'Surfaces',
         description:
             'Level 1 is the page, popovers and sheets sit two levels above '
             'whatever opened them, and dialogs four.',
         tokens: _TokenGroup.surfaces,
       ),
-      _TokenSection(
+      const _TokenSection(
         title: 'Neutrals',
         description: 'The colors for text, quiet fills and hairlines.',
         tokens: _TokenGroup.neutrals,
       ),
-      _TokenSection(
+      const _TokenSection(
         title: 'Washes and depth',
         description:
             'Hover sits at 4% and pressed at 7%, the translucent washes of '
@@ -94,15 +95,15 @@ class ColorsPage extends StatelessWidget {
             'behind modal surfaces and under raised ones.',
         tokens: _TokenGroup.tints,
       ),
-      _TokenSection(
+      const _TokenSection(
         title: 'Brand',
         description:
             'The brand itself, untouched, plus the colors derived from it for '
             'text (ink), marks (ring and mark) and highlighted text.',
         tokens: _TokenGroup.brand,
       ),
-      _RoleSection(),
-      DemoSection(
+      const _RoleSection(),
+      const DemoSection(
         title: 'Selection presets',
         description:
             'The selection role marks the current tab, segment, and row. '
@@ -111,7 +112,7 @@ class ColorsPage extends StatelessWidget {
             'one preset.',
         child: _BrandSelection(),
       ),
-      DemoSection(
+      const DemoSection(
         title: 'Elevation',
         description:
             'Each surface level pairs with the shadow of the same level, and '

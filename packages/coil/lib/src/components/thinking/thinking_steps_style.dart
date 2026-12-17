@@ -65,7 +65,6 @@ class CoilThinkingStepsStyle
         : c.mutedForeground;
     // Badges don't grow on touch (DESIGN.md §14.1 Badge).
     final badge = theme.typography.resolve(CoilTier.pointer, metrics.size);
-    final padX = metrics.controlPaddingX;
     return CoilThinkingStepsStyle(
       // A mouse press keeps the hover look; a touch press fills.
       triggerFill: WidgetStateProperty.fromMap({
@@ -74,7 +73,6 @@ class CoilThinkingStepsStyle
         WidgetState.any: c.hover.withValues(alpha: 0),
       }),
       triggerPadding: EdgeInsets.symmetric(
-        horizontal: padX,
         vertical: metrics.controlPaddingY(text.body),
       ),
       label: WidgetStateProperty.fromMap({
@@ -83,10 +81,7 @@ class CoilThinkingStepsStyle
       }),
       expandedLabel: WidgetStatePropertyAll(c.foreground),
       textStyle: text.body,
-      titleStyle: text.body.copyWith(
-        color: c.foreground,
-        fontWeight: text.emphasis,
-      ),
+      titleStyle: text.body.copyWith(color: c.foreground),
       detailStyle: text.body.copyWith(color: c.mutedForeground),
       glyphColor: c.mutedForeground,
       // A hairline, so the rail reads as structure, not as a rule between
@@ -101,8 +96,8 @@ class CoilThinkingStepsStyle
       sourceTextStyle: badge.caption.copyWith(color: c.foreground),
       radius: theme.shape.radii(metrics.tier).item,
       maxWidth: 320,
-      panelPadding: EdgeInsetsDirectional.fromSTEB(padX, 4, padX, 12),
-      stepPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      panelPadding: const EdgeInsets.only(top: 4, bottom: 12),
+      stepPadding: const EdgeInsets.symmetric(vertical: 6),
       detailGap: 4,
       sectionGap: 8,
       sourceGap: 6,
@@ -117,7 +112,9 @@ class CoilThinkingStepsStyle
   /// The trigger's fill: hover on pointer, press on touch.
   final WidgetStateProperty<Color?>? triggerFill;
 
-  /// The space around the trigger's label and chevron.
+  /// The space around the trigger's content, in addition to the horizontal
+  /// hover reserve. By default the first glyph or label sits flush with text
+  /// outside the component.
   final EdgeInsetsGeometry? triggerPadding;
 
   /// The trigger's label and chevron color while collapsed.

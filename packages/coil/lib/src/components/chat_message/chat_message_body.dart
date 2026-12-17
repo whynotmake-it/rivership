@@ -149,7 +149,7 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
           : CrossAxisAlignment.start,
       spacing: gap,
       children: [
-        if (content != null) content,
+        ?content,
         if (hasMeta)
           ListenableBuilder(
             listenable: _states,

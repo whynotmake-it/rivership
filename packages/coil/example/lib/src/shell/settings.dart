@@ -1,4 +1,5 @@
 import 'package:coil/coil.dart';
+import 'package:coil_example/src/shell/contained_light.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -138,12 +139,11 @@ enum CatalogTextScale {
   final double? factor;
 }
 
-/// The font: Allo or Inter, which this app bundles (see its pubspec.yaml)
-/// and coil has tuned typography for, the platform's UI font, or the
-/// platform's monospace font. None of them loads anything from the network.
+/// The bundled fonts and the platform's UI and monospace fonts.
 enum CatalogFont {
   allo('Allo'),
   inter('Inter'),
+  jetBrainsMono('JetBrains Mono'),
   system('System'),
   monospace('Monospace');
 
@@ -166,6 +166,8 @@ enum CatalogBrand {
   green('Green', Color(0xFF16A34A)),
   yellow('Yellow', Color(0xFFFACC15)),
   navy('Navy', Color(0xFF1E3A8A)),
+  pine('Pine', Color(0xFF006849)),
+  berry('Berry', Color(0xFFC51C68)),
   graphite('Graphite', Color(0xFF71717A));
 
   const CatalogBrand(this.label, this.color);
@@ -275,91 +277,68 @@ enum CatalogMotion {
   };
 }
 
-/// A whole look in one pick: colors (through `CoilColors.fromSeed`), corner
-/// radius, spacing, and the feel of the springs, each set through the same
-/// knobs the rest of the catalog exposes.
+/// Recipes use only settings you can adjust in the catalog. In particular,
+/// a preset never pins the brightness, tier or accessibility preferences.
 enum CatalogPreset {
-  /// Coil's default.
-  coil(
-    'Coil',
-    brand: CatalogBrand.blue,
-    selection: CoilSelection.neutral,
-    neutralHue: 0,
-    neutralChroma: 0,
-    radius: null,
-    spacing: CatalogSpacing.standard,
-    motion: CatalogMotion.snappy,
-  ),
+  coil('Coil'),
 
-  /// Graphite, inverted selection, tight corners.
-  ink(
-    'Ink',
-    brand: CatalogBrand.graphite,
+  /// An instrument panel: fixed-width readings, inverse keys and signal orange.
+  relay(
+    'Relay',
+    brand: CatalogBrand.orange,
     selection: CoilSelection.inverse,
-    neutralHue: 0,
-    neutralChroma: 0,
-    radius: 4,
-    spacing: CatalogSpacing.standard,
-    motion: CatalogMotion.snappy,
+    neutralHue: 250,
+    neutralChroma: 0.035,
+    font: CatalogFont.jetBrainsMono,
+    shape: CatalogShape.sharp,
+    spacing: CatalogSpacing.compact,
+    plasticity: 0.5,
   ),
 
-  /// Warm paper, amber, soft corners, unhurried springs.
-  paper(
-    'Paper',
-    brand: CatalogBrand.amber,
-    selection: CoilSelection.neutral,
-    neutralHue: 60,
-    neutralChroma: 0.012,
-    radius: 12,
-    spacing: CatalogSpacing.standard,
+  /// A reading room: warm paper, green ink and generous margins.
+  folio(
+    'Folio',
+    brand: CatalogBrand.pine,
+    selection: CoilSelection.brand,
+    neutralHue: 85,
+    neutralChroma: 0.032,
+    font: CatalogFont.inter,
+    openFigures: true,
+    shape: CatalogShape.custom,
+    radius: 4,
+    spacing: CatalogSpacing.roomy,
     motion: CatalogMotion.relaxed,
   ),
 
-  /// Cool greys, teal, selection in the brand.
-  ocean(
-    'Ocean',
-    brand: CatalogBrand.teal,
-    selection: CoilSelection.brand,
-    neutralHue: 230,
-    neutralChroma: 0.014,
-    radius: null,
-    spacing: CatalogSpacing.standard,
-    motion: CatalogMotion.snappy,
-  ),
-
-  /// Green on near-black with a hint of green, compact and square-ish.
-  terminal(
-    'Terminal',
-    brand: CatalogBrand.green,
-    selection: CoilSelection.neutral,
-    neutralHue: 150,
-    neutralChroma: 0.012,
-    radius: 2,
-    spacing: CatalogSpacing.compact,
-    motion: CatalogMotion.snappy,
-  ),
-
-  /// Purple, a solid brand selection, large corners, bouncy springs.
-  grape(
-    'Grape',
-    brand: CatalogBrand.violet,
+  /// Toy-like keys, down to the letterforms and the rebound on release.
+  pop(
+    'Pop',
+    brand: CatalogBrand.berry,
     selection: CoilSelection.brandSolid,
-    neutralHue: 0,
-    neutralChroma: 0,
-    radius: 16,
-    spacing: CatalogSpacing.standard,
+    neutralHue: 325,
+    neutralChroma: 0.04,
+    roundness: 100,
+    singleStoryA: true,
+    shape: CatalogShape.pill,
+    plasticity: 1,
     motion: CatalogMotion.bouncy,
   );
 
   const CatalogPreset(
     this.label, {
-    required this.brand,
-    required this.selection,
-    required this.neutralHue,
-    required this.neutralChroma,
-    required this.radius,
-    required this.spacing,
-    required this.motion,
+    this.brand = CatalogBrand.blue,
+    this.selection = CoilSelection.neutral,
+    this.neutralHue = 0,
+    this.neutralChroma = 0,
+    this.font = CatalogFont.allo,
+    this.roundness = 50,
+    this.singleStoryA = false,
+    this.openFigures = false,
+    this.shape = CatalogShape.rounded,
+    this.radius = 8,
+    this.plasticity = 0,
+    this.spacing = CatalogSpacing.standard,
+    this.motion = CatalogMotion.snappy,
   });
 
   final String label;
@@ -368,10 +347,28 @@ enum CatalogPreset {
   final double neutralHue;
   final double neutralChroma;
 
-  /// The pointer-tier item radius, or null for the rounded family.
-  final double? radius;
+  final CatalogFont font;
+  final double roundness;
+  final bool singleStoryA;
+  final bool openFigures;
+  final CatalogShape shape;
+  final double radius;
+  final double plasticity;
   final CatalogSpacing spacing;
   final CatalogMotion motion;
+
+  /// Cache each side of the comparison as it's shown, so dragging a slider
+  /// doesn't regenerate the whole gallery.
+  static final _previewCache =
+      <(CatalogPreset, Brightness, bool), CoilThemeData>{};
+
+  CoilThemeData preview(Brightness brightness, {bool tintedStates = false}) =>
+      _previewCache.putIfAbsent((this, brightness, tintedStates), () {
+        final settings = CatalogSettings()
+          ..preset = this
+          ..tintedStates = tintedStates;
+        return settings.theme(brightness);
+      });
 }
 
 /// The rate every animation ticks at, through Motor's `TickerRateScope`:
@@ -515,6 +512,9 @@ class CatalogSettings extends ChangeNotifier {
         disambiguate: disambiguate,
         openFigures: openFigures,
       ),
+      CatalogFont.jetBrainsMono => CoilTypography.from(
+        TextStyle(fontFamily: CatalogFont.jetBrainsMono.label),
+      ),
       CatalogFont.system => CoilTypography.platform,
       CatalogFont.monospace => CoilTypography.from(
         TextStyle(
@@ -540,12 +540,37 @@ class CatalogSettings extends ChangeNotifier {
     _selection = value.selection;
     _neutralHue = value.neutralHue;
     _neutralChroma = value.neutralChroma;
-    final radius = value.radius;
-    _shape = radius == null ? CatalogShape.rounded : CatalogShape.custom;
-    if (radius != null) _customRadius = radius;
+    _font = value.font;
+    _roundness = value.roundness;
+    _singleStoryA = value.singleStoryA;
+    _openFigures = value.openFigures;
+    _disambiguate = false;
+    _opticalSizing = true;
+    _shape = value.shape;
+    _customRadius = value.radius;
+    _plasticity = value.plasticity;
     _spacing = value.spacing;
     _motion = value.motion;
   });
+
+  /// An edited recipe can be picked again to restore its defaults.
+  bool get presetModified =>
+      brand != preset.brand ||
+      brandFill != CoilBrandFill.accessible ||
+      selection != preset.selection ||
+      neutralHue != preset.neutralHue ||
+      neutralChroma != preset.neutralChroma ||
+      font != preset.font ||
+      roundness != preset.roundness ||
+      singleStoryA != preset.singleStoryA ||
+      openFigures != preset.openFigures ||
+      disambiguate ||
+      !opticalSizing ||
+      shape != preset.shape ||
+      (shape == CatalogShape.custom && customRadius != preset.radius) ||
+      plasticity != preset.plasticity ||
+      spacing != preset.spacing ||
+      motion != preset.motion;
 
   /// The brand color.
   CatalogBrand get brand => _brand;
@@ -572,6 +597,11 @@ class CatalogSettings extends ChangeNotifier {
   double _neutralChroma = 0;
   set neutralChroma(double value) => _set(() => _neutralChroma = value);
 
+  /// Preview neutral-tinted washes across presets without editing the recipe.
+  bool get tintedStates => _tintedStates ?? false;
+  bool? _tintedStates;
+  set tintedStates(bool value) => _set(() => _tintedStates = value);
+
   /// The corner shape family.
   CatalogShape get shape => _shape;
   CatalogShape _shape = CatalogShape.rounded;
@@ -582,6 +612,16 @@ class CatalogSettings extends ChangeNotifier {
   double get plasticity => _plasticity;
   double _plasticity = 0;
   set plasticity(double value) => _set(() => _plasticity = value);
+
+  /// Compare the rim treatment without changing the preset or its strength.
+  bool get containedLight => _containedLight ?? false;
+  bool? _containedLight;
+  set containedLight(bool value) => _set(() => _containedLight = value);
+
+  CatalogPlasticity lighting(double amount) => CatalogPlasticity(
+    amount: amount,
+    containedLight: containedLight,
+  );
 
   /// The pointer-tier item radius while [shape] is [CatalogShape.custom].
   double get customRadius => _customRadius;
@@ -619,17 +659,10 @@ class CatalogSettings extends ChangeNotifier {
         ? CoilThemeData.dark
         : CoilThemeData.light;
     return base.copyWith(
-      colors: CoilColors.fromSeed(
-        brightness: brightness,
-        brand: brand.color,
-        brandFill: brandFill,
-        selection: selection,
-        neutralHue: neutralHue,
-        neutralChroma: neutralChroma,
-      ),
+      colors: _colors(brightness),
       typography: typography(platform ?? defaultTargetPlatform),
       shape: _coilShape,
-      plasticity: CoilPlasticity(amount: plasticity),
+      plasticity: lighting(plasticity),
       metrics: spacing.metrics,
       motion: motion.motion,
       focusRing: CoilFocusRingTheme(width: boldFocusRing ? 2 : 1),
@@ -637,6 +670,50 @@ class CatalogSettings extends ChangeNotifier {
       controlCursor: pointingCursor
           ? SystemMouseCursors.click
           : SystemMouseCursors.basic,
+    );
+  }
+
+  CoilColors _colors(Brightness brightness) {
+    final colors = CoilColors.fromSeed(
+      brightness: brightness,
+      brand: brand.color,
+      brandFill: brandFill,
+      selection: selection,
+      neutralHue: neutralHue,
+      neutralChroma: neutralChroma,
+    );
+    if (!tintedStates || neutralChroma <= 0) return colors;
+
+    // Pure black and white can't carry a hue. Tint the result of the wash
+    // on the page instead, keeping its lightness. Hover adds less tint than
+    // press; cap heavier secondary fills so they don't read as an accent.
+    final page = colors.background;
+    final pageChroma = CoilColorMix.toOklch(page).c;
+    const hoverStrength = 0.51;
+    Color tint(Color wash, {double strength = 0.6}) {
+      final depth = (wash.a / colors.pressed.a).clamp(0.0, 1.0);
+      final amount = neutralChroma * depth;
+      final target = CoilColorMix.oklch(
+        CoilColorMix.toOklch(Color.alphaBlend(wash, page)).l,
+        pageChroma + strength * amount,
+        neutralHue,
+      );
+      // Allow two extra opacity points per .01 tint for the colored ink.
+      // Reverse the alpha blend so raised surfaces still show through.
+      final alpha = (wash.a + 2 * amount).clamp(0.0, 1.0);
+      return Color.lerp(page, target, 1 / alpha)!.withValues(alpha: alpha);
+    }
+
+    // copyWith also re-derives neutral selection and the gray-brand fallback.
+    final secondary = colors.secondary;
+    return colors.copyWith(
+      hover: tint(colors.hover, strength: hoverStrength),
+      pressed: tint(colors.pressed),
+      secondary: secondary.copyWith(
+        fill: tint(secondary.fill),
+        hover: tint(secondary.hover, strength: hoverStrength),
+        pressed: tint(secondary.pressed),
+      ),
     );
   }
 

@@ -169,7 +169,7 @@ Future<void> _recordPromptFlight(
     name: name,
     settings: _videoSettings,
   );
-  await _smoothTap(tester, find.byType(CoilInputMessage));
+  await _smoothTap(tester, find.bySemanticsLabel('Ask anything'));
   await _pumpSmooth(tester, const Duration(milliseconds: 300));
   await _type(
     tester,

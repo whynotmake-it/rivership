@@ -14,7 +14,6 @@ import 'package:coil/src/primitives/drawn_glyph.dart';
 import 'package:coil/src/primitives/focus_ring.dart';
 import 'package:coil/src/primitives/interaction.dart';
 import 'package:coil/src/primitives/surface.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 import 'package:motor_widgets/motor_widgets.dart';
@@ -475,7 +474,7 @@ class _CoilSheetPanelState extends State<CoilSheetPanel> {
     final theme = CoilTheme.of(context);
     final layout =
         widget.headerLayout ??
-        CoilSheetHeaderLayout.forPlatform(defaultTargetPlatform);
+        CoilSheetHeaderLayout.forPlatform(CoilTheme.platformOf(context));
     final slot = CoilSheetCloseSlot.extentOf(context);
     final edge = CoilSheetCloseSlot.edgeOf(context);
     // Title text starts where row text starts.

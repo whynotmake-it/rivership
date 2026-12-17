@@ -269,12 +269,13 @@ class _CoilBannerState extends State<CoilBanner>
   }
 
   void _dismiss() {
-    // Focus inside a closing banner moves on to what follows it, as it
-    // would if the banner had never been there.
+    // nextFocus traverses from the focused action, even when called on
+    // another node. Skip the other banner actions before they disappear.
     if (_scope.hasFocus) {
-      (_scope.traversalDescendants.lastOrNull ??
-              FocusManager.instance.primaryFocus)
-          ?.nextFocus();
+      _scope
+        ..descendantsAreTraversable = false
+        ..nextFocus()
+        ..descendantsAreTraversable = true;
     }
     final m = _tokens;
     _dragging = false;

@@ -271,7 +271,7 @@ class _CardBodyState extends State<_CardBody> {
             card.showActions ||
             _focusWithin ||
             states.contains(WidgetState.hovered);
-        return CoilFocusRing(
+        final surface = CoilFocusRing(
           visible: states.contains(WidgetState.focused),
           borderRadius: BorderRadius.circular(radius),
           child: CoilSurface(
@@ -353,6 +353,16 @@ class _CardBodyState extends State<_CardBody> {
             ),
           ),
         );
+        return Semantics(
+          container: true,
+          label: card.semanticLabel,
+          customSemanticsActions: {
+            CustomSemanticsAction(label: card.labels.editLabel): ?edit,
+            if (!reachable || !showActions)
+              CustomSemanticsAction(label: card.labels.removeLabel): ?remove,
+          },
+          child: surface,
+        );
       },
     );
 
@@ -392,39 +402,30 @@ class _CardBodyState extends State<_CardBody> {
           // Fires for the card and for a button inside it.
           focusNode: card.focusNode,
           onFocusChange: (focused) => setState(() => _focusWithin = focused),
-          child: Semantics(
-            container: true,
-            label: card.semanticLabel,
-            customSemanticsActions: {
-              if (edit != null)
-                CustomSemanticsAction(label: card.labels.editLabel): edit,
-              if (remove != null && !reachable)
-                CustomSemanticsAction(label: card.labels.removeLabel): remove,
-            },
-            child: GestureDetector(
-              onVerticalDragStart: onDragStart == null
-                  ? null
-                  : (_) => onDragStart(context.size!.height),
-              onVerticalDragUpdate: onDragStart == null
-                  ? null
-                  : (details) => card.onDragUpdate(details.delta.dy),
-              onVerticalDragEnd: onDragStart == null
-                  ? null
-                  : (_) => card.onDragEnd(),
-              onVerticalDragCancel: onDragStart == null ? null : card.onDragEnd,
-              child: CoilInteractionDetector(
-                states: _states,
-                focusNode: card.focusNode,
-                onTap: onTap,
-                trackPress: onTap != null,
-                excludeFromSemantics: true,
-                cursor: expanded
-                    ? (card.lifted
-                          ? SystemMouseCursors.grabbing
-                          : SystemMouseCursors.grab)
-                    : MouseCursor.defer,
-                child: content,
-              ),
+          child: GestureDetector(
+            excludeFromSemantics: true,
+            onVerticalDragStart: onDragStart == null
+                ? null
+                : (_) => onDragStart(context.size!.height),
+            onVerticalDragUpdate: onDragStart == null
+                ? null
+                : (details) => card.onDragUpdate(details.delta.dy),
+            onVerticalDragEnd: onDragStart == null
+                ? null
+                : (_) => card.onDragEnd(),
+            onVerticalDragCancel: onDragStart == null ? null : card.onDragEnd,
+            child: CoilInteractionDetector(
+              states: _states,
+              focusNode: card.focusNode,
+              onTap: onTap,
+              trackPress: onTap != null,
+              excludeFromSemantics: true,
+              cursor: expanded
+                  ? (card.lifted
+                        ? SystemMouseCursors.grabbing
+                        : SystemMouseCursors.grab)
+                  : MouseCursor.defer,
+              child: content,
             ),
           ),
         ),

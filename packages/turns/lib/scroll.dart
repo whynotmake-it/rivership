@@ -17,7 +17,8 @@ library;
 
 export 'src/scroll/custom_turn_scroll_view.dart';
 export 'src/scroll/sliver_turn_list.dart';
-export 'src/scroll/turn_scroll_controller.dart' hide TurnScrollDelegate;
+export 'src/scroll/turn_scroll_controller.dart'
+    hide TurnHold, TurnScrollDelegate;
 export 'src/scroll/turn_scroll_motion.dart';
 export 'src/scroll/turn_scroll_notification.dart';
 export 'src/scroll/turn_scroll_view.dart';

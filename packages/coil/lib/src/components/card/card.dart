@@ -437,10 +437,14 @@ class _CoilCardState extends State<CoilCard> {
     }
 
     if (slot != null) {
-      card = CoilHoverItem(
-        index: slot.index,
-        enabled: actionable,
-        child: card,
+      // A static card is content, never a gap on the way to another card.
+      card = CoilHoverExclude(
+        excluding: !actionable,
+        child: CoilHoverItem(
+          index: slot.index,
+          enabled: actionable,
+          child: card,
+        ),
       );
     }
     return MotorInspectionScope(group: 'CoilCard', child: card);

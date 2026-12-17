@@ -538,6 +538,7 @@ class _SliderCoreState extends State<SliderCore>
   @override
   void didUpdateWidget(SliderCore oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!_editable) _editing = null;
     if (oldWidget.scrub != widget.scrub) {
       oldWidget.scrub?.removeListener(_onScrub);
       widget.scrub?.addListener(_onScrub);
@@ -948,18 +949,21 @@ class _SliderCoreState extends State<SliderCore>
     final value = widget.values[i];
     final up = _limit(i, _scale.move(value, 1));
     final down = _limit(i, _scale.move(value, -1));
+    final canIncrease = _enabled && up > value;
+    final canDecrease = _enabled && down < value;
     return Semantics(
       container: true,
       slider: true,
       enabled: _enabled,
       label: label,
       value: _semantic(value),
-      increasedValue: _semantic(up),
-      decreasedValue: _semantic(down),
-      onIncrease: _enabled
+      increasedValue: canIncrease ? _semantic(up) : null,
+      decreasedValue: canDecrease ? _semantic(down) : null,
+      onTap: _editable && _editing == null ? () => _startEdit(i) : null,
+      onIncrease: canIncrease
           ? () => _step(i, const CoilSliderStepIntent(1))
           : null,
-      onDecrease: _enabled
+      onDecrease: canDecrease
           ? () => _step(i, const CoilSliderStepIntent(-1))
           : null,
       child: Shortcuts(

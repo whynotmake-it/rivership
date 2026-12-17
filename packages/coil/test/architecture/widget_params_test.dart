@@ -30,8 +30,6 @@ final _allowed = {
       'the id state restoration saves under, not text shown',
   'components/input/input.dart CoilInput.restorationId':
       'the id state restoration saves under, not text shown',
-  'components/input_message/input_message.dart CoilInputMessage.restorationId':
-      'the id state restoration saves under, not text shown',
   'components/input_copy/input_copy.dart CoilInputCopy.value':
       'the value that gets copied',
   'components/ask_user_questions/question.dart CoilAnswer.text':

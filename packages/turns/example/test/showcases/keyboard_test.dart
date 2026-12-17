@@ -69,7 +69,7 @@ void main() {
         await tester.pumpWidget(_phone(demo, keyboard));
         await _frames(tester, 40);
 
-        final composer = find.byType(CoilInputMessage);
+        final composer = find.bySemanticsLabel('Ask anything');
         final field = find.descendant(
           of: composer,
           matching: find.byType(EditableText),
