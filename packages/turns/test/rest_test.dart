@@ -159,6 +159,44 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a thread that follows the bottom stays where the app scrolls it to, '
+    'and follows again once it is back at the bottom',
+    (tester) async {
+      final chat = _Chat(tester)
+        ..followBottom = true
+        ..show(0, 40);
+      await chat.pump();
+      final position = chat.controller.position;
+
+      // Scrolled away by the app: it stays there, through a reply too.
+      final away = position.pixels - 900;
+      unawaited(
+        position.animateTo(
+          away,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(away, 1));
+      await chat.change(() => chat.show(0, 41));
+      expect(position.pixels, closeTo(away, 1));
+
+      // Back at the bottom, the next reply is followed.
+      unawaited(
+        position.animateTo(
+          position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await chat.change(() => chat.show(0, 42));
+      expect(chat.rectOf('m41').bottom, closeTo(_viewport.height, 1));
+    },
+  );
+
   for (final following in [false, true]) {
     for (final scrolled in [false, true]) {
       testWidgets(

@@ -584,6 +584,9 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     required Duration duration,
     required Curve curve,
   }) {
+    // A scroll the app asks for is not the view's own: it lets go of a
+    // bottom the view follows, as moveTo and jumpTo do.
+    _onUserInterruption();
     _destination = to;
     return animateToTarget(
       resolveTarget: () => _destination,
