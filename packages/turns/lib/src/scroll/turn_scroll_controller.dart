@@ -127,14 +127,15 @@ abstract interface class TurnScrollDelegate {
   /// initial positioning, reading holds, and keyboard-inset anchoring can
   /// adjust pixels without a 1-frame flash.
   ///
-  /// [previousDistanceFromBottom] is measured before layout translates the
-  /// scroll coordinates, or `null` for the first layout.
+  /// The position still has its old limits: use the supplied range.
+  /// [previousMaxScrollExtent] is the old maximum expressed in the same
+  /// coordinates as [pixels], or `null` for the first layout.
   double? adjustPixelsOnDimensions({
     required double pixels,
     required double minScrollExtent,
     required double maxScrollExtent,
     required double viewportDimension,
-    double? previousDistanceFromBottom,
+    double? previousMaxScrollExtent,
   });
 
   /// Called when the position comes to rest (no drag, fling or flight is
@@ -696,8 +697,8 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
 
   @override
   bool applyViewportDimension(double viewportDimension) {
-    // Compare the old maximum to the old pixels, before either the center
-    // or a sliver can shift the latter into the new coordinate system.
+    // RenderViewport calls this once before its layout loop. Save the
+    // distance before either the center or a sliver translates pixels.
     _previousDistanceFromBottom = hasContentDimensions && hasPixels
         ? maxScrollExtent - pixels
         : null;
@@ -706,7 +707,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     // In particular, don't clamp away an overscroll or stop its simulation.
     final shift = delegate?.takePendingCenterShift() ?? 0;
     if (shift != 0) correctBy(shift);
-    return super.applyViewportDimension(viewportDimension) && shift == 0;
+    return super.applyViewportDimension(viewportDimension);
   }
 
   @override
@@ -734,11 +735,6 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     }
     _applyingDimensions = true;
     try {
-      final wasIdle = hasContentDimensions && isAtRest;
-      final becameScrollable =
-          hasContentDimensions &&
-          this.maxScrollExtent == this.minScrollExtent &&
-          maxExtent > minScrollExtent;
       // Apply intentional positioning before Flutter adjusts the range and
       // informs the activity. correctBy also requests new dimensions when
       // the offset moved but the total extent didn't. This lets Flutter
@@ -750,7 +746,10 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
           minScrollExtent: minScrollExtent,
           maxScrollExtent: maxExtent,
           viewportDimension: viewportDimension,
-          previousDistanceFromBottom: _previousDistanceFromBottom,
+          previousMaxScrollExtent: switch (_previousDistanceFromBottom) {
+            final distance? => pixels + distance,
+            null => null,
+          },
         );
         if (adjusted != null) {
           final shift = adjusted.clamp(minScrollExtent, maxExtent) - pixels;
@@ -761,9 +760,6 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
         }
       }
       final accepted = super.applyContentDimensions(minScrollExtent, maxExtent);
-      // A newly laid-out or newly scrollable view and a ballistic that
-      // ends during layout don't deliver an idle notice through beginActivity.
-      if (isAtRest && (!wasIdle || becameScrollable)) delegate?.onScrollIdle();
       delegate?.onMetricsChanged(pixels, maxExtent);
       return accepted && !shifted;
     } finally {

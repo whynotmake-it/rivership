@@ -131,8 +131,7 @@ class CustomTurnScrollView extends StatefulWidget {
   /// item at that line (or the [TurnScrollController.scrollTo] target) while
   /// images load, messages are edited or replies stream, until another
   /// scroll starts: what resizes above the line grows upward, and what
-  /// resizes below it grows downward. At the bottom, the newest visible
-  /// item's top stays put unless [followBottom] is enabled.
+  /// resizes below it grows downward. At the bottom, see [followBottom].
   /// Defaults to `0.5`, the middle of the screen.
   final double? holdReadingAt;
 

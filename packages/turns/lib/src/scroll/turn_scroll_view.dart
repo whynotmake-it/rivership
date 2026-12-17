@@ -318,10 +318,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// off at the top is never held, so a photo loading there does not push
   /// everything under it down.
   ///
-  /// At the bottom, the newest visible item's top stays put. New messages
-  /// and its own growth go below it unless [followBottom] is enabled.
-  /// During a drag or fling no item is held, but changes in the offscreen
-  /// cache still leave the motion on screen undisturbed.
+  /// At the bottom, the newest item stays put; see also [followBottom].
   /// Defaults to `0.5`, the middle of the screen.
   final double? holdReadingAt;
 

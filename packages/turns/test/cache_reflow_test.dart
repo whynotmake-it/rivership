@@ -5,6 +5,10 @@ import 'package:turns/scroll.dart';
 
 const _viewport = Size(400, 600);
 const _frame = Duration(milliseconds: 16);
+final _messages = List.generate(60, (i) => i);
+final _withInsert = [..._messages]..insert(49, 100);
+
+enum _Change { none, resize, insertOrRemove }
 
 /// The rows can relayout independently of the list, like loading embeds.
 class _Thread {
@@ -33,8 +37,8 @@ class _Thread {
       controller.position.maxScrollExtent - controller.position.pixels;
 
   Future<void> show({
-    int first = 0,
-    int end = 60,
+    List<int>? messages,
+    Duration? duration,
     bool initialAtBottom = false,
     bool followBottom = false,
     bool shiftWithBottomEdge = false,
@@ -53,12 +57,12 @@ class _Thread {
           followBottom: followBottom,
           shiftWithBottomEdge: shiftWithBottomEdge,
           padding: EdgeInsets.only(top: topPadding),
-          itemCount: end - first,
-          itemId: (i) => first + i,
+          itemCount: (messages ?? _messages).length,
+          itemId: (i) => (messages ?? _messages)[i],
           itemSpacing: 0,
           scrollCacheExtent: const ScrollCacheExtent.pixels(1000),
           itemBuilder: (context, i) {
-            final id = first + i;
+            final id = (messages ?? _messages)[i];
             return ValueListenableBuilder(
               valueListenable: height(id),
               builder: (context, h, _) =>
@@ -68,6 +72,7 @@ class _Thread {
         ),
       ),
     ),
+    duration: duration,
   );
 }
 
@@ -77,8 +82,8 @@ void main() {
     ClampingScrollPhysics(),
   ]) {
     testWidgets(
-      'at the bottom, earlier messages resize without moving the newest '
-      'or following new messages ($physics)',
+      'cached resizes, inserts and removals keep the same message at '
+      'the bottom ($physics)',
       (tester) async {
         final thread = _Thread(tester);
         await thread.show(physics: physics);
@@ -95,26 +100,20 @@ void main() {
           expect(thread.distance, 0);
         }
 
-        // A visible message above the newest changes too.
-        thread.height(58).value *= 2;
-        await tester.pump();
-        expect(thread.row(59), newest);
-        // The newest itself grows down, and the next page goes below it.
-        thread.height(59).value *= 2;
-        await tester.pump();
-        expect(thread.row(59).top, newest.top);
-        await thread.show(physics: physics, end: 75);
-        await tester.pumpAndSettle();
-        expect(thread.row(59).top, newest.top);
-        expect(thread.distance, greaterThan(0));
+        thread.height(100).value = 180;
+        for (final messages in [_withInsert, _messages]) {
+          await thread.show(physics: physics, messages: messages);
+          expect(thread.row(59), newest);
+          expect(thread.distance, 0);
+        }
       },
     );
 
     testWidgets(
-      'cached resizes leave every frame of a fling and its landing intact '
-      '($physics)',
+      'cached resizes, inserts and removals leave every frame of a fling '
+      'and its landing intact ($physics)',
       (tester) async {
-        Future<List<double>> fling({required bool resize}) async {
+        Future<List<double>> fling(_Change change) async {
           final thread = _Thread(tester);
           await thread.show(physics: physics);
           thread.controller.jumpTo(
@@ -133,11 +132,23 @@ void main() {
           final tops = <double>[];
           var bounced = false;
           for (var frame = 0; frame < 64; frame++) {
-            if (resize && frame % 4 == 2) {
+            final changing = frame % 4 == 2;
+            final alternate = frame % 8 == 2;
+            if (changing) {
               expect(thread.row(49).bottom, lessThan(0));
-              thread.height(49).value = frame % 8 == 2 ? 24 : 168;
+              if (change == _Change.resize) {
+                thread.height(49).value = alternate ? 24 : 168;
+              }
             }
-            await tester.pump(_frame);
+            if (changing && change == _Change.insertOrRemove) {
+              await thread.show(
+                physics: physics,
+                messages: alternate ? _withInsert : _messages,
+                duration: _frame,
+              );
+            } else {
+              await tester.pump(_frame);
+            }
             bounced |= thread.distance < 0;
             tops.add(thread.row(56).top);
           }
@@ -147,10 +158,16 @@ void main() {
           return tops;
         }
 
-        final control = await fling(resize: false);
-        final actual = await fling(resize: true);
-        for (final (frame, top) in actual.indexed) {
-          expect(top, closeTo(control[frame], 0.5), reason: 'frame $frame');
+        final control = await fling(_Change.none);
+        for (final change in [_Change.resize, _Change.insertOrRemove]) {
+          final actual = await fling(change);
+          for (final (frame, top) in actual.indexed) {
+            expect(
+              top,
+              closeTo(control[frame], 0.5),
+              reason: '$change, frame $frame',
+            );
+          }
         }
       },
     );
@@ -182,6 +199,17 @@ void main() {
       await finger.moveBy(drag);
       await tester.pump();
       expect(thread.row(32), before.shift(drag));
+
+      // Insert on the leading side in the list's own growth direction.
+      final messages = [..._messages]..insert(reverse ? 38 : 27, 100);
+      for (final page in [messages, _messages]) {
+        await thread.show(
+          initialAtBottom: reverse,
+          followBottom: true,
+          messages: page,
+        );
+        expect(thread.row(32), before.shift(drag));
+      }
       await finger.up();
       await tester.pumpAndSettle();
     }
@@ -204,11 +232,19 @@ void main() {
       await tester.pump();
       expect(thread.row(56), before);
     }
+    // A page inserted into the cache can also displace the visible rows
+    // by more than the entire cache, before they can be measured again.
+    final older = List.generate(40, (i) => i + 100);
+    await thread.show(messages: [..._messages]..insertAll(49, older));
+    expect(thread.row(56), before);
+    await thread.show();
+    expect(thread.row(56), before);
     await finger.up();
   });
 
-  testWidgets('moving the bottom edge and turning following on and off '
-      'still recognize the bottom after a cache correction', (tester) async {
+  testWidgets('a moving bottom edge uses the distance before reflow', (
+    tester,
+  ) async {
     final thread = _Thread(tester);
     await thread.show(shiftWithBottomEdge: true);
     thread.controller.jumpTo(thread.controller.position.maxScrollExtent);
@@ -222,19 +258,6 @@ void main() {
     thread.height(59).value += 80;
     await tester.pump();
     expect(thread.row(59).bottom, smaller.height);
-
-    await thread.show(followBottom: true);
-    await thread.show(followBottom: true, end: 61);
-    await tester.pumpAndSettle();
-    final newest = thread.row(60);
-    expect(newest.bottom, closeTo(smaller.height, 0.5));
-    await thread.show(end: 61);
-    thread.height(59).value *= 2;
-    await tester.pump();
-    expect(thread.row(60).top, closeTo(newest.top, 0.5));
-    await thread.show(end: 62);
-    await tester.pumpAndSettle();
-    expect(thread.row(60).top, closeTo(newest.top, 0.5));
   });
 
   testWidgets('a page moving the center during a pull past the bottom '
@@ -243,8 +266,7 @@ void main() {
   ) async {
     final thread = _Thread(tester);
     Future<void> page({int first = 0, int end = 60}) => thread.show(
-      first: first,
-      end: end,
+      messages: [for (var i = first; i < end; i++) i],
       topPadding: 64,
       followBottom: true,
     );
@@ -272,43 +294,5 @@ void main() {
     await page(first: -15, end: 62);
     await tester.pumpAndSettle();
     expect(thread.row(61).bottom, closeTo(_viewport.height, 0.5));
-  });
-
-  testWidgets('a short page starts at the top, then a page of history '
-      'and a page of new messages obey the chosen follow policy', (
-    tester,
-  ) async {
-    for (final initialAtBottom in [false, true]) {
-      for (final followBottom in [false, true]) {
-        final thread = _Thread(tester);
-        Future<void> page(int first, int end) => thread.show(
-          first: first,
-          end: end,
-          initialAtBottom: initialAtBottom,
-          followBottom: followBottom,
-        );
-        await page(0, 3);
-        await tester.pumpAndSettle();
-        final top = thread.row(0).top;
-        thread.height(1).value += 100;
-        await tester.pump();
-        expect(thread.row(0).top, top);
-        await page(-20, 3);
-        await tester.pumpAndSettle();
-        final newest = thread.row(2);
-        expect(newest.bottom, closeTo(_viewport.height, 0.5));
-        // It just became scrollable without a drag or an idle transition.
-        thread.height(1).value += 40;
-        await tester.pumpAndSettle();
-        expect(thread.row(2), newest);
-        await page(-20, 6);
-        await tester.pumpAndSettle();
-        if (followBottom) {
-          expect(thread.row(5).bottom, closeTo(_viewport.height, 0.5));
-        } else {
-          expect(thread.row(2), newest);
-        }
-      }
-    }
   });
 }

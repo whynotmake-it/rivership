@@ -41,7 +41,9 @@ class SeekingSliverList extends SliverList {
     BuildContext context,
     RenderSeekingSliverList renderObject,
   ) {
-    renderObject.extentOf = delegate.unbuiltExtent;
+    renderObject
+      .._rememberOffsets()
+      ..extentOf = delegate.unbuiltExtent;
   }
 }
 
@@ -81,6 +83,17 @@ class RenderSeekingSliverList extends RenderSliverList {
   /// first child is laid out again.
   var _estimated = false;
 
+  // A rebuild hands each index's old offset to its new occupant. Keep the
+  // offsets of the actual rows until layout, before Flutter remaps the keys.
+  Map<RenderBox, double?>? _beforeRebuild;
+
+  void _rememberOffsets() {
+    _beforeRebuild ??= {
+      for (var child = firstChild; child != null; child = childAfter(child))
+        child: childScrollOffset(child),
+    };
+  }
+
   /// A list at most this many viewports long never seeks: laying it out
   /// whole costs no more than a seek, and is exact.
   static const smallListViewports = 4;
@@ -98,10 +111,11 @@ class RenderSeekingSliverList extends RenderSliverList {
 
   @override
   void performLayout() {
+    final previous = _beforeRebuild;
+    _beforeRebuild = null;
     final run = _laidOutRun();
-    if (run == null) {
-      _estimated = false;
-    } else {
+    if (run == null) _estimated = false;
+    if (firstChild != null) {
       childManager
         ..didStartLayout()
         ..setDidUnderflow(false);
@@ -109,10 +123,10 @@ class RenderSeekingSliverList extends RenderSliverList {
       final start = constraints.scrollOffset + constraints.cacheOrigin;
       final end = start + constraints.remainingCacheExtent;
       final viewport = constraints.viewportMainAxisExtent;
-      final gap = math.max(start - run.end, run.start - end);
+      final gap = run == null ? 0 : math.max(start - run.end, run.start - end);
       if (gap > viewport && _wholeExtent > smallListViewports * viewport) {
         _estimated = _seek(start, end);
-      } else if (_correctLeadingCache()) {
+      } else if (_correctLeadingCache(previous)) {
         return;
       }
       if (_estimated && firstChild != null && _walkToStart(start)) return;
@@ -123,36 +137,45 @@ class RenderSeekingSliverList extends RenderSliverList {
     }
   }
 
-  /// [RenderSliverList] lays out from the cache edge. If the part between
-  /// there and the paint edge changes length, every visible child moves in
-  /// scroll coordinates. That displacement is a correction, not scrolling.
-  ///
-  /// Measure just the already laid-out prefix before the requested offset,
-  /// before the list can evict even the visible children on a large resize.
-  /// The list reuses those layouts. New children inserted before the first
-  /// grow back from its offset and never contribute to the correction.
+  /// [RenderSliverList] lays out from the cache edge. Lay out that prefix
+  /// contiguously and measure how far the first visible row would move.
+  /// Do this before a large change can evict the row; the list reuses the
+  /// layouts. Resizing, inserting and removing rows are the same operation.
   ///
   /// The viewport applies the sign for reverse growth and corrects pixels
   /// before physics sees new dimensions, preserving any drag, fling or bounce.
-  bool _correctLeadingCache() {
+  bool _correctLeadingCache(Map<RenderBox, double?>? previous) {
     final edge = constraints.scrollOffset;
     if (edge == 0 || constraints.remainingPaintExtent == 0) return false;
     final childConstraints = constraints.asBoxConstraints();
-    var shift = 0.0;
-    var child = firstChild;
-    while (child != null && child.hasSize) {
+    var next = childScrollOffset(firstChild!);
+    var nextIndex = indexOf(firstChild!);
+    var prefix = 0;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      // A whole page can move rows beyond the old index range. Resume
+      // from the next run as on a seek, without building the gap.
+      final index = indexOf(child);
+      if (next == null || index != nextIndex) {
+        collectGarbage(prefix, 0);
+        prefix = 0;
+        next = extentOf(0, index);
+        _estimated = true;
+      }
       final data = child.parentData! as SliverMultiBoxAdaptorParentData;
-      final offset = data.layoutOffset;
-      final extent = paintExtentOf(child);
-      if (offset == null || offset + extent > edge) break;
-      if (shift != 0) data.layoutOffset = offset + shift;
+      final old = previous == null ? data.layoutOffset : previous[child];
+      data.layoutOffset = next;
+      if (old != null && child.hasSize && old + paintExtentOf(child) > edge) {
+        final shift = next - old;
+        if (shift.abs() <= precisionErrorTolerance) return false;
+        _correctFrom(childAfter(child), shift, previous: previous);
+        return true;
+      }
       child.layout(childConstraints, parentUsesSize: true);
-      shift += paintExtentOf(child) - extent;
-      child = childAfter(child);
+      next += paintExtentOf(child);
+      nextIndex = index + 1;
+      prefix++;
     }
-    if (shift.abs() <= precisionErrorTolerance) return false;
-    _correctFrom(child, shift);
-    return true;
+    return false;
   }
 
   /// Where the children are laid out, or `null` when that isn't known (there
@@ -253,10 +276,14 @@ class RenderSeekingSliverList extends RenderSliverList {
 
   /// Move the remaining children and the viewport together, keeping the
   /// run's offsets consistent for the next layout (including seek decisions).
-  void _correctFrom(RenderBox? first, double shift) {
+  void _correctFrom(
+    RenderBox? first,
+    double shift, {
+    Map<RenderBox, double?>? previous,
+  }) {
     for (var child = first; child != null; child = childAfter(child)) {
       final data = child.parentData! as SliverMultiBoxAdaptorParentData;
-      if (data.layoutOffset case final layoutOffset?) {
+      if (previous?[child] ?? data.layoutOffset case final layoutOffset?) {
         data.layoutOffset = layoutOffset + shift;
       }
     }
