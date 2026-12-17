@@ -47,6 +47,10 @@ class TurnExtentEstimator {
   var _itemMeasured = Float64List(0);
   var _headerMeasured = Float64List(0);
 
+  /// The owner's item set at the last [sync], to tell an append from any
+  /// other change.
+  ({int count, Object? first, Object? last, Object shape})? _signature;
+
   /// Marks the item set as changed: the next query rebuilds from the owner.
   void markStale() => _stale = true;
 
@@ -232,6 +236,72 @@ class TurnExtentEstimator {
     sumTree.add(index, had ? extent - before : extent);
     if (!had) countTree.add(index, 1);
     return true;
+  }
+
+  /// Keeps the estimate in step with its owner's items: items added only at
+  /// the end are appended, and any other change of the items, or of [shape]
+  /// (whatever else sets their slots, such as spacing), marks it stale.
+  ///
+  /// [keepsPrefix] is the owner's own check that an append left the items
+  /// before it alone, given their previous count.
+  void sync({
+    required int count,
+    required Object Function(int index) itemId,
+    required Object shape,
+    required double? Function(Object id) extentOf,
+    double? Function(Object id)? headerExtentOf,
+    bool Function(int index)? isSectionStart,
+    bool Function(int previousCount)? keepsPrefix,
+  }) {
+    final next = (
+      count: count,
+      first: count == 0 ? null : itemId(0),
+      last: count == 0 ? null : itemId(count - 1),
+      shape: shape,
+    );
+    final prev = _signature;
+    if (prev == next) return;
+    _signature = next;
+    if (prev != null &&
+        !_stale &&
+        prev.count > 0 &&
+        count > prev.count &&
+        prev.shape == next.shape &&
+        prev.first == next.first &&
+        itemId(prev.count - 1) == prev.last &&
+        (keepsPrefix?.call(prev.count) ?? true)) {
+      append(
+        newCount: count,
+        itemId: itemId,
+        extentOf: extentOf,
+        headerExtentOf: headerExtentOf,
+        isSectionStart: isSectionStart,
+      );
+      return;
+    }
+    markStale();
+  }
+
+  /// Records what item [id], built at index [hint], measured (its section
+  /// header's extent with [isHeader]), or marks the estimate stale when [id]
+  /// is no longer there: an insert or a removal moved it.
+  void record(
+    Object id,
+    int? hint,
+    double extent, {
+    required Object Function(int index) itemId,
+    bool isHeader = false,
+  }) {
+    if (_stale) return;
+    if (hint == null || hint >= _count || itemId(hint) != id) {
+      markStale();
+      return;
+    }
+    if (isHeader) {
+      setHeaderExtent(hint, extent);
+    } else {
+      setItemExtent(hint, extent);
+    }
   }
 
   /// Records a measured item extent. Returns whether it changed anything.

@@ -21,9 +21,6 @@ abstract interface class TurnListRegistration {
   /// Stable identity for the item at [index].
   Object itemId(int index);
 
-  /// Spacing between consecutive items in this list.
-  double get itemSpacing;
-
   /// Returns the index of [id] in this list, or `-1` if absent.
   int indexOfId(Object id);
 
@@ -259,14 +256,9 @@ class SliverTurnStage extends MultiChildRenderObjectWidget {
 
   @override
   RenderSliverTurnStage createRenderObject(BuildContext context) {
-    final scope = TurnScrollScope.maybeOf(context);
-    return RenderSliverTurnStage(
-      topClearance: topClearance ?? scope?.topClearance ?? 0,
-      bottomClearance: bottomClearance ?? scope?.bottomClearance ?? 0,
-      anchorConfig: anchorConfig,
-      onAttach: scope?.onTurnStageAttach,
-      onDetach: scope?.onTurnStageDetach,
-    );
+    final stage = RenderSliverTurnStage(topClearance: 0, bottomClearance: 0);
+    updateRenderObject(context, stage);
+    return stage;
   }
 
   @override
@@ -274,14 +266,29 @@ class SliverTurnStage extends MultiChildRenderObjectWidget {
     BuildContext context,
     RenderSliverTurnStage renderObject,
   ) {
-    final scope = TurnScrollScope.maybeOf(context);
-    renderObject
-      ..topClearance = topClearance ?? scope?.topClearance ?? 0
-      ..bottomClearance = bottomClearance ?? scope?.bottomClearance ?? 0
-      ..anchorConfig = anchorConfig
-      ..onAttach = scope?.onTurnStageAttach
-      ..onDetach = scope?.onTurnStageDetach;
+    _useScope(
+      renderObject,
+      context,
+      top: topClearance,
+      bottom: bottomClearance,
+    ).anchorConfig = anchorConfig;
   }
+}
+
+/// Gives [stage] the clearances (unless [top] or [bottom] are given) and the
+/// callbacks of the [TurnScrollScope] around [context].
+RenderSliverTurnStage _useScope(
+  RenderSliverTurnStage stage,
+  BuildContext context, {
+  double? top,
+  double? bottom,
+}) {
+  final scope = TurnScrollScope.maybeOf(context);
+  return stage
+    ..topClearance = top ?? scope?.topClearance ?? 0
+    ..bottomClearance = bottom ?? scope?.bottomClearance ?? 0
+    ..onAttach = scope?.onTurnStageAttach
+    ..onDetach = scope?.onTurnStageDetach;
 }
 
 /// Resolves an item's laid-out scroll offset (`top`) and `extent` in a
@@ -332,16 +339,9 @@ class SliverTurnReserve extends MultiChildRenderObjectWidget {
 
   @override
   RenderSliverTurnStage createRenderObject(BuildContext context) {
-    final scope = TurnScrollScope.maybeOf(context);
-    return RenderSliverTurnStage(
-      topClearance: scope?.topClearance ?? 0,
-      bottomClearance: scope?.bottomClearance ?? 0,
-      anchorConfig: anchorConfig,
-      anchorOf: anchorOf,
-      anchorId: anchorId,
-      onAttach: scope?.onTurnStageAttach,
-      onDetach: scope?.onTurnStageDetach,
-    );
+    final stage = RenderSliverTurnStage(topClearance: 0, bottomClearance: 0);
+    updateRenderObject(context, stage);
+    return stage;
   }
 
   @override
@@ -349,15 +349,10 @@ class SliverTurnReserve extends MultiChildRenderObjectWidget {
     BuildContext context,
     RenderSliverTurnStage renderObject,
   ) {
-    final scope = TurnScrollScope.maybeOf(context);
-    renderObject
-      ..topClearance = scope?.topClearance ?? 0
-      ..bottomClearance = scope?.bottomClearance ?? 0
+    _useScope(renderObject, context)
       ..anchorConfig = anchorConfig
       ..anchorOf = anchorOf
-      ..anchorId = anchorId
-      ..onAttach = scope?.onTurnStageAttach
-      ..onDetach = scope?.onTurnStageDetach;
+      ..anchorId = anchorId;
   }
 }
 
@@ -476,13 +471,6 @@ class RenderSliverTurnStage extends RenderSliver
   /// Scroll offset of the anchor's top from this sliver's leading edge (`0`
   /// for [SliverTurnStage]).
   double get anchorOffset => _anchorOffset;
-
-  var _anchorMeasured = false;
-
-  /// Whether the anchor was mounted and measured in the last layout, so
-  /// [anchorOffset] is current.
-  @internal
-  bool get anchorMeasured => _anchorMeasured;
 
   double _reserved = 0;
 
@@ -631,7 +619,6 @@ class RenderSliverTurnStage extends RenderSliver
       childIndex++;
     }
 
-    _anchorMeasured = false;
     if (anchorOf == null) {
       // The first child is the anchor and starts this sliver.
       _anchorOffset = 0;
@@ -648,7 +635,6 @@ class RenderSliverTurnStage extends RenderSliver
       _minExtent = 0;
       _reserved = 0;
     } else if (_measureAnchor() case final anchor?) {
-      _anchorMeasured = true;
       _anchorOffset = anchor.top;
       _actualContentExtent = offset - anchor.top;
       _minExtent = computeMinExtent(

@@ -262,13 +262,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     if (lastNonEmpty != null && turnStage == null) {
       if (!lastNonEmpty.reachedEnd) return false;
       final lastId = lastNonEmpty.itemId(lastNonEmpty.itemCount - 1);
-      final lastBox = mountedBoxes[lastId];
-      if (lastBox == null ||
-          !lastBox.attached ||
-          !lastBox.hasSize ||
-          isKeptAliveOffscreen(lastBox)) {
-        return false;
-      }
+      if (mountedBoxFor(lastId) == null) return false;
     }
 
     return (pos.maxScrollExtent - pos.pixels) <= pos.viewportDimension;
@@ -289,13 +283,10 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
         break;
       }
     }
-    if (targetList == null || targetIndex < 0) return null;
+    if (targetList == null) return null;
 
     final sliver = targetList.renderSliver;
     if (sliver == null || !sliver.attached) return null;
-
-    double estItemExtent(int index) =>
-        extents[targetList!.itemId(index)] ?? meanExtent;
 
     final sliverStart = sliver.constraints.precedingScrollExtent;
     final firstChild = sliver.firstChild;
@@ -335,7 +326,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
       itemOffsetInSliver = targetList.estimateExtent(0, targetIndex);
     }
 
-    final estHeight = estItemExtent(targetIndex);
+    final estHeight = extents[targetList.itemId(targetIndex)] ?? meanExtent;
     final obstruction = pinnedObstructionFor(sliver);
     final topInset = math.max(effectiveTop, obstruction);
     final usable = math.max<double>(
@@ -528,7 +519,7 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
           }
           if ((pos.pixels - prevPixels).abs() <= 0.5 &&
               (pos.maxScrollExtent - prevMax).abs() <= 0.5) {
-            return exact() != null;
+            return false;
           }
         }
         return mounted && epoch == navEpoch && exact() != null;

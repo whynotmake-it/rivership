@@ -43,7 +43,6 @@ class _SliverTurnListState extends State<SliverTurnList>
   final _indexHints = <Object, int>{};
   final _estimator = TurnExtentEstimator();
   TurnScrollScope? _scope;
-  ({int count, Object? first, Object? last, double spacing})? _signature;
   void Function(TurnListRegistration list)? _detachCallback;
 
   @override
@@ -57,9 +56,6 @@ class _SliverTurnListState extends State<SliverTurnList>
 
   @override
   Object itemId(int index) => widget.itemId(index);
-
-  @override
-  double get itemSpacing => widget.itemSpacing;
 
   @override
   int indexOfId(Object id) => indexOfItemId(
@@ -87,50 +83,17 @@ class _SliverTurnListState extends State<SliverTurnList>
     return estimator.rangeExtent(from, to);
   }
 
-  void _recordExtent(Object id, double extent) {
-    if (_estimator.isStale) return;
-    final index = _indexHints[id];
-    if (index == null ||
-        index >= widget.itemCount ||
-        widget.itemId(index) != id) {
-      _estimator.markStale();
-      return;
-    }
-    _estimator.setItemExtent(index, extent);
-  }
-
-  void _syncSignature() {
-    final count = widget.itemCount;
-    final next = (
-      count: count,
-      first: count == 0 ? null : widget.itemId(0),
-      last: count == 0 ? null : widget.itemId(count - 1),
-      spacing: widget.itemSpacing,
-    );
-    final prev = _signature;
-    if (prev == next) return;
-    _signature = next;
-    if (prev != null &&
-        !_estimator.isStale &&
-        prev.count > 0 &&
-        count > prev.count &&
-        prev.spacing == next.spacing &&
-        prev.first == next.first &&
-        widget.itemId(prev.count - 1) == prev.last) {
-      _estimator.append(
-        newCount: count,
-        itemId: widget.itemId,
-        extentOf: _extentOf,
-      );
-      return;
-    }
-    _estimator.markStale();
-  }
+  void _syncEstimator() => _estimator.sync(
+    count: widget.itemCount,
+    itemId: widget.itemId,
+    shape: widget.itemSpacing,
+    extentOf: _extentOf,
+  );
 
   @override
   void didUpdateWidget(SliverTurnList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncSignature();
+    _syncEstimator();
   }
 
   @override
@@ -148,7 +111,7 @@ class _SliverTurnListState extends State<SliverTurnList>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = _scope = TurnScrollScope.maybeOf(context);
-    _syncSignature();
+    _syncEstimator();
     final nextDetach = scope?.onListDetach;
     if (_detachCallback != nextDetach) {
       _detachCallback?.call(this);
@@ -168,7 +131,7 @@ class _SliverTurnListState extends State<SliverTurnList>
   Widget build(BuildContext context) {
     final spacing = widget.itemSpacing;
     final count = widget.itemCount;
-    final scope = TurnScrollScope.maybeOf(context);
+    final scope = _scope;
     return SeekingSliverList(
       key: _listKey,
       delegate: TurnChildDelegate(
@@ -189,7 +152,12 @@ class _SliverTurnListState extends State<SliverTurnList>
               itemId: id,
               onLayout: (id, extent, box) {
                 scope.onItemLayout(id, extent, box);
-                _recordExtent(id, extent);
+                _estimator.record(
+                  id,
+                  _indexHints[id],
+                  extent,
+                  itemId: widget.itemId,
+                );
               },
               onDetach: scope.onItemDetach,
               child: child,

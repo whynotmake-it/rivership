@@ -431,8 +431,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// the bottom all ask it. It is rebuilt (O(n)) when the item set changes and
   /// updated (O(log n)) on every measurement; see [TurnExtentEstimator].
   final _estimator = TurnExtentEstimator();
-  ({int count, Object? first, Object? last, double spacing, double header})?
-  _estimatorSignature;
 
   /// Currently attached inline section header boxes keyed by first item id.
   final _mountedSectionHeaders = <Object, RenderBox>{};
@@ -722,38 +720,18 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   /// Updates or marks the estimate stale when the item set (or what shapes an
   /// item's slot) changed.
-  void _syncEstimator() {
-    final count = widget.itemCount;
-    final next = (
-      count: count,
-      first: count == 0 ? null : widget.itemId(0),
-      last: count == 0 ? null : widget.itemId(count - 1),
-      spacing: widget.itemSpacing,
-      header: widget._isSectioned ? widget.sectionHeaderSpacing : -1.0,
-    );
-    final prev = _estimatorSignature;
-    if (prev == next) return;
-    _estimatorSignature = next;
-    if (prev != null &&
-        !_estimator.isStale &&
-        prev.count > 0 &&
-        count > prev.count &&
-        prev.spacing == next.spacing &&
-        prev.header == next.header &&
-        prev.first == next.first &&
-        widget.itemId(prev.count - 1) == prev.last &&
-        _centerMatchesEstimator(prev.count)) {
-      _estimator.append(
-        newCount: count,
-        itemId: widget.itemId,
-        extentOf: _extentOf,
-        headerExtentOf: _headerExtentOf,
-        isSectionStart: _isSectionStart,
-      );
-      return;
-    }
-    _estimator.markStale();
-  }
+  void _syncEstimator() => _estimator.sync(
+    count: widget.itemCount,
+    itemId: widget.itemId,
+    shape: (
+      widget.itemSpacing,
+      widget._isSectioned ? widget.sectionHeaderSpacing : -1.0,
+    ),
+    extentOf: _extentOf,
+    headerExtentOf: _headerExtentOf,
+    isSectionStart: _isSectionStart,
+    keepsPrefix: _centerMatchesEstimator,
+  );
 
   /// Records a measurement, or notices the item moved from where it was
   /// built (an insert or removal), which makes the estimate stale.
@@ -761,21 +739,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     Object id,
     double extent, {
     required bool isHeader,
-  }) {
-    if (_estimator.isStale) return;
-    final index = _indexHints[id];
-    if (index == null ||
-        index >= widget.itemCount ||
-        widget.itemId(index) != id) {
-      _estimator.markStale();
-      return;
-    }
-    if (isHeader) {
-      _estimator.setHeaderExtent(index, extent);
-    } else {
-      _estimator.setItemExtent(index, extent);
-    }
-  }
+  }) => _estimator.record(
+    id,
+    _indexHints[id],
+    extent,
+    itemId: widget.itemId,
+    isHeader: isHeader,
+  );
 
   @override
   bool canClearEntryExtent(Object id) =>
