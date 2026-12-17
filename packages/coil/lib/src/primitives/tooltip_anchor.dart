@@ -52,6 +52,12 @@ enum CoilTooltipFollow {
   ///
   /// Without a hovering pointer, the trigger's center.
   pointer,
+
+  /// Follows the hovering pointer on a spring, pulled toward the trigger's
+  /// center more strongly on small controls than on long edges.
+  ///
+  /// Without a hovering pointer or under reduced motion, stays centered.
+  magnetic,
 }
 
 /// The motion of a bubble's presence: in on `quick`, out on `quickExit`.
@@ -104,7 +110,7 @@ class CoilTooltipAnchor extends StatefulWidget {
     required this.child,
     super.key,
     this.side = CoilTooltipSide.top,
-    this.follow = CoilTooltipFollow.trigger,
+    this.follow = CoilTooltipFollow.magnetic,
     this.motion,
   }) : presence = null;
 
@@ -150,8 +156,7 @@ class CoilTooltipAnchor extends StatefulWidget {
 
   /// What the bubble lines up with along [child]'s edge.
   ///
-  /// Inside a [CoilTooltipAnchorGroup], the bubble lines up with the
-  /// trigger.
+  /// In a group, each trigger keeps its own follow behavior.
   final CoilTooltipFollow follow;
 
   /// Overrides the theme's motion tokens.
@@ -186,10 +191,8 @@ class _CoilTooltipAnchorState extends State<CoilTooltipAnchor>
   Timer? _delay;
   bool _shown = false;
 
-  /// The hovering pointer in [CoilTooltipAnchor.child]'s coordinates, for
-  /// [CoilTooltipFollow.pointer].
-  ///
-  /// Only the bubble's placement listens.
+  /// Sample even during the delay, so the bubble opens at the latest
+  /// position. Only the visible bubble's placement listens.
   final _pointer = ValueNotifier<Offset?>(null);
 
   /// The group showing this anchor's tooltip, if any.
@@ -292,7 +295,14 @@ class _CoilTooltipAnchorState extends State<CoilTooltipAnchor>
 
   void _onFocusChange(bool focused) {
     if (!focused) return _hide();
-    if (CoilInputModality.instance.value == CoilModality.keyboard) _show();
+    if (CoilInputModality.instance.value == CoilModality.keyboard) {
+      _showCentered();
+    }
+  }
+
+  void _showCentered() {
+    _pointer.value = null;
+    _show();
   }
 
   /// Escape hides a shown tooltip.
@@ -315,21 +325,16 @@ class _CoilTooltipAnchorState extends State<CoilTooltipAnchor>
     );
     final portal = AnchoredOverlayPortal(
       controller: _portal,
-      overlayChildBuilder: (context, info) => IgnorePointer(
-        child: _BubblePlacement(
-          anchor: MatrixUtils.transformRect(
-            info.childPaintTransform,
-            Offset.zero & info.childSize,
-          ),
-          side: widget.side,
-          pointer: switch (widget.follow) {
-            CoilTooltipFollow.trigger => null,
-            CoilTooltipFollow.pointer => (_pointer, info.childPaintTransform),
-          },
-          child: bubble,
-        ),
+      overlayChildBuilder: (context, info) => _Follow(
+        size: info.childSize,
+        transform: info.childPaintTransform,
+        side: widget.side,
+        pointer: _pointer,
+        follow: widget.follow,
+        motion: widget.motion,
+        child: bubble,
       ),
-      child: _tracked(widget.presence == null ? _trigger() : widget.child),
+      child: _trigger(),
     );
     final semanticLabel = widget.semanticLabel;
     if (semanticLabel == null) return portal;
@@ -355,33 +360,37 @@ class _CoilTooltipAnchorState extends State<CoilTooltipAnchor>
     );
   }
 
-  /// [child] with the hovering pointer tracked, for
-  /// [CoilTooltipFollow.pointer].
-  Widget _tracked(Widget child) => switch (widget.follow) {
-    CoilTooltipFollow.trigger => child,
-    CoilTooltipFollow.pointer => MouseRegion(
-      onEnter: (event) => _pointer.value = event.localPosition,
-      onHover: (event) => _pointer.value = event.localPosition,
-      child: child,
-    ),
-  };
-
   /// [CoilTooltipAnchor.child] with the pointer and long-press triggers.
   Widget _trigger() {
+    final controlled = widget.presence != null;
+    final tracks = widget.follow != CoilTooltipFollow.trigger;
+    if (controlled && !tracks) return widget.child;
+    final region = MouseRegion(
+      onEnter: (event) {
+        if (!CoilInputModality.canHover(event.kind)) return;
+        if (tracks) _pointer.value = event.localPosition;
+        if (!controlled) _showAfterDelay();
+      },
+      onHover: tracks ? (event) => _pointer.value = event.localPosition : null,
+      onExit: (_) {
+        // A closing bubble leaves where it was, not back at the center.
+        if (controlled) {
+          _pointer.value = null;
+        } else {
+          _hide();
+        }
+      },
+      child: widget.child,
+    );
+    if (controlled) return region;
     final android = CoilTheme.platformOf(context) == TargetPlatform.android;
     Widget trigger = Listener(
       onPointerDown: (_) => _hide(),
-      child: MouseRegion(
-        onEnter: (event) {
-          if (CoilInputModality.canHover(event.kind)) _showAfterDelay();
-        },
-        onExit: (_) => _hide(),
-        child: widget.child,
-      ),
+      child: region,
     );
     if (android) {
       trigger = GestureDetector(
-        onLongPressStart: (_) => _show(),
+        onLongPressStart: (_) => _showCentered(),
         onLongPressEnd: (_) => _hide(),
         onLongPressCancel: _hide,
         child: trigger,
@@ -445,9 +454,6 @@ class _CoilTooltipAnchorGroupState extends State<CoilTooltipAnchorGroup>
   /// instead of gliding from where it last was.
   int _session = 0;
 
-  CoilMotion get _tokens =>
-      CoilTheme.motionOf(context, override: widget.motion);
-
   @override
   void initState() {
     super.initState();
@@ -504,18 +510,6 @@ class _CoilTooltipAnchorGroupState extends State<CoilTooltipAnchorGroup>
       ..animateTo(0);
   }
 
-  /// The anchor's rect in the overlay, from the area's place in it.
-  Rect? _anchorRect(OverlayChildLayoutInfo info) {
-    final anchor = _anchor?.context.findRenderObject();
-    final area = _area.currentContext?.findRenderObject();
-    if (anchor is! RenderBox || area is! RenderBox || !anchor.attached) {
-      return null;
-    }
-    final transform = info.childPaintTransform.clone()
-      ..multiply(anchor.getTransformTo(area));
-    return MatrixUtils.transformRect(transform, Offset.zero & anchor.size);
-  }
-
   @override
   Widget build(BuildContext context) {
     final anchor = _anchor;
@@ -535,23 +529,25 @@ class _CoilTooltipAnchorGroupState extends State<CoilTooltipAnchorGroup>
     return AnchoredOverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context, info) {
-        final rect = _anchorRect(info);
-        if (rect == null || bubble == null) return const SizedBox.shrink();
-        return IgnorePointer(
-          child: MotionBuilder<Rect>(
-            key: ValueKey(_session),
-            value: rect,
-            converter: MotionConverter.rect,
-            motion: _tokens.quick,
-            // Laid out on the anchor it heads for; the glide is painted.
-            builder: (context, glide, child) => _BubblePlacement(
-              anchor: rect,
-              side: widget.side,
-              glide: glide,
-              child: child,
-            ),
-            child: bubble,
-          ),
+        if (anchor == null || !anchor.mounted || bubble == null) {
+          return const SizedBox.shrink();
+        }
+        final box = anchor.context.findRenderObject();
+        final area = _area.currentContext?.findRenderObject();
+        if (box is! RenderBox || area is! RenderBox || !box.attached) {
+          return const SizedBox.shrink();
+        }
+        return _Follow(
+          key: ValueKey(_session),
+          grouped: true,
+          size: box.size,
+          transform: info.childPaintTransform.clone()
+            ..multiply(box.getTransformTo(area)),
+          side: widget.side,
+          pointer: anchor._pointer,
+          follow: anchor.widget.follow,
+          motion: widget.motion,
+          child: bubble,
         );
       },
       child: _GroupScope(
@@ -571,17 +567,107 @@ class _GroupScope extends InheritedWidget {
   bool updateShouldNotify(_GroupScope oldWidget) => oldWidget.group != group;
 }
 
-/// Places the bubble on [side] of the trigger, or on the opposite side
-/// when there's no room, lined up with [pointer] when given.
+/// Hover storyboard:
 ///
-/// In a group, [glide] is where the bubble is on its way to [anchor]: the
-/// bubble is drawn there as if it were placed on that rect.
+///   Delay   Collect samples without running a spring.
+///   Reveal  Start at the latest sample; only the entrance slides.
+///   Follow  Retarget one quick spring, including across a toolbar.
+///   Rest    Drop the resampling layer. Exit without recentering.
+class _Follow extends StatelessWidget {
+  const _Follow({
+    required this.size,
+    required this.transform,
+    required this.side,
+    required this.pointer,
+    required this.follow,
+    required this.motion,
+    required this.child,
+    this.grouped = false,
+    super.key,
+  });
+
+  final Size size;
+  final Matrix4 transform;
+  final CoilTooltipSide side;
+  final ValueListenable<Offset?> pointer;
+  final CoilTooltipFollow follow;
+  final CoilMotion? motion;
+  final Widget child;
+  final bool grouped;
+
+  /// At this edge length the pointer and center have equal weight. On a
+  /// small icon the bubble leans just a few pixels; on a wide hit area it
+  /// can follow all the way across without straying far from the pointer.
+  static const _halfResponse = 64.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final anchor = MatrixUtils.transformRect(transform, Offset.zero & size);
+    final horizontal =
+        side == CoilTooltipSide.top || side == CoilTooltipSide.bottom;
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final magnetic = follow == CoilTooltipFollow.magnetic && !reduced;
+    final tracks = magnetic || follow == CoilTooltipFollow.pointer;
+    Widget place(Rect position, {bool moving = false}) => _BubblePlacement(
+      anchor: anchor,
+      side: side,
+      position: position,
+      moving: moving,
+      child: child,
+    );
+    if (!tracks && !grouped) return IgnorePointer(child: place(anchor));
+
+    final quick = CoilTheme.motionOf(context, override: motion).quick;
+    Rect shift(double distance) => anchor.shift(
+      horizontal ? Offset(distance, 0) : Offset(0, distance),
+    );
+    return IgnorePointer(
+      child: ValueListenableBuilder(
+        valueListenable: pointer,
+        builder: (context, local, _) {
+          var distance = 0.0;
+          if (tracks && local != null) {
+            final delta =
+                MatrixUtils.transformPoint(transform, local) - anchor.center;
+            final length = horizontal ? anchor.width : anchor.height;
+            distance = horizontal ? delta.dx : delta.dy;
+            if (magnetic) distance *= length / (length + _halfResponse);
+          }
+          if (grouped) {
+            // Same spring for a move within a button and a handoff. Two
+            // superimposed springs would kick on crossing a boundary.
+            final target = shift(distance);
+            return MotionBuilder<Rect>(
+              value: target,
+              converter: MotionConverter.rect,
+              active: !reduced && follow != CoilTooltipFollow.pointer,
+              motion: quick,
+              builder: (_, rect, _) => place(rect, moving: rect != target),
+            );
+          }
+          if (!magnetic) return place(shift(distance));
+          // Animate only the bias. A layout change still moves the whole
+          // bubble immediately with its anchor.
+          return SingleMotionBuilder(
+            value: distance,
+            motion: quick,
+            builder: (_, value, _) =>
+                place(shift(value), moving: value != distance),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Pick a side from the real [anchor], draw at [position]. Pointer motion
+/// never changes which side fits, even while the label is resizing.
 class _BubblePlacement extends SingleChildRenderObjectWidget {
   const _BubblePlacement({
     required this.anchor,
     required this.side,
-    this.pointer,
-    this.glide,
+    required this.position,
+    required this.moving,
     super.child,
   });
 
@@ -590,20 +676,16 @@ class _BubblePlacement extends SingleChildRenderObjectWidget {
 
   final CoilTooltipSide side;
 
-  /// The hovering pointer in the trigger's coordinates, and the trigger's
-  /// transform into the overlay.
-  final (ValueListenable<Offset?>, Matrix4)? pointer;
-
-  /// The rect the bubble is drawn on while it glides to [anchor].
-  final Rect? glide;
+  final Rect position;
+  final bool moving;
 
   @override
   _RenderBubblePlacement createRenderObject(BuildContext context) =>
       _RenderBubblePlacement(
         anchor: anchor,
         side: side,
-        pointer: pointer,
-        glide: glide,
+        position: position,
+        moving: moving,
         textDirection: Directionality.of(context),
         safeArea: MediaQuery.paddingOf(context),
       );
@@ -616,8 +698,8 @@ class _BubblePlacement extends SingleChildRenderObjectWidget {
     renderObject
       ..anchor = anchor
       ..side = side
-      ..pointer = pointer
-      ..glide = glide
+      ..position = position
+      ..moving = moving
       ..textDirection = Directionality.of(context)
       ..safeArea = MediaQuery.paddingOf(context);
   }
@@ -633,8 +715,8 @@ class _RenderBubblePlacement extends RenderBox
   _RenderBubblePlacement({
     required this._anchor,
     required this._side,
-    required this._pointer,
-    required this._glide,
+    required this._position,
+    required this._moving,
     required this._textDirection,
     required this._safeArea,
   });
@@ -654,7 +736,6 @@ class _RenderBubblePlacement extends RenderBox
   set anchor(Rect value) {
     if (value == _anchor) return;
     _anchor = value;
-    _updateGliding();
     markNeedsLayout();
   }
 
@@ -666,22 +747,20 @@ class _RenderBubblePlacement extends RenderBox
     markNeedsLayout();
   }
 
-  (ValueListenable<Offset?>, Matrix4)? get pointer => _pointer;
-  (ValueListenable<Offset?>, Matrix4)? _pointer;
-  set pointer((ValueListenable<Offset?>, Matrix4)? value) {
-    if (value == _pointer) return;
-    if (attached) _pointer?.$1.removeListener(markNeedsLayout);
-    _pointer = value;
-    if (attached) _pointer?.$1.addListener(markNeedsLayout);
-    markNeedsLayout();
+  Rect get position => _position;
+  Rect _position;
+  set position(Rect value) {
+    if (value == _position) return;
+    _position = value;
+    markNeedsPaint();
   }
 
-  Rect? get glide => _glide;
-  Rect? _glide;
-  set glide(Rect? value) {
-    if (value == _glide) return;
-    _glide = value;
-    _updateGliding();
+  bool get moving => _moving;
+  bool _moving;
+  set moving(bool value) {
+    if (value == _moving) return;
+    _moving = value;
+    markNeedsCompositingBitsUpdate();
     markNeedsPaint();
   }
 
@@ -701,39 +780,12 @@ class _RenderBubblePlacement extends RenderBox
     markNeedsLayout();
   }
 
-  Offset _childOffset = Offset.zero;
-
   /// Which way the bubble is from its trigger, picked in layout.
   AxisDirection get direction => _direction;
   AxisDirection _direction = AxisDirection.up;
 
-  /// Whether the bubble is mid-glide, so painted through a matrix filter.
-  bool _gliding = false;
-
-  bool get _shouldGlide => _glide != null && _glide != _anchor;
-
-  void _updateGliding() {
-    final gliding = _shouldGlide;
-    if (gliding == _gliding) return;
-    _gliding = gliding;
-    markNeedsCompositingBitsUpdate();
-  }
-
   @override
-  bool get alwaysNeedsCompositing => _gliding;
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _pointer?.$1.addListener(markNeedsLayout);
-    _gliding = _shouldGlide;
-  }
-
-  @override
-  void detach() {
-    _pointer?.$1.removeListener(markNeedsLayout);
-    super.detach();
-  }
+  bool get alwaysNeedsCompositing => _moving;
 
   @override
   bool get sizedByParent => true;
@@ -752,100 +804,86 @@ class _RenderBubblePlacement extends RenderBox
     };
   }
 
-  /// Whether a bubble of [bubble]'s size fits on [direction] of the anchor.
-  bool _fits(AxisDirection direction, Size bubble) {
-    const gap = CoilTooltipAnchor.gap;
-    final room = switch (direction) {
-      AxisDirection.up => _anchor.top - gap - _safeArea.top - _edge,
-      AxisDirection.down =>
-        size.height - _safeArea.bottom - _edge - _anchor.bottom - gap,
-      AxisDirection.left => _anchor.left - gap - _safeArea.left - _edge,
-      AxisDirection.right =>
-        size.width - _safeArea.right - _edge - _anchor.right - gap,
-    };
-    return room >=
-        switch (axisDirectionToAxis(direction)) {
-          Axis.vertical => bubble.height,
-          Axis.horizontal => bubble.width,
-        };
-  }
+  late Rect _bounds;
+
+  double _room(AxisDirection direction) => switch (direction) {
+    AxisDirection.up => _anchor.top - _bounds.top,
+    AxisDirection.down => _bounds.bottom - _anchor.bottom,
+    AxisDirection.left => _anchor.left - _bounds.left,
+    AxisDirection.right => _bounds.right - _anchor.right,
+  };
 
   @override
   void performLayout() {
     final child = this.child;
     if (child == null) return;
+    final insets = _safeArea + const EdgeInsets.all(_edge);
+    _bounds = insets.deflateRect(Offset.zero & size);
     child.layout(
-      BoxConstraints.loose(size).deflate(const EdgeInsets.all(_edge)),
+      BoxConstraints.loose(size).deflate(insets),
       parentUsesSize: true,
     );
     final preferred = _preferred;
-    _direction = _fits(preferred, child.size)
+    final opposite = flipAxisDirection(preferred);
+    final extent = axisDirectionToAxis(preferred) == Axis.vertical
+        ? child.size.height
+        : child.size.width;
+    // When neither fits, take the roomier side and keep the label on screen.
+    _direction =
+        _room(preferred) >= extent + CoilTooltipAnchor.gap ||
+            _room(preferred) >= _room(opposite)
         ? preferred
-        : flipAxisDirection(preferred);
-    _childOffset = _place(_anchor, pointer: _pointerInOverlay);
+        : opposite;
   }
 
-  /// The hovering pointer in the overlay, if the bubble follows it.
-  Offset? get _pointerInOverlay {
-    final (pointer, transform) = _pointer ?? (null, null);
-    final local = pointer?.value;
-    if (local == null || transform == null) return null;
-    return MatrixUtils.transformPoint(transform, local);
-  }
-
-  /// Where the bubble goes for [anchor] on the side picked in layout, lined
-  /// up with [pointer] if given, else with the anchor's center.
-  ///
-  /// It stays inside the overlay's edges and safe area.
-  Offset _place(Rect anchor, {Offset? pointer}) {
+  /// Clamp the painted position, not just the destination, so a moving or
+  /// growing bubble can't stray outside the safe area between frames.
+  Offset _place(Rect anchor) {
     final bubble = child!.size;
     const gap = CoilTooltipAnchor.gap;
-    final focus = pointer ?? anchor.center;
-    double within(double value, double min, double max) =>
-        value.clamp(min, math.max(min, max));
-    final x = within(
-      focus.dx - bubble.width / 2,
-      _edge + _safeArea.left,
-      size.width - _edge - _safeArea.right - bubble.width,
-    );
-    final y = within(
-      focus.dy - bubble.height / 2,
-      _edge + _safeArea.top,
-      size.height - _edge - _safeArea.bottom - bubble.height,
-    );
-    return switch (_direction) {
+    final x = anchor.center.dx - bubble.width / 2;
+    final y = anchor.center.dy - bubble.height / 2;
+    final origin = switch (_direction) {
       AxisDirection.up => Offset(x, anchor.top - gap - bubble.height),
       AxisDirection.down => Offset(x, anchor.bottom + gap),
       AxisDirection.left => Offset(anchor.left - gap - bubble.width, y),
       AxisDirection.right => Offset(anchor.right + gap, y),
     };
-  }
-
-  /// The glide's remaining way: how far the bubble is drawn from where it's
-  /// laid out.
-  Offset get _glideOffset {
-    final glide = _glide;
-    return glide == null || child == null
-        ? Offset.zero
-        : _place(glide) - _childOffset;
+    return Offset(
+      origin.dx.clamp(
+        _bounds.left,
+        math.max(_bounds.left, _bounds.right - bubble.width),
+      ),
+      origin.dy.clamp(
+        _bounds.top,
+        math.max(_bounds.top, _bounds.bottom - bubble.height),
+      ),
+    );
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    final origin = offset + _childOffset;
-    if (!_gliding) {
+    final at = _place(_position);
+    if (!_moving) {
       layer = null;
-      context.paintChild(child, origin);
+      context.paintChild(child, offset + at);
       return;
     }
-    layer = _pushTranslation(context, layer, _glideOffset, child, origin);
+    final origin = _place(_anchor);
+    layer = _pushTranslation(
+      context,
+      layer,
+      at - origin,
+      child,
+      offset + origin,
+    );
   }
 
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    final at = _childOffset + _glideOffset;
+    final at = _place(_position);
     transform.translateByDouble(at.dx, at.dy, 0, 1);
   }
 
@@ -854,7 +892,7 @@ class _RenderBubblePlacement extends RenderBox
     final child = this.child;
     if (child == null) return false;
     return result.addWithPaintOffset(
-      offset: _childOffset + _glideOffset,
+      offset: _place(_position),
       position: position,
       hitTest: (result, position) => child.hitTest(result, position: position),
     );
