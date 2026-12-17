@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:coil_cli/src/coil_source.dart';
+import 'package:coil_cli/src/dart_source.dart';
 import 'package:coil_cli/src/manifest.dart';
 import 'package:coil_cli/src/operations.dart';
 import 'package:coil_cli/src/transform.dart';
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 /// Runs `dart run coil_cli:eject` and returns the process exit code.
 Future<int> ejectCommand(
@@ -43,7 +45,7 @@ Future<int> ejectCommand(
     ..addOption(
       'into',
       help:
-          'Target directory for ejected components, relative to the app root. '
+          'Target directory inside lib/, relative to the app root. '
           'Defaults to the library path without .dart (e.g. lib/coil).',
     )
     ..addFlag(
@@ -117,15 +119,31 @@ Future<int> ejectCommand(
       '${manifest.components[name]!.path}.',
     );
   }
+  final file = File(p.join(root, 'pubspec.yaml'));
+  final pubspec = loadYaml(file.readAsStringSync()) as YamlMap;
   final library = manifest.library!.replaceFirst(
     'lib/',
-    'package:${_appName(root)}/',
+    'package:${pubspec['name']}/',
   );
   o.writeln(
     'Import $library '
     'instead of package:coil/coil.dart. Commit ${Manifest.path} and '
     '.coil/base/: they are the merge base for dart run coil_cli:update.',
   );
+  // Once copied into lib/, these imports are direct dependencies of the app.
+  final dependencies = pubspec['dependencies'] as YamlMap?;
+  final missing = <String>{
+    for (final name in ejected)
+      for (final file in coil.component(name).files)
+        for (final (_, uri) in directiveUris(coil.unit(file)))
+          if (uri.startsWith('package:')) Uri.parse(uri).pathSegments.first,
+  }..removeAll(dependencies?.keys ?? const []);
+  if (missing.isNotEmpty) {
+    o.writeln(
+      'Declare the packages imported by your copies as direct dependencies:\n'
+      '  flutter pub add ${(missing.toList()..sort()).join(' ')}',
+    );
+  }
   return 0;
 });
 
@@ -167,9 +185,13 @@ Future<int> updateCommand(
     return 0;
   }
   final coil = await resolveCoil(root);
+  final ejected = Manifest.read(root).components;
   final names = args.rest.isEmpty
-      ? Manifest.read(root).components.keys.toList()
-      : args.rest;
+      ? ejected.keys
+      : {
+          for (final name in args.rest)
+            if (ejected.containsKey(name)) name else coil.component(name).name,
+        };
   if (names.isEmpty) {
     o.writeln('Nothing is ejected.');
     return 0;
@@ -232,14 +254,6 @@ Future<CoilSource> resolveCoil(String appRoot) async {
     );
   }
   return CoilSource(p.fromUri(coil.root));
-}
-
-String _appName(String appRoot) {
-  final match = RegExp(
-    r'^name:\s*(\S+)',
-    multiLine: true,
-  ).firstMatch(File(p.join(appRoot, 'pubspec.yaml')).readAsStringSync());
-  return match?.group(1) ?? 'your_app';
 }
 
 Future<int> _run(StringSink out, Future<int> Function() body) async {

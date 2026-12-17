@@ -23,6 +23,8 @@ dart run coil_cli:update                       # Three-way merge upstream update
 - **Updating:** Runs `git merge-file` per file against the original snapshots saved in `.coil/base/`, applying your naming rules to the new upstream version before merging. Any conflicts receive standard git conflict markers and preserve their previous base snapshot. Requires `git` on your `PATH`.
 - **Manifest:** `.coil/ejected.yaml` tracks the Coil version, rename rules, and ejected paths. Commit both `.coil/ejected.yaml` and `.coil/base/` to version control.
 
+Declare any missing direct dependencies the CLI prints after ejection. Use `update` to keep local work. `eject --force` replaces previously ejected files, **discarding edits to those files**; it does not take ownership of an existing app library or unrelated files you added. Choose `--library ui` on first eject if `lib/coil.dart` is taken.
+
 `coil_cli` locates Coil through your app's package config, so it always matches the Coil version your app resolved. See Coil's [`SKILL.md`](https://github.com/whynotmake-it/rivership/blob/main/packages/coil/SKILL.md) for the full workflow.
 
 ## Testing ejected components
