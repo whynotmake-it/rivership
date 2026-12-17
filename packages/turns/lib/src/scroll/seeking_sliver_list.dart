@@ -68,11 +68,13 @@ class SeekingSliverList extends SliverList {
 ///   the end lays out the last child first, ending at the scroll extent the
 ///   list last reported, so a view that scrolls to its end lands on it
 ///   exactly, not short of it or past it.
-/// - **The start of the list is exact before it is in reach.** Children
-///   placed by an estimate carry its error. Once the offset comes within a
-///   viewport of the start, the list lays out every child up to the first,
-///   puts it at zero, and corrects the scroll offset by the error: what is
-///   on screen stays where it is, and the start is off screen when it moves.
+/// - **The start of the list is exact before it is in reach.** Until the
+///   first child is laid out, where the others are is an estimate, and
+///   carries its error. Once the offset comes within a viewport of the
+///   start, the list lays out every child up to the first and puts it at
+///   zero. The row held moves with the rest, and the scroll offset with it:
+///   what is on screen stays where it is, and the start is off screen when
+///   it moves.
 @internal
 class RenderSeekingSliverList extends RenderSliverList {
   /// Creates the render object.
@@ -88,9 +90,6 @@ class RenderSeekingSliverList extends RenderSliverList {
   // A rebuild hands each index's old offset to its new occupant. Keep the
   // offsets of the actual rows until layout, before Flutter remaps the keys.
   Map<RenderBox, double?>? _beforeRebuild;
-
-  /// The row a correction was just made for.
-  RenderBox? _held;
 
   void _rememberOffsets() {
     _beforeRebuild ??= {
@@ -118,8 +117,6 @@ class RenderSeekingSliverList extends RenderSliverList {
   void performLayout() {
     final previous = _beforeRebuild;
     _beforeRebuild = null;
-    final again = _held;
-    _held = null;
     if (firstChild == null) {
       super.performLayout();
       return;
@@ -150,24 +147,19 @@ class RenderSeekingSliverList extends RenderSliverList {
       held = firstChild;
       if (held != null) heldTop = _topOf(held, childScrollOffset(held)!);
     } else {
-      // The pass after a correction holds the same row: by now it is where
-      // it was put.
-      held = again != null && again.parent == this && previous == null
-          ? again
-          : _rowToHold(previous);
+      held = _rowToHold(previous);
       if (held != null) {
         heldTop = _topOf(
           held,
           previous == null ? childScrollOffset(held)! : previous[held]!,
         );
       }
-      if (held != null || previous != null) _settle(held);
+      _settle(held);
     }
     if (firstChild != null) _walkToStart(start);
     if (held != null) {
       final shift = _topOf(held, childScrollOffset(held)!) - heldTop;
       if (shift.abs() > precisionErrorTolerance) {
-        _held = held;
         geometry = SliverGeometry(scrollOffsetCorrection: shift);
         return;
       }
@@ -192,12 +184,8 @@ class RenderSeekingSliverList extends RenderSliverList {
   /// The row to hold where it is on screen, picked from where the rows were
   /// before this layout.
   ///
-  /// With a reading line, that is the row [TurnHold] describes. Without one
-  /// it is the first row to reach into the viewport: only what changes off
-  /// screen is made up for.
-  RenderBox? _rowToHold(
-    Map<RenderBox, double?>? previous,
-  ) {
+  /// That is the row [TurnHold] describes, when it is one of this list's.
+  RenderBox? _rowToHold(Map<RenderBox, double?>? previous) {
     final constraints = this.constraints;
     if (constraints.remainingPaintExtent == 0) return null;
     final edge = constraints.scrollOffset;
@@ -220,18 +208,7 @@ class RenderSeekingSliverList extends RenderSliverList {
       return row;
     }
 
-    if (hold == null) {
-      if (edge == 0) return null;
-      for (var child = firstChild; child != null; child = childAfter(child)) {
-        final offset = was(child);
-        if (offset != null &&
-            child.hasSize &&
-            offset + paintExtentOf(child) > edge) {
-          return child;
-        }
-      }
-      return null;
-    }
+    if (hold == null) return null;
 
     // Where the viewport starts for this list, and so where a row is on
     // screen. The line is this list's to hold when it is past where the

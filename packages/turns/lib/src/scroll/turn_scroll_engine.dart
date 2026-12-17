@@ -507,12 +507,12 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     if (fromBottom != null && fromBottom <= bottomTolerance) {
       return (top: top, bottom: bottom, line: bottom, item: null);
     }
-    final readingAt = widgetHoldReadingAt;
-    if (readingAt == null) return null;
+    // With no reading line, only what changes off screen is made up for:
+    // the line is the top edge.
     return (
       top: top,
       bottom: bottom,
-      line: top + readingAt * (bottom - top),
+      line: top + (widgetHoldReadingAt ?? 0) * (bottom - top),
       item: switch (navigationTarget) {
         final target? => mountedBoxFor(target),
         null => null,

@@ -37,6 +37,7 @@ class _Frame {
     this.hi, {
     required this.above,
     required this.below,
+    required this.animating,
   }) : rows = world.onScreen(),
        fromTop = world.fromTop,
        fromBottom = world.fromBottom;
@@ -52,6 +53,9 @@ class _Frame {
   /// Whether anything changed above or below the screen so far.
   final bool above;
   final bool below;
+
+  /// Whether the animation the scroll started is still running.
+  final bool animating;
 }
 
 class _Trace {
@@ -63,6 +67,8 @@ class _Trace {
   late World world;
   late _Motion motion;
   int? target;
+  bool animating = false;
+  Rect? landedTarget;
 }
 
 /// Scrolls a thread in one of the ways a thread is scrolled, from somewhere
@@ -113,12 +119,15 @@ Future<_Trace> _scroll(
     case _Motion.animateTo:
       final to = (position.pixels + direction * (200 + script.nextInt(2500)))
           .clamp(position.minScrollExtent, position.maxScrollExtent);
-      // Runs for as long as the frames below.
-      // ignore: discarded_futures
-      world.controller.animateTo(
-        to,
-        duration: Duration(milliseconds: 250 + script.nextInt(600)),
-        curve: Curves.easeInOut,
+      trace.animating = true;
+      unawaited(
+        world.controller
+            .animateTo(
+              to,
+              duration: Duration(milliseconds: 250 + script.nextInt(600)),
+              curve: Curves.easeInOut,
+            )
+            .whenComplete(() => trace.animating = false),
       );
     case _Motion.scrollTo:
       final base = world.ids.where((id) => id < 100000).toList();
@@ -178,7 +187,16 @@ Future<_Trace> _scroll(
     }
     await tester.pump(frame);
     trace.error ??= tester.takeException();
-    trace.frames.add(_Frame(world, lo, hi, above: above, below: below));
+    trace.frames.add(
+      _Frame(
+        world,
+        lo,
+        hi,
+        above: above,
+        below: below,
+        animating: trace.animating,
+      ),
+    );
   }
   await finger?.up();
   try {
@@ -189,6 +207,11 @@ Future<_Trace> _scroll(
   trace
     ..error ??= tester.takeException()
     ..landed = world.onScreen()
+    // A row with no height is on no screen, and still somewhere.
+    ..landedTarget = switch (trace.target) {
+      final target? => world.rectOf(target),
+      null => null,
+    }
     ..fromTop = world.fromTop
     ..fromBottom = world.fromBottom;
   // Leave nothing of this thread for the next one of the same test.
@@ -245,7 +268,7 @@ void main() {
           // lands that is promised.
           final target = actual.target!;
           final wanted = control.landed[target];
-          final landed = actual.landed[target];
+          final landed = actual.landedTarget;
           final atEdge = [control, actual].any(
             (t) => t.fromTop < 1 || t.fromBottom < 1,
           );
@@ -264,6 +287,12 @@ void main() {
           final reachedTop = a.fromTop < 1 || c.fromTop < 1;
           final reachedBottom = a.fromBottom < 1 || c.fromBottom < 1;
           if ((a.above && reachedTop) || (a.below && reachedBottom)) break;
+          // Where the view goes once the animation is over is the view's
+          // business: back to a bottom it follows, say.
+          if (actual.motion == _Motion.animateTo &&
+              !(a.animating && c.animating)) {
+            break;
+          }
           for (final MapEntry(key: id, value: wanted) in c.rows.entries) {
             final row = a.rows[id];
             if (id < a.lo || id > a.hi || id >= 100000) continue;
@@ -364,43 +393,37 @@ void main() {
 
             final before = world.onScreen();
             final atBottom = world.fromBottom <= 0.5;
-            final line = switch (config.holdReadingAt) {
-              null => null,
-              final at => (at * viewport.height).clamp(
-                1.0,
-                viewport.height - 1,
-              ),
-            };
+            // With no reading line, it is the top edge.
+            final line = ((config.holdReadingAt ?? 0) * viewport.height).clamp(
+              1.0,
+              viewport.height - 1,
+            );
             // The row at the line, of those that start on screen: the one
             // across it, or else the nearest. Only when none starts on
             // screen, the one that covers it. None when that is a close call.
             int? reading;
-            if (line != null) {
-              var nearest = double.infinity;
-              var runnerUp = double.infinity;
-              for (final MapEntry(key: id, value: row) in before.entries) {
-                if (row.top < 0) continue;
-                final distance = row.top > line
-                    ? row.top - line
-                    : row.bottom > line
-                    ? 0.0
-                    : line - row.bottom;
-                if (distance < nearest) {
-                  runnerUp = nearest;
-                  nearest = distance;
-                  reading = id;
-                } else if (distance < runnerUp) {
-                  runnerUp = distance;
-                }
+            var nearest = double.infinity;
+            var runnerUp = double.infinity;
+            for (final MapEntry(key: id, value: row) in before.entries) {
+              if (row.top < 0) continue;
+              final distance = row.top > line
+                  ? row.top - line
+                  : row.bottom > line
+                  ? 0.0
+                  : line - row.bottom;
+              if (distance < nearest) {
+                runnerUp = nearest;
+                nearest = distance;
+                reading = id;
+              } else if (distance < runnerUp) {
+                runnerUp = distance;
               }
-              // Rows are held with the spacing below them.
-              if (runnerUp - nearest < 2 + config.spacing) reading = null;
-              if (before.length == 1) reading = before.keys.single;
             }
+            // Rows are held with the spacing below them.
+            if (runnerUp - nearest < 2 + config.spacing) reading = null;
+            if (before.length == 1) reading = before.keys.single;
             // A row the thread flew to is what the reader is looking at.
-            if (line != null &&
-                flewTo != null &&
-                world.rectOf(flewTo) != null) {
+            if (flewTo != null && world.rectOf(flewTo) != null) {
               reading = flewTo;
             }
             final readingWas = reading == null ? null : world.rectOf(reading);
