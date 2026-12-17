@@ -1,3 +1,8 @@
+## 0.1.0-dev.7
+
+ - **FIX**(coil_cli): retain removed ejections and reject conflicting exports before writes.
+ - **FIX**(coil_cli): protect local files during ejection and validate renames.
+
 ## 0.1.0-dev.6
 
  - Update a dependency to the latest release.

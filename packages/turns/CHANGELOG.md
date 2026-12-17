@@ -1,3 +1,8 @@
+## 0.1.1+1
+
+ - **FIX**(turns): hold the reading position through every layout (#482).
+ - **FIX**(turns): compose the demo prompt fields from Coil multiline inputs.
+
 ## 0.1.1
 
  - **PERF**(turns): lay out about one screen a frame however far a frame scrolls (#467).
