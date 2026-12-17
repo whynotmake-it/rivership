@@ -25,7 +25,7 @@ Widget foldComposer(
   final lineHeight = scaled.lineHeight.ceilToDouble();
   final inset = math.max<double>(0, (shape.target - lineHeight) / 2);
 
-  Widget row(BuildContext context, Widget? field) =>
+  Widget row(Widget field) =>
       // #docregion layout
       CoilFoldingRow(
         spacing: 4,
@@ -36,7 +36,7 @@ Widget foldComposer(
         expandedTrailing: actions(expanded: true),
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: inset),
-          child: CoilScrollEdgeFade(extent: lineHeight, child: field!),
+          child: CoilScrollEdgeFade(extent: lineHeight, child: field),
         ),
       );
   // #enddocregion layout
@@ -79,11 +79,7 @@ Widget foldComposer(
                 transform: (theme) => theme.withComponentStyle(
                   CoilButtonStyle(radius: shape.control),
                 ),
-                child: ListenableBuilder(
-                  listenable: draft,
-                  builder: row,
-                  child: Semantics(label: 'Message', child: field),
-                ),
+                child: row(Semantics(label: 'Message', child: field)),
               ),
             ],
           ),
@@ -128,9 +124,29 @@ Widget composerActions({
   required ValueChanged<String> onModelChanged,
   required String label,
   required Widget icon,
-  required VoidCallback? onPressed,
+  required TextEditingController draft,
+  required bool hasFiles,
+  required VoidCallback onPressed,
 }) => LayoutBuilder(
   builder: (context, room) {
+    Widget button(VoidCallback? submit) =>
+        expanded && room.maxWidth >= 16 * _em(context)
+        ? CoilButton(
+            size: CoilSize.compact,
+            trailing: icon,
+            onPressed: submit,
+            child: Text(label),
+          )
+        : CoilButton.icon(
+            size: CoilSize.compact,
+            icon: icon,
+            semanticLabel: label,
+            onPressed: submit,
+          );
+    // Typing and selection changes only switch the enabled state. Keep
+    // both configurations outside the listener, not two mounted buttons.
+    final enabled = button(onPressed);
+    final disabled = button(null);
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 4,
@@ -138,20 +154,11 @@ Widget composerActions({
         Flexible(
           child: choiceMenu(model, models, onModelChanged, inline: !expanded),
         ),
-        if (expanded && room.maxWidth >= 16 * _em(context))
-          CoilButton(
-            size: CoilSize.compact,
-            trailing: icon,
-            onPressed: onPressed,
-            child: Text(label),
-          )
-        else
-          CoilButton.icon(
-            size: CoilSize.compact,
-            icon: icon,
-            semanticLabel: label,
-            onPressed: onPressed,
-          ),
+        ListenableBuilder(
+          listenable: draft,
+          builder: (_, _) =>
+              hasFiles || draft.text.trim().isNotEmpty ? enabled : disabled,
+        ),
       ],
     );
   },
@@ -249,11 +256,9 @@ class ComposerRecipeState extends State<ComposerRecipe> {
   String model = models.first;
   bool attached = false;
 
-  bool get canSend => attached || draft.text.trim().isNotEmpty;
-
   void send() {
-    if (!canSend) return;
     final text = draft.text.trim();
+    if (!attached && text.isEmpty) return;
     setState(() {
       messages.add(
         CoilChatMessage(
@@ -318,7 +323,9 @@ class ComposerRecipeState extends State<ComposerRecipe> {
         onModelChanged: (value) => setState(() => model = value),
         label: 'Send',
         icon: const CoilIcon(CoilIconRole.send),
-        onPressed: canSend ? send : null,
+        draft: draft,
+        hasFiles: attached,
+        onPressed: send,
       ),
     ),
   );

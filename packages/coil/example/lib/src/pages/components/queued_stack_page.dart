@@ -179,6 +179,7 @@ class _ChatState extends State<_Chat> {
   var _paused = true;
   Timer? _thinkingTimer;
   Timer? _streamTimer;
+  Timer? _drainTimer;
 
   @override
   void initState() {
@@ -198,6 +199,7 @@ class _ChatState extends State<_Chat> {
   }
 
   void _cancelTimers() {
+    _drainTimer?.cancel();
     _thinkingTimer?.cancel();
     _thinkingTimer = null;
     _streamTimer?.cancel();
@@ -334,6 +336,7 @@ class _ChatState extends State<_Chat> {
   }
 
   void _send(ChatDraft draft) {
+    _drainTimer?.cancel();
     final attached = draft.files;
     final prompt = draft.text.isEmpty
         ? attached.map((file) => file.name).join(', ')
@@ -508,17 +511,13 @@ class _ChatState extends State<_Chat> {
   }
 
   void _drainNextQueued() {
+    _drainTimer?.cancel();
     if (_queue.isEmpty) return;
-    late final Timer timer;
-    timer = Timer(const Duration(milliseconds: 650), () {
-      _timers.remove(timer);
-      if (!mounted || _replying || _queue.isEmpty) return;
-      _resumeQueue();
-    });
-    _timers.add(timer);
+    _drainTimer = Timer(const Duration(milliseconds: 650), _resumeQueue);
   }
 
   void _stop() {
+    _drainTimer?.cancel();
     _thinkingTimer?.cancel();
     _thinkingTimer = null;
     _streamTimer?.cancel();
@@ -547,6 +546,7 @@ class _ChatState extends State<_Chat> {
   }
 
   void _resumeQueue() {
+    if (_replying || _queue.isEmpty) return;
     final next = _queue.first;
     _queue = _queue.sublist(1);
     _send(next);
@@ -644,7 +644,10 @@ class _ChatState extends State<_Chat> {
                     child: ChatQueue(
                       draft: _composer,
                       messages: _queue,
-                      onChanged: (queue) => setState(() => _queue = queue),
+                      onChanged: (queue) {
+                        _drainTimer?.cancel();
+                        setState(() => _queue = queue);
+                      },
                       // TurnScrollView reads the bottom MediaQuery padding
                       // CoilQueuedStack injects so the last message always
                       // stays clear of the folded pile.

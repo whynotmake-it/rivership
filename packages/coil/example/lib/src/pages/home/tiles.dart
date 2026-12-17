@@ -326,6 +326,7 @@ class _AgentTileState extends State<AgentTile> {
   String? _streamingMessageId;
   Timer? _thinkingTimer;
   Timer? _streamTimer;
+  Timer? _drainTimer;
 
   bool get _isStreaming => _streamingMessageId != null;
 
@@ -341,6 +342,7 @@ class _AgentTileState extends State<AgentTile> {
 
   @override
   void dispose() {
+    _drainTimer?.cancel();
     _thinkingTimer?.cancel();
     _streamTimer?.cancel();
     for (final timer in _timers) {
@@ -384,6 +386,7 @@ class _AgentTileState extends State<AgentTile> {
     required String reply,
     int chunkSize = 8,
   }) {
+    _drainTimer?.cancel();
     if (_isStreaming) {
       _stopStreaming();
     }
@@ -499,18 +502,14 @@ class _AgentTileState extends State<AgentTile> {
         timer.cancel();
         _streamTimer = null;
         if (_queue.isNotEmpty) {
-          late final Timer nextTimer;
-          nextTimer = Timer(const Duration(milliseconds: 700), () {
-            _timers.remove(nextTimer);
-            if (mounted && !_isStreaming) _resumeQueue();
-          });
-          _timers.add(nextTimer);
+          _drainTimer = Timer(const Duration(milliseconds: 700), _resumeQueue);
         }
       }
     });
   }
 
   void _stopStreaming({bool drainQueue = false}) {
+    _drainTimer?.cancel();
     _thinkingTimer?.cancel();
     _thinkingTimer = null;
     _streamTimer?.cancel();
@@ -767,7 +766,10 @@ class _AgentTileState extends State<AgentTile> {
               child: ChatQueue(
                 draft: _composer,
                 messages: _queue,
-                onChanged: (queue) => setState(() => _queue = queue),
+                onChanged: (queue) {
+                  _drainTimer?.cancel();
+                  setState(() => _queue = queue);
+                },
                 child: Stack(
                   children: [
                     CoilScrollArea(
