@@ -93,7 +93,20 @@ class NotesSection extends StatelessWidget {
 /// The few lines of code that make a page's hero, in a quiet code block
 /// with a copy button. Lines don't wrap; a long one scrolls sideways.
 class UsageSnippet extends StatefulWidget {
-  const UsageSnippet({required this.code, super.key});
+  const UsageSnippet({
+    required this.code,
+    this.header,
+    this.description,
+    this.maxHeight,
+    super.key,
+  });
+
+  /// A selector for examples with more than one excerpt.
+  final Widget? header;
+  final String? description;
+
+  /// Scroll longer examples without pushing the preview off the page.
+  final double? maxHeight;
 
   /// Dart, formatted as `dart format` would.
   final String code;
@@ -131,23 +144,46 @@ class _UsageSnippetState extends State<UsageSnippet> {
       ],
       fontVariations: const [FontVariation('wght', 420)],
     );
+    final lines = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Text(widget.code.trim(), style: code),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
             Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'Usage',
-                  style: text.subtitle.copyWith(fontWeight: text.emphasis),
+              child:
+                  widget.header ??
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Usage',
+                      style: text.subtitle.copyWith(fontWeight: text.emphasis),
+                    ),
+                  ),
+            ),
+            CoilTooltip(
+              message: const Text('Copy code'),
+              child: CoilButton.icon(
+                variant: CoilButtonVariant.ghost,
+                size: CoilSize.compact,
+                semanticLabel: 'Copy code',
+                icon: CoilCopyGlyph.listening(controller: _copy),
+                onPressed: () => unawaited(
+                  _copy.copy(widget.code.trim(), context: context),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 6),
+        if (widget.description case final description?) ...[
+          Text(description, style: text.muted.caption),
+          const SizedBox(height: 12),
+        ],
         DecoratedBox(
           decoration: ShapeDecoration(
             color: colors.fill,
@@ -156,34 +192,22 @@ class _UsageSnippetState extends State<UsageSnippet> {
               side: BorderSide(color: colors.border),
             ),
           ),
-          child: Stack(
-            children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 56, 14),
-                child: Directionality(
-                  // Code reads left to right, also in an RTL preview.
-                  textDirection: TextDirection.ltr,
-                  child: Text(widget.code.trim(), style: code),
-                ),
-              ),
-              PositionedDirectional(
-                top: 6,
-                end: 6,
-                child: CoilTooltip(
-                  message: const Text('Copy code'),
-                  child: CoilButton.icon(
-                    variant: CoilButtonVariant.ghost,
-                    size: CoilSize.compact,
-                    semanticLabel: 'Copy code',
-                    icon: CoilCopyGlyph.listening(controller: _copy),
-                    onPressed: () => unawaited(
-                      _copy.copy(widget.code.trim(), context: context),
+          // Start each line at the left edge, even in an RTL preview.
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: widget.maxHeight == null
+                ? lines
+                : ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: widget.maxHeight!),
+                    child: CoilScrollArea(
+                      child: SingleChildScrollView(
+                        child: CoilScrollArea(
+                          axis: Axis.horizontal,
+                          child: lines,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-            ],
           ),
         ),
       ],

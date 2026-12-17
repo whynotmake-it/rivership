@@ -29,6 +29,7 @@ class _FileThumbnailPageState extends State<FileThumbnailPage> {
   var _dimension = 72.0;
   var _image = true;
   var _removable = true;
+  final _removed = <DemoFile>{};
 
   @override
   Widget build(BuildContext context) => CatalogPage(
@@ -43,6 +44,7 @@ CoilFileThumbnail(
   name: 'dunes.jpg',
   image: const AssetImage('assets/images/dunes.jpg'),
   dimension: 72,
+  removeLabel: 'Remove dunes.jpg',
   onRemove: () => setState(() => files.remove(file)),
 )''',
     notes: const [
@@ -52,14 +54,14 @@ CoilFileThumbnail(
             'although it is drawn small it keeps a 44 px hit target.',
       ),
       CatalogNote(
-        'Motion',
-        'The tile animates nothing by itself; once the image has loaded it '
-            'fades in smoothly over the file type.',
+        'Keyboard',
+        'Tab to the remove button, then press Enter or Space to remove '
+            'the attachment.',
       ),
       CatalogNote(
         'Accessibility',
-        'A tile with an image is labeled with the file’s name, and one that '
-            'is still waiting for its image announces "Loading preview".',
+        'The tile keeps the file name as its label, even while loading. '
+            'Include the file name in removeLabel so each action is distinct.',
       ),
       CatalogNote(
         "Do / Don't",
@@ -94,12 +96,20 @@ CoilFileThumbnail(
         ),
         child: DemoWrap(
           children: [
-            for (final file in demoFiles)
-              CoilFileThumbnail(
-                name: file.name,
+            for (final file in demoFiles.where((f) => !_removed.contains(f)))
+              demoThumbnail(
+                file,
                 dimension: _dimension,
-                image: _image ? file.image : null,
-                onRemove: _removable ? () {} : null,
+                showImage: _image,
+                onRemove: _removable
+                    ? () => setState(() => _removed.add(file))
+                    : null,
+              ),
+            if (_removed.isNotEmpty)
+              CoilButton(
+                variant: CoilButtonVariant.ghost,
+                onPressed: () => setState(_removed.clear),
+                child: const Text('Restore files'),
               ),
           ],
         ),
@@ -107,8 +117,7 @@ CoilFileThumbnail(
       const DemoSection(
         title: 'Still loading',
         description:
-            'Until the image arrives the tile keeps showing the file type '
-            'next to a spinner.',
+            'Until the image arrives the tile keeps showing the file type.',
         child: DemoWrap(
           children: [
             CoilFileThumbnail(

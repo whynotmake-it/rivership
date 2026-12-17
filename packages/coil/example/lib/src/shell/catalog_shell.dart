@@ -1,19 +1,18 @@
-import 'dart:math' as math;
-
 import 'package:auto_route/auto_route.dart';
 import 'package:coil/coil.dart';
 import 'package:coil_example/src/shell/navigation.dart';
 import 'package:coil_example/src/shell/phone_frame.dart';
+import 'package:coil_example/src/shell/preset_chooser.dart';
 import 'package:coil_example/src/shell/preview_settings.dart';
 import 'package:coil_example/src/shell/settings.dart';
 import 'package:coil_example/src/widgets/icons.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
-/// Below this window width the catalog is on a phone (or in a phone-sized
-/// window): no top bar and no device frame, just the catalog on the touch
-/// tier, full screen.
+/// A narrow window or a phone in either orientation gets the full-screen
+/// catalog without the desktop preview controls.
 const catalogPhoneBreakpoint = 600.0;
 
 /// The catalog: its settings, the top bar with the desktop ↔ mobile toggle,
@@ -37,9 +36,6 @@ class CatalogShell extends StatefulWidget {
 class _CatalogShellState extends State<CatalogShell> {
   CatalogSettings? _ownSettings;
 
-  /// Keeps the pages (their navigator, scroll positions, open sidebar
-  /// groups, typed text) alive as they move into and out of the frame.
-  final _contentKey = GlobalKey(debugLabel: 'catalog content');
   final _chromeNavigator = GlobalKey<NavigatorState>(
     debugLabel: 'catalog chrome',
   );
@@ -59,13 +55,10 @@ class _CatalogShellState extends State<CatalogShell> {
 
   @override
   Widget build(BuildContext context) {
-    final content = KeyedSubtree(
-      key: _contentKey,
-      child: AutoRouter(
-        builder: (context, navigator) => CatalogNavigation(
-          router: AutoRouter.of(context),
-          child: navigator,
-        ),
+    final content = AutoRouter(
+      builder: (context, navigator) => CatalogNavigation(
+        router: AutoRouter.of(context),
+        child: navigator,
       ),
     );
     // The top bar's own overlays (the preview settings) open on a
@@ -73,7 +66,7 @@ class _CatalogShellState extends State<CatalogShell> {
     // device frame.
     Widget chrome = Navigator(
       key: _chromeNavigator,
-      pages: [_ChromePage(child: CatalogFrame(content: content))],
+      pages: [_ChromePage(child: content)],
       onDidRemovePage: (_) {},
     );
     if (Router.maybeOf(context)?.backButtonDispatcher != null) {
@@ -190,6 +183,7 @@ class CatalogHomeLink extends StatelessWidget {
       child: Semantics(
         link: true,
         label: label,
+        onTap: onHome,
         excludeSemantics: true,
         child: CoilInteraction(
           onPressed: onHome,
@@ -243,6 +237,35 @@ class CatalogChrome extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<CatalogChrome>()?.hasTopBar ??
       false;
 
+  /// Only the Mac window's own chrome recedes, never a device inside it.
+  /// Keep the full selection in high contrast, even on an inactive window.
+  static CoilColorRole? inactiveSelectionOf(BuildContext context) {
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.macOS ||
+        CoilTheme.platformOf(context) != TargetPlatform.macOS ||
+        !hasTopBarOf(context) ||
+        MediaQuery.highContrastOf(context) ||
+        CoilWindowScope.activeOf(context)) {
+      return null;
+    }
+    final colors = CoilTheme.of(context).colors;
+    return CoilColorRole(
+      fill: colors.hover,
+      hover: colors.hover,
+      pressed: colors.pressed,
+      on: colors.foreground,
+      onMuted: colors.mutedForeground,
+    );
+  }
+
+  /// The phone shell also runs inside the desktop's phone previews.
+  static bool isPhoneOf(BuildContext context) {
+    if (!hasTopBarOf(context)) return true;
+    final settings = CatalogSettingsScope.of(context);
+    return settings.viewport == CatalogViewport.mobile &&
+        settings.device.isPhone;
+  }
+
   @override
   bool updateShouldNotify(CatalogChrome oldWidget) =>
       hasTopBar != oldWidget.hasTopBar;
@@ -260,7 +283,11 @@ class CatalogFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = CatalogSettingsScope.of(context);
-    if (MediaQuery.sizeOf(context).width < catalogPhoneBreakpoint) {
+    final window = MediaQuery.sizeOf(context);
+    final touch =
+        CoilTier.forPlatform(CoilTheme.platformOf(context)) == CoilTier.touch;
+    if (window.width < catalogPhoneBreakpoint ||
+        (touch && window.shortestSide < catalogPhoneBreakpoint)) {
       return CatalogChrome(
         hasTopBar: false,
         child: CoilAdaptiveScope(
@@ -311,6 +338,10 @@ class CatalogTopBar extends StatelessWidget {
     final framed = settings.viewport == CatalogViewport.mobile;
     final dark = CoilTheme.of(context).brightness == Brightness.dark;
     final gap = CoilTheme.metricsOf(context).gap;
+    final inactive = CatalogChrome.inactiveSelectionOf(context);
+    final mark = inactive == null
+        ? const CoilMark()
+        : const Opacity(opacity: 0.6, child: CoilMark());
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -332,25 +363,42 @@ class CatalogTopBar extends StatelessWidget {
               // Wide, the toggle sits in the middle; narrower, the
               // wordmark gives way to the mark and the controls pack right.
               if (wide)
-                Expanded(child: _Wordmark(showTagline: width >= 1280))
+                Expanded(
+                  child: _Wordmark(
+                    mark: mark,
+                    color: inactive?.onMuted,
+                    showTagline: width >= 1280,
+                  ),
+                )
               else ...[
-                const CatalogHomeLink(child: CoilMark()),
+                CatalogHomeLink(child: mark),
                 const Spacer(),
               ],
               SizedBox(width: gap),
               CoilTabs<CatalogViewport>(
                 value: settings.viewport,
                 onChanged: (value) => settings.viewport = value,
+                style: inactive == null
+                    ? null
+                    : CoilTabsStyle(
+                        pill: inactive.fill,
+                        label: WidgetStateProperty<Color?>.fromMap({
+                          WidgetState.selected: inactive.on,
+                        }),
+                      ),
                 labels: narrow ? CoilTabLabels.selected : CoilTabLabels.always,
                 tabs: [
                   for (final viewport in CatalogViewport.values)
                     CoilTab(
                       value: viewport,
                       label: Text(viewport.label),
-                      icon: CatalogIcon(switch (viewport) {
-                        CatalogViewport.desktop => Glyph.monitor,
-                        CatalogViewport.mobile => Glyph.smartphone,
-                      }),
+                      icon: IconTheme.merge(
+                        data: IconThemeData(color: inactive?.onMuted),
+                        child: CatalogIcon(switch (viewport) {
+                          CatalogViewport.desktop => Glyph.monitor,
+                          CatalogViewport.mobile => Glyph.smartphone,
+                        }),
+                      ),
                     ),
                 ],
               ),
@@ -473,8 +521,14 @@ Glyph _glyphOf(CatalogDevice device) =>
 
 /// "coil", with the tagline on wide windows.
 class _Wordmark extends StatelessWidget {
-  const _Wordmark({required this.showTagline});
+  const _Wordmark({
+    required this.mark,
+    required this.color,
+    required this.showTagline,
+  });
 
+  final Widget mark;
+  final Color? color;
   final bool showTagline;
 
   @override
@@ -493,11 +547,14 @@ class _Wordmark extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              const CoilMark(),
+              mark,
               const SizedBox(width: 8),
               Text(
                 'coil',
-                style: text.subtitle.copyWith(fontWeight: text.emphasis),
+                style: text.subtitle.copyWith(
+                  color: color,
+                  fontWeight: text.emphasis,
+                ),
               ),
             ],
           ),
@@ -519,64 +576,15 @@ class _Wordmark extends StatelessWidget {
   }
 }
 
-/// coil's mark: a brand-colored superellipse with a coiled spring stroke.
+/// The same coiled rings as the theme picker, in the current palette.
 class CoilMark extends StatelessWidget {
   const CoilMark({super.key, this.size = 22});
 
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = CoilTheme.of(context).colors;
-    return Semantics(
-      excludeSemantics: true,
-      child: SizedBox.square(
-        dimension: size,
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: colors.brand,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(size * 0.3),
-            ),
-          ),
-          child: const CustomPaint(painter: _CoilPainter()),
-        ),
-      ),
-    );
-  }
-}
-
-class _CoilPainter extends CustomPainter {
-  const _CoilPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFFFFFFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = size.width * 0.075;
-    // A spring seen from the side: a prolate cycloid, three loops.
-    final path = Path();
-    const loops = 3;
-    final w = size.width;
-    final h = size.height;
-    final left = w * 0.2;
-    final span = w * 0.6;
-    final radius = h * 0.2;
-    final pitch = span / (loops * 2 * math.pi + 2.4);
-    for (var i = 0; i <= 120; i++) {
-      final t = -1.2 + (loops * 2 * math.pi + 2.4) * i / 120;
-      final x = left + pitch * (t + 1.2) - radius * 0.9 * math.sin(t);
-      final y = h / 2 + radius * math.cos(t);
-      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
-    }
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_CoilPainter oldDelegate) => false;
+  Widget build(BuildContext context) =>
+      PresetMark(CatalogPreset.coil, size: size);
 }
 
 /// [child] inside [device]'s frame, on the touch tier and with the

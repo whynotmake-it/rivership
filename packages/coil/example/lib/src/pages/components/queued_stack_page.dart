@@ -5,6 +5,7 @@ import 'package:coil/coil.dart';
 import 'package:coil_example/src/pages/components/composer_demo.dart';
 import 'package:coil_example/src/registry.dart';
 import 'package:coil_example/src/widgets/catalog_page.dart';
+import 'package:coil_example/src/widgets/chat_composer.dart';
 import 'package:coil_example/src/widgets/chat_widgets.dart';
 import 'package:coil_example/src/widgets/icons.dart';
 import 'package:coil_example/src/widgets/reference.dart';
@@ -107,7 +108,7 @@ class _ChatMessage {
     required this.sender,
     required this.text,
     required this.time,
-    this.files = const [],
+    this.draft,
     this.thinkingLabel,
     this.thinkingSteps = const [],
     this.streaming = false,
@@ -117,7 +118,7 @@ class _ChatMessage {
   final CoilChatSender sender;
   final String text;
   final String time;
-  final List<DemoFile> files;
+  final ChatDraft? draft;
   final String? thinkingLabel;
   final List<_StepItem> thinkingSteps;
   final bool streaming;
@@ -132,7 +133,7 @@ class _ChatMessage {
     sender: sender,
     text: text ?? this.text,
     time: time,
-    files: files,
+    draft: draft,
     thinkingLabel: thinkingLabel ?? this.thinkingLabel,
     thinkingSteps: thinkingSteps ?? this.thinkingSteps,
     streaming: streaming ?? this.streaming,
@@ -157,20 +158,14 @@ class _Chat extends StatefulWidget {
 
 class _ChatState extends State<_Chat> {
   final _controller = TurnScrollController();
-  final _composer = TextEditingController();
+  final _composer = ChatDraftController();
   final _copyControllers = <String, CoilCopyController>{};
   final _freshIds = <String>{};
   final _expandedThinking = <String, bool>{};
   final _timers = <Timer>[];
 
-  /// The text and files of each queued message, by id.
-  final _texts = <Object, String>{};
-  final _queuedFiles = <Object, List<DemoFile>>{};
-
   var _messages = <_ChatMessage>[];
-  var _queue = <CoilQueuedMessage>[];
-  var _files = <DemoFile>[];
-  var _queueIds = 0;
+  var _queue = <ChatDraft>[];
   var _nextTurn = 4;
 
   String? _pinnedId;
@@ -241,8 +236,6 @@ class _ChatState extends State<_Chat> {
   /// reads at a glance without background timers running.
   void _seed() {
     _cancelTimers();
-    _texts.clear();
-    _queuedFiles.clear();
     _freshIds.clear();
     _expandedThinking.clear();
 
@@ -296,9 +289,9 @@ class _ChatState extends State<_Chat> {
     _expandedThinking['q-a-2'] = true;
 
     _queue = [
-      _queuedMessage('Fix spacing'),
-      _queuedMessage('Match the mockups'),
-      _queuedMessage('Audit the color contrast across the dashboard'),
+      ChatDraft('Fix spacing'),
+      ChatDraft('Match the mockups'),
+      ChatDraft('Audit the color contrast across the dashboard'),
     ];
     _pinnedId = null;
     _activeAssistantId = 'q-a-2';
@@ -311,30 +304,8 @@ class _ChatState extends State<_Chat> {
     _nextTurn = 3;
   }
 
-  CoilQueuedMessage _queuedMessage(
-    String text, [
-    List<DemoFile> files = const [],
-  ]) {
-    final id = _queueIds++;
-    _texts[id] = text;
-    _queuedFiles[id] = files;
-    return CoilQueuedMessage(
-      id: id,
-      child: Text(text),
-      attachments: [
-        for (final file in files)
-          CoilFileThumbnail(name: file.name, image: file.image),
-      ],
-    );
-  }
-
-  void _queueMessage(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    setState(() {
-      _queue = [..._queue, _queuedMessage(trimmed, _files)];
-      _files = [];
-    });
+  void _queueMessage(ChatDraft draft) {
+    setState(() => _queue = [..._queue, draft]);
     _resumePaused();
   }
 
@@ -362,10 +333,11 @@ class _ChatState extends State<_Chat> {
         '- Kept any remaining follow-ups safely stacked above the composer.';
   }
 
-  void _send(String text, [List<DemoFile>? files]) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    final attached = files ?? List<DemoFile>.of(_files);
+  void _send(ChatDraft draft) {
+    final attached = draft.files;
+    final prompt = draft.text.isEmpty
+        ? attached.map((file) => file.name).join(', ')
+        : draft.text;
     final turn = _nextTurn++;
     final userId = 'q-u-$turn';
     final assistantId = 'q-a-$turn';
@@ -374,7 +346,7 @@ class _ChatState extends State<_Chat> {
     final steps = <_StepItem>[
       _StepItem(
         id: 'analyze',
-        title: 'Reviewing "$trimmed"',
+        title: 'Reviewing "$prompt"',
         sources: [
           if (attached.isEmpty)
             'dashboard.dart'
@@ -400,9 +372,9 @@ class _ChatState extends State<_Chat> {
         _ChatMessage(
           id: userId,
           sender: CoilChatSender.user,
-          text: trimmed,
+          text: draft.text,
           time: time,
-          files: attached,
+          draft: draft,
         ),
         _ChatMessage(
           id: assistantId,
@@ -414,10 +386,9 @@ class _ChatState extends State<_Chat> {
           streaming: true,
         ),
       ];
-      if (files == null) _files = [];
       _pinnedId = userId;
       _activeAssistantId = assistantId;
-      _activeFullReply = _replyFor(trimmed, attached);
+      _activeFullReply = _replyFor(prompt, attached);
       _activeCursor = 0;
       _activeSteps = steps;
       _revealedSteps = 1;
@@ -542,13 +513,7 @@ class _ChatState extends State<_Chat> {
     timer = Timer(const Duration(milliseconds: 650), () {
       _timers.remove(timer);
       if (!mounted || _replying || _queue.isEmpty) return;
-      final next = _queue.first;
-      final text = _texts.remove(next.id);
-      final files = _queuedFiles.remove(next.id) ?? const <DemoFile>[];
-      setState(() => _queue = _queue.sublist(1));
-      if (text != null) {
-        _send(text, files);
-      }
+      _resumeQueue();
     });
     _timers.add(timer);
   }
@@ -573,7 +538,7 @@ class _ChatState extends State<_Chat> {
             thinkingLabel: m.thinkingSteps.isEmpty ? null : 'Stopped',
             thinkingSteps: [
               for (final step in m.thinkingSteps)
-                step.copyWith(status: CoilThinkingStepStatus.done),
+                if (step.status == CoilThinkingStepStatus.done) step,
             ],
           ),
         );
@@ -581,14 +546,11 @@ class _ChatState extends State<_Chat> {
     });
   }
 
-  void _edit(CoilQueuedMessage message) => setState(() {
-    _composer.text = _texts.remove(message.id)!;
-    _files = _queuedFiles.remove(message.id) ?? [];
-    _queue = [
-      for (final m in _queue)
-        if (m.id != message.id) m,
-    ];
-  });
+  void _resumeQueue() {
+    final next = _queue.first;
+    _queue = _queue.sublist(1);
+    _send(next);
+  }
 
   Widget _buildMessage(BuildContext context, _ChatMessage message) {
     final entrance = _freshIds.contains(message.id)
@@ -596,13 +558,10 @@ class _ChatState extends State<_Chat> {
         : CoilChatMessageEntrance.none;
 
     if (message.sender == CoilChatSender.user) {
-      return CoilChatMessage(
-        sender: CoilChatSender.user,
+      return (message.draft ?? ChatDraft(message.text)).bubble(
+        context,
         entrance: entrance,
-        time: Text(message.time),
-        timeLabel: message.time,
-        attachments: [for (final file in message.files) demoThumbnail(file)],
-        child: Text(message.text),
+        time: message.time,
       );
     }
 
@@ -682,12 +641,10 @@ class _ChatState extends State<_Chat> {
                   child: MediaQuery.removeViewInsets(
                     context: context,
                     removeBottom: true,
-                    child: CoilQueuedStack(
+                    child: ChatQueue(
+                      draft: _composer,
                       messages: _queue,
                       onChanged: (queue) => setState(() => _queue = queue),
-                      onEdit: _edit,
-                      icon: const CatalogIcon(Glyph.cornerDownRight),
-                      editIcon: const CatalogIcon(Glyph.pencil),
                       // TurnScrollView reads the bottom MediaQuery padding
                       // CoilQueuedStack injects so the last message always
                       // stays clear of the folded pile.
@@ -734,45 +691,13 @@ class _ChatState extends State<_Chat> {
                   ),
                 ),
               ),
-              CoilInputMessage(
-                controller: _composer,
-                placeholder: Text(
-                  _replying
-                      ? 'Message the assistant to queue it'
-                      : 'Message the assistant',
-                ),
-                status: _replying
-                    ? CoilMessageStatus.streaming
-                    : CoilMessageStatus.idle,
+              ChatComposer(
+                draft: _composer,
+                placeholder: 'Message the assistant…',
                 onSend: _send,
-                onQueue: _queueMessage,
-                onStop: _stop,
-                attachments: _files.isEmpty
-                    ? null
-                    : Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final file in _files)
-                            demoThumbnail(
-                              file,
-                              onRemove: () => setState(
-                                () => _files = [..._files]..remove(file),
-                              ),
-                            ),
-                        ],
-                      ),
-                leading: CoilButton.icon(
-                  variant: CoilButtonVariant.ghost,
-                  size: CoilSize.compact,
-                  semanticLabel: 'Attach a file',
-                  icon: const CatalogIcon(Glyph.paperclip),
-                  onPressed: nextDemoFile(_files) == null
-                      ? null
-                      : () => setState(
-                          () => _files = [..._files, nextDemoFile(_files)!],
-                        ),
-                ),
+                onQueue: _replying || _queue.isNotEmpty ? _queueMessage : null,
+                onStop: _replying ? _stop : null,
+                onResume: !_replying && _queue.isNotEmpty ? _resumeQueue : null,
               ),
             ],
           ),

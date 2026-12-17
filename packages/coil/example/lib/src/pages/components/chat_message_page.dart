@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:coil/coil.dart';
 import 'package:coil_example/src/registry.dart';
 import 'package:coil_example/src/widgets/catalog_page.dart';
+import 'package:coil_example/src/widgets/chat_composer.dart';
 import 'package:coil_example/src/widgets/chat_widgets.dart';
 import 'package:coil_example/src/widgets/icons.dart';
 import 'package:coil_example/src/widgets/reference.dart';
@@ -240,6 +241,7 @@ class _ChatItem {
     required this.text,
     required this.time,
     this.promptId,
+    this.draft,
     this.thinkingLabel,
     this.thinkingSteps = const [],
     this.streaming = false,
@@ -250,6 +252,7 @@ class _ChatItem {
   final String text;
   final String time;
   final String? promptId;
+  final ChatDraft? draft;
   final String? thinkingLabel;
   final List<_StepItem> thinkingSteps;
   final bool streaming;
@@ -265,6 +268,7 @@ class _ChatItem {
     text: text ?? this.text,
     time: time,
     promptId: promptId,
+    draft: draft,
     thinkingLabel: thinkingLabel ?? this.thinkingLabel,
     thinkingSteps: thinkingSteps ?? this.thinkingSteps,
     streaming: streaming ?? this.streaming,
@@ -282,6 +286,8 @@ class _Conversation extends StatefulWidget {
 
 class _ConversationState extends State<_Conversation> {
   final _controller = TurnScrollController();
+  final _draft = ChatDraftController();
+  var _queue = <ChatDraft>[];
   final _copyControllers = <String, CoilCopyController>{};
   final _freshIds = <String>{};
   final _expandedThinking = <String, bool>{};
@@ -359,6 +365,7 @@ class _ConversationState extends State<_Conversation> {
       copy.dispose();
     }
     _controller.dispose();
+    _draft.dispose();
     super.dispose();
   }
 
@@ -404,7 +411,7 @@ class _ConversationState extends State<_Conversation> {
           thinkingLabel: m.thinkingSteps.isEmpty ? null : 'Stopped',
           thinkingSteps: [
             for (final step in m.thinkingSteps)
-              step.copyWith(status: CoilThinkingStepStatus.done),
+              if (step.status == CoilThinkingStepStatus.done) step,
           ],
         ),
       );
@@ -500,11 +507,13 @@ class _ConversationState extends State<_Conversation> {
         '- Hover or long-press a finished reply to copy or retry it.';
   }
 
-  void _sendPrompt(String prompt) {
-    final trimmed = prompt.trim();
-    if (trimmed.isEmpty) return;
-    if (_isStreaming) _stopStreaming();
+  void _resumeQueue() {
+    final next = _queue.first;
+    _queue = _queue.sublist(1);
+    _sendPrompt(next);
+  }
 
+  void _sendPrompt(ChatDraft draft) {
     final turn = _nextTurn++;
     final userId = 'chat-u-$turn';
     final assistantId = 'chat-a-$turn';
@@ -525,7 +534,10 @@ class _ConversationState extends State<_Conversation> {
       ),
     ];
 
-    final reply = _replyFor(trimmed);
+    final reply = draft.files.isEmpty
+        ? _replyFor(draft.text)
+        : 'I’ll use ${draft.files.map((file) => file.name).join(', ')} '
+              'as context for the review.\n\n${_replyFor(draft.text)}';
 
     _markFresh(userId);
     _markFresh(assistantId);
@@ -537,7 +549,8 @@ class _ConversationState extends State<_Conversation> {
         _ChatItem(
           id: userId,
           sender: CoilChatSender.user,
-          text: trimmed,
+          text: draft.text,
+          draft: draft,
           time: time,
         ),
         _ChatItem(
@@ -630,6 +643,7 @@ class _ConversationState extends State<_Conversation> {
         if (done) {
           t.cancel();
           _streamTimer = null;
+          if (_queue.isNotEmpty) _resumeQueue();
         }
       });
     });
@@ -642,22 +656,22 @@ class _ConversationState extends State<_Conversation> {
     final copy = _copyFor(item.id);
 
     if (item.sender == CoilChatSender.user) {
-      return CoilChatMessage(
-        sender: CoilChatSender.user,
+      return (item.draft ?? ChatDraft(item.text)).bubble(
+        context,
         entrance: entrance,
-        time: Text(item.time),
-        timeLabel: item.time,
+        time: item.time,
         actions: [
-          CoilChatMessageAction(
-            label: const Text('Copy'),
-            icon: Semantics(
-              label: 'Copy',
-              child: CoilCopyGlyph.listening(controller: copy),
+          if (item.text.isNotEmpty)
+            CoilChatMessageAction(
+              label: const Text('Copy'),
+              icon: Semantics(
+                label: 'Copy',
+                child: CoilCopyGlyph.listening(controller: copy),
+              ),
+              onPressed: () =>
+                  unawaited(copy.copy(item.text, context: context)),
             ),
-            onPressed: () => unawaited(copy.copy(item.text, context: context)),
-          ),
         ],
-        child: Text(item.text),
       );
     }
 
@@ -728,47 +742,55 @@ class _ConversationState extends State<_Conversation> {
         spacing: 10,
         children: [
           Expanded(
-            child: Stack(
-              children: [
-                CoilScrollArea(
-                  controller: _controller,
-                  edgeFades: CoilEdgeFades.none,
-                  keyboard: false,
-                  child: TurnScrollView<Object>(
-                    // Messages stay above the keyboard.
-                    shiftWithBottomEdge: true,
+            child: ChatQueue(
+              draft: _draft,
+              messages: _queue,
+              onChanged: (queue) => setState(() => _queue = queue),
+              child: Stack(
+                children: [
+                  CoilScrollArea(
                     controller: _controller,
-                    itemCount: _messages.length,
-                    itemId: (i) => _messages[i].id,
-                    pinnedId: _pinnedId,
-                    autoScrollMotion: motion.standard,
-                    applyTopPadding: false,
-                    applyBottomPadding: false,
-                    itemSpacing: 16,
-                    jumpThreshold: 80,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    itemBuilder: (context, index) =>
-                        _buildMessage(context, _messages[index]),
+                    edgeFades: CoilEdgeFades.none,
+                    keyboard: false,
+                    child: TurnScrollView<Object>(
+                      // Messages stay above the keyboard.
+                      shiftWithBottomEdge: true,
+                      controller: _controller,
+                      itemCount: _messages.length,
+                      itemId: (i) => _messages[i].id,
+                      pinnedId: _pinnedId,
+                      autoScrollMotion: motion.standard,
+                      applyTopPadding: false,
+                      itemSpacing: 16,
+                      jumpThreshold: 80,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemBuilder: (context, index) =>
+                          _buildMessage(context, _messages[index]),
+                    ),
                   ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 10,
-                  child: Center(
-                    child: ChatJumpToBottomButton(controller: _controller),
+                  Builder(
+                    builder: (context) => Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: MediaQuery.paddingOf(context).bottom + 10,
+                      child: Center(
+                        child: ChatJumpToBottomButton(controller: _controller),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          CoilInputMessage(
-            status: _isStreaming
-                ? CoilMessageStatus.streaming
-                : CoilMessageStatus.idle,
-            placeholder: const Text('Ask about the review, motion or pinning…'),
+          ChatComposer(
+            draft: _draft,
+            placeholder: 'Ask about the review…',
             onSend: _sendPrompt,
-            onStop: _stopStreaming,
+            onQueue: _isStreaming || _queue.isNotEmpty
+                ? (draft) => setState(() => _queue = [..._queue, draft])
+                : null,
+            onStop: _isStreaming ? _stopStreaming : null,
+            onResume: !_isStreaming && _queue.isNotEmpty ? _resumeQueue : null,
           ),
           const ChatTurnsCredit(),
         ],

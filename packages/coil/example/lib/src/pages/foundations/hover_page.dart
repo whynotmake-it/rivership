@@ -38,7 +38,7 @@ CoilHoverHighlight(
 
 const _scopeSnippet = '''
 CoilHoverScope(
-  nearest: true,
+  nearest: false,
   child: CoilSidebar(children: groups),
 )''';
 
@@ -55,8 +55,8 @@ class HoverPage extends StatelessWidget {
   Widget build(BuildContext context) => const CatalogPage(
     title: 'Hover',
     summary:
-        'A single gliding highlight replaces per-item hover fills. Every '
-        'component defaults to direct hits with a 4 px seam hold; opt into '
+        'A single gliding highlight replaces per-item hover fills. Regions '
+        'default to direct hits with a 4 px seam hold; opt into '
         'nearest: true directly or via CoilHoverScope to split gaps, disabled '
         'rows and dividers 50/50 from edge to edge.',
     hero: _DeadSpaceComparison(),
@@ -71,11 +71,15 @@ class HoverPage extends StatelessWidget {
       ),
       CatalogNote(
         'Default vs nearest',
-        'Every component — including CoilSidebar — defaults to nearest: false: '
-            'direct hits light items and a 4 px seam hold bridges hairline '
-            'gaps without blinking. Enable nearest: true to split wider gaps, '
-            'disabled rows and decorative dividers 50/50 from item edge to '
-            'edge, bounded to the items’ span.',
+        'Menus and custom regions use direct hits and a 4 px seam hold. '
+            'Sidebars and card groups use nearest by default: gaps split '
+            'halfway between neighboring edges. Static cards stay inert.',
+      ),
+      CatalogNote(
+        'Full cells and fields',
+        'Calendar and DatePicker light the nearest day or month all the way '
+            'to the cell edge. Disabled cells stay inert. InputGroup lights '
+            'the nearest field, but clicks in gaps do not focus a field.',
       ),
       CatalogNote(
         'CoilHoverScope',
@@ -378,10 +382,9 @@ class _SidebarHoverSectionState extends State<_SidebarHoverSection> {
       title: 'Shared hover and CoilHoverScope',
       description:
           'Sibling CoilSidebarGroups share one gliding hover and selection '
-          'pill. Every Coil component defaults to nearest: false; wrap '
-          'CoilSidebar in CoilHoverScope(nearest: true, ...) to glide and '
-          'click across disabled rows, separators and static group labels '
-          'while collapsible headers and header actions stay excluded.',
+          'pill. Nearest is on by default. Turn it off to compare how '
+          'separators and static group labels respond. Collapsible headers '
+          'and their actions always keep their own targets.',
       controls: DemoControls(
         children: [
           DemoControl.toggle(

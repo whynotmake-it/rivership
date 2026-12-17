@@ -39,7 +39,10 @@ class ChatJumpToBottomButton extends StatelessWidget {
           value: shown ? 1 : 0,
           motion: shown ? motion.standard : motion.fadeExit,
           debugLabel: 'ChatJumpToBottomButton',
-          child: child,
+          child: ExcludeFocus(
+            excluding: !shown,
+            child: ExcludeSemantics(excluding: !shown, child: child),
+          ),
           builder: (context, progress, child) {
             final clamped = progress.clamp(0.0, 1.0);
             return IgnorePointer(

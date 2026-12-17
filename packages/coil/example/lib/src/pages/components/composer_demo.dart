@@ -25,12 +25,14 @@ Widget demoThumbnail(
   DemoFile file, {
   VoidCallback? onRemove,
   double dimension = 56,
+  bool showImage = true,
 }) => CoilFileThumbnail(
   key: ValueKey(file.name),
   name: file.name,
-  image: file.image,
+  image: showImage ? file.image : null,
   dimension: dimension,
   onRemove: onRemove,
+  removeLabel: 'Remove ${file.name}',
 );
 
 /// The next file that isn't attached yet, or null when all are.

@@ -11,8 +11,8 @@ import 'package:motor_widgets/motor_widgets.dart';
 /// icon that wants to animate itself.
 ///
 /// Wherever Coil shows an icon that appears, disappears or swaps with
-/// another (a checkbox's tick, a select's checkmark, the copy feedback,
-/// the composer's send and stop), it wraps the icon in a
+/// another (a checkbox's tick, a select's checkmark, or the copy
+/// feedback), it wraps the icon in a
 /// [CoilIconPresence] carrying [presence]: 0 when the icon is absent, 1
 /// when it is fully there. A swap is two presences crossing: the outgoing
 /// icon's goes from 1 to 0 while the incoming icon's goes from 0 to 1.

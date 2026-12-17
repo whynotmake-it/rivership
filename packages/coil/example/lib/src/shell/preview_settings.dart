@@ -1,6 +1,8 @@
 import 'package:coil/coil.dart';
+import 'package:coil_example/src/shell/preset_chooser.dart';
 import 'package:coil_example/src/shell/settings.dart';
 import 'package:coil_example/src/widgets/icons.dart';
+import 'package:coil_example/src/widgets/shortcut.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor_devtools/motor_devtools.dart';
 
@@ -37,9 +39,6 @@ Future<void> showPreviewSettings(
       value: PreviewSection.appearance,
       label: const Text('Appearance'),
       icon: const CatalogIcon(Glyph.palette),
-      description: const Text(
-        'Theme, brand color, corner radii, and spacing.',
-      ),
       builder: (context) => const _Appearance(),
     ),
     CoilSettingsSection(
@@ -201,8 +200,35 @@ class _Appearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = CatalogSettingsScope.of(context);
-    return CoilSettingsList(
-      children: [..._colorRows(settings), ..._shapeRows(settings)],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const PresetChooser(),
+        CoilSettingsList(
+          children: [
+            _SwitchRow(
+              label: 'Tinted states',
+              description: Text(
+                'Use the neutral tint for hover and press. Hover a sidebar '
+                'row and press ${shortcutOf(context, '1', shift: true)}.',
+              ),
+              value: settings.tintedStates,
+              onChanged: (value) => settings.tintedStates = value,
+            ),
+            _SwitchRow(
+              label: 'Contained light',
+              description: Text(
+                'Inset the highlight on raised controls. Try Pop, then '
+                '${shortcutOf(context, '2', shift: true)} to compare.',
+              ),
+              value: settings.containedLight,
+              onChanged: (value) => settings.containedLight = value,
+            ),
+            ..._colorRows(settings),
+            ..._shapeRows(settings),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -221,18 +247,6 @@ class _Behavior extends StatelessWidget {
 }
 
 List<Widget> _colorRows(CatalogSettings settings) => [
-  _SelectRow<CatalogPreset>(
-    label: const Text('Preset'),
-    description: const Text(
-      'A whole look: brand, neutrals, selection, corners, spacing, and '
-      'motion. Every knob stays adjustable.',
-    ),
-    value: settings.preset,
-    values: CatalogPreset.values,
-    text: (preset) => preset.label,
-    icon: (preset) => _Swatch(preset.brand.color),
-    onChanged: (value) => settings.preset = value,
-  ),
   _SelectRow<CatalogThemeMode>(
     label: const Text('Theme'),
     value: settings.themeMode,
