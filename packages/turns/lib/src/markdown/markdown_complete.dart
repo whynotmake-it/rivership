@@ -196,7 +196,7 @@ int _lastBlockStart(String source) {
 
 /// A `*` that marks a list item: first on its line, then a space.
 bool _isListStar(String block, int i) {
-  final lineStart = block.lastIndexOf('\n', i - 1) + 1;
+  final lineStart = i == 0 ? 0 : block.lastIndexOf('\n', i - 1) + 1;
   return block.substring(lineStart, i).trim().isEmpty &&
       i + 1 < block.length &&
       block[i + 1] == ' ';

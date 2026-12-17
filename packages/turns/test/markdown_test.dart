@@ -180,6 +180,23 @@ void main() {
       }
     });
 
+    test('a block that starts with a star streams: its italics close and its '
+        'star bullets stay bullets', () {
+      const reply = '*Note:* read this\n\n* first\n* second';
+      for (var i = 1; i < reply.length; i++) {
+        final prefix = reply.substring(0, i);
+        expect(
+          parseMarkdown(
+            completeMarkdown(prefix),
+          ).map((node) => node.textContent).join(),
+          isNot(contains('*')),
+          reason: 'text of ${jsonEncode(prefix)}',
+        );
+      }
+      expect(completeMarkdown('*Note: rea'), '*Note: rea*');
+      expect(completeMarkdown('*Note:* read this\n\n* fir'), endsWith('* fir'));
+    });
+
     test('lines with pipes that turn out not to be a table show as they '
         'stream, once the line under them rules a table out', () {
       for (final text in [
