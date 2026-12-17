@@ -63,10 +63,12 @@ rest at the bottom (or calling `scrollToBottom`) re-arms it.
 ### Hold your place
 
 Scrolled up, the message in the middle of the screen stays put when images
-load, link previews expand, or other messages change size: what resizes above
-it grows upward, and what resizes below it grows downward. Move that line with
-`holdReadingAt` (`0.0` is the top of the screen, `1.0` the bottom), or pass
-`null` to hold nothing. At the very bottom, the newest message stays in place.
+load, link previews expand, or other messages change size, come or go: what
+changes above it grows upward, and what changes below it grows downward. That
+holds at rest and under a finger, in a fling, a bounce or an animation. Move
+the line with `holdReadingAt` (`0.0` is the top of the screen, `1.0` the
+bottom). With `null` the line is the top edge: only what changes off screen is
+made up for. At the very bottom, the newest message stays in place.
 
 ### Jump anywhere
 

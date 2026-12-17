@@ -199,19 +199,26 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
 
-  var _messages = <_Message>[
+  /// Each message is listened to by its own row, so a reply that streams
+  /// builds that row again and nothing else: not the list, not the other
+  /// messages, not the composer.
+  var _messages = <ValueNotifier<_Message>>[
     for (final (i, turn) in assistantHistory.indexed) ...[
-      _Message(
-        id: 'history-$i-q',
-        role: _Role.user,
-        text: turn.prompt,
-        time: turn.time,
+      ValueNotifier(
+        _Message(
+          id: 'history-$i-q',
+          role: _Role.user,
+          text: turn.prompt,
+          time: turn.time,
+        ),
       ),
-      _Message(
-        id: 'history-$i-a',
-        role: _Role.assistant,
-        text: turn.reply,
-        time: turn.time,
+      ValueNotifier(
+        _Message(
+          id: 'history-$i-a',
+          role: _Role.assistant,
+          text: turn.reply,
+          time: turn.time,
+        ),
       ),
     ],
   ];
@@ -291,6 +298,9 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     for (final copy in _copies.values) {
       copy.dispose();
     }
+    for (final message in _messages) {
+      message.dispose();
+    }
     if (_slowMotion) timeDilation = 1;
     _controller.dispose();
     _composer.dispose();
@@ -349,14 +359,18 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     setState(() {
       _messages = [
         ..._messages,
-        _Message(id: promptId, role: _Role.user, text: prompt, time: time),
-        _Message(
-          id: replyId,
-          role: _Role.assistant,
-          text: '',
-          time: time,
-          thinking: steps,
-          streaming: true,
+        ValueNotifier(
+          _Message(id: promptId, role: _Role.user, text: prompt, time: time),
+        ),
+        ValueNotifier(
+          _Message(
+            id: replyId,
+            role: _Role.assistant,
+            text: '',
+            time: time,
+            thinking: steps,
+            streaming: true,
+          ),
         ),
       ];
       _pinnedId = promptId;
@@ -372,11 +386,9 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
     _timer = Timer.periodic(_thinkingStep, (timer) {
       if (!mounted) return timer.cancel();
       done++;
-      setState(() {
-        _update(replyId, (m) => m.copyWith(thinkingDone: done));
-        if (done >= steps.length) _expanded[replyId] = false;
-      });
+      _update(replyId, (m) => m.copyWith(thinkingDone: done));
       if (done < steps.length) return;
+      setState(() => _expanded[replyId] = false);
       timer.cancel();
       _stream(replyId, reply);
     });
@@ -389,16 +401,14 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
       if (!mounted) return timer.cancel();
       cursor = math.min(reply.length, cursor + speed.chunk);
       final done = cursor >= reply.length;
-      setState(() {
-        _update(
-          id,
-          (m) => m.copyWith(text: reply.substring(0, cursor), streaming: !done),
-        );
-        if (done) _streamingId = null;
-      });
+      _update(
+        id,
+        (m) => m.copyWith(text: reply.substring(0, cursor), streaming: !done),
+      );
       if (done) {
         timer.cancel();
         _timer = null;
+        setState(() => _streamingId = null);
       }
     });
   }
@@ -424,10 +434,8 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
   }
 
   void _update(String id, _Message Function(_Message) change) {
-    _messages = [
-      for (final message in _messages)
-        if (message.id == id) change(message) else message,
-    ];
+    final message = _messages.firstWhere((m) => m.value.id == id);
+    message.value = change(message.value);
   }
 
   void _onComposerHeight(double height) {
@@ -642,7 +650,7 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
                   key: _scrollViewKey,
                   controller: _controller,
                   itemCount: _messages.length,
-                  itemId: (i) => _messages[i].id,
+                  itemId: (i) => _messages[i].value.id,
                   // Your prompt rests at the top while its reply streams.
                   pinnedId: _newTurn.pins ? _pinnedId : null,
                   anchorConfig: _anchor,
@@ -722,10 +730,15 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
 
   /// Animates a message in only when it was just sent, not each time the
   /// list builds it again after it scrolled away.
-  Widget _item(BuildContext context, _Message message) => EnterOnce(
-    fresh: _fresh.contains(message.id),
-    builder: (context, entrance) => _message(context, message, entrance),
-  );
+  Widget _item(BuildContext context, ValueNotifier<_Message> message) =>
+      EnterOnce(
+        fresh: _fresh.contains(message.value.id),
+        builder: (context, entrance) => ValueListenableBuilder(
+          valueListenable: message,
+          builder: (context, message, _) =>
+              _message(context, message, entrance),
+        ),
+      );
 
   Widget _message(
     BuildContext context,
