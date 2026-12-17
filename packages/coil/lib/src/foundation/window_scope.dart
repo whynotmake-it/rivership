@@ -1,6 +1,3 @@
-/// @docImport 'package:coil/src/foundation/theme.dart';
-library;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -20,21 +17,10 @@ bool get _appActive => switch (WidgetsBinding.instance.lifecycleState) {
   AppLifecycleState.paused => false,
 };
 
-/// Installs the desktop fallback once, without subscribing nested themes to
-/// activation changes.
-Widget withDefaultWindowScope(BuildContext context, Widget child) {
-  if (!_desktop ||
-      context.getInheritedWidgetOfExactType<_WindowActivity>() != null) {
-    return child;
-  }
-  return CoilWindowScope(child: child);
-}
-
 /// Whether a window should use its active appearance.
 ///
-/// [CoilTheme] installs this automatically on desktop. The app lifecycle
-/// can't distinguish windows, so for multiple windows wrap each one above
-/// its [Navigator] and overlays and pass the host's activation state:
+/// Wrap the [Navigator] and overlays to opt in to desktop lifecycle
+/// observation. For multiple windows pass each host's activation state:
 ///
 /// ```dart
 /// CoilWindowScope(active: window.isActive, child: MyWindow())

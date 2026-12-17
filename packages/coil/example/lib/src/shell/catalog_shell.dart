@@ -69,6 +69,9 @@ class _CatalogShellState extends State<CatalogShell> {
       pages: [_ChromePage(child: content)],
       onDidRemovePage: (_) {},
     );
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      chrome = CoilWindowScope(child: chrome);
+    }
     if (Router.maybeOf(context)?.backButtonDispatcher != null) {
       chrome = BackButtonListener(
         onBackButtonPressed: _popChrome,

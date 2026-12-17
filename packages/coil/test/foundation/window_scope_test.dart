@@ -11,7 +11,7 @@ Widget _appearance(ValueChanged<bool> report) => Builder(
 
 void main() {
   testWidgets(
-    'the app theme updates a route and its open overlay together',
+    'a window scope updates a route and its open overlay together',
     (tester) async {
       final navigator = GlobalKey<NavigatorState>();
       late bool page;
@@ -20,8 +20,9 @@ void main() {
         WidgetsApp(
           color: const Color(0xFF000000),
           navigatorKey: navigator,
-          builder: (_, child) =>
-              CoilTheme(data: CoilThemeData.light, child: child!),
+          builder: (_, child) => CoilWindowScope(
+            child: CoilTheme(data: CoilThemeData.light, child: child!),
+          ),
           onGenerateRoute: (settings) => PageRouteBuilder<void>(
             settings: settings,
             pageBuilder: (_, _, _) => CoilTheme.override(
