@@ -326,21 +326,13 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
       itemOffsetInSliver = targetList.estimateExtent(0, targetIndex);
     }
 
-    final estHeight = extents[targetList.itemId(targetIndex)] ?? meanExtent;
-    final obstruction = pinnedObstructionFor(sliver);
-    final topInset = math.max(effectiveTop, obstruction);
-    final usable = math.max<double>(
-      0,
-      viewportDimension - topInset - effectiveBottom,
+    return offsetShowing(
+      top: sliverStart + itemOffsetInSliver,
+      extent: extents[targetList.itemId(targetIndex)] ?? meanExtent,
+      alignment: alignment,
+      viewportDimension: viewportDimension,
+      obstruction: pinnedObstructionFor(sliver),
     );
-    return sliverStart +
-        itemOffsetInSliver -
-        topInset -
-        TurnScrollEngineMixin.alignmentInset(
-          alignment,
-          usable: usable,
-          extent: estHeight,
-        );
   }
 
   @override
@@ -384,15 +376,8 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
         return mounted && epoch == navEpoch;
       }
 
-      // A view that follows the bottom flies after it: the bottom it lands on
-      // is wherever the content has grown to by then.
       if (widget.followBottom) {
-        final bottom = BottomAnchor(settling: false);
-        setAnchor(bottom);
-        final future = followBottomFlight(pos, bottom, motion: flightMotion);
-        endNavigation(epoch);
-        final arrived = await future;
-        return arrived && mounted && identical(anchor, bottom);
+        return await followToBottom(pos, epoch, motion: flightMotion);
       }
 
       // Freeze where the content ends, not the offset, so a bottom inset that
