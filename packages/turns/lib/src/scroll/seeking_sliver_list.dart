@@ -87,6 +87,11 @@ class RenderSeekingSliverList extends RenderSliverList {
   /// grows with `to`.
   double Function(int from, int to) extentOf;
 
+  /// Whether the first child was placed by an estimate, not measured from
+  /// the start of the list: since a seek or a rebuild, until the first row
+  /// of all is laid out again.
+  var _estimated = false;
+
   // A rebuild hands each index's old offset to its new occupant. Keep the
   // offsets of the actual rows until layout, before Flutter remaps the keys.
   Map<RenderBox, double?>? _beforeRebuild;
@@ -118,6 +123,7 @@ class RenderSeekingSliverList extends RenderSliverList {
     final previous = _beforeRebuild;
     _beforeRebuild = null;
     if (firstChild == null) {
+      _estimated = false;
       super.performLayout();
       return;
     }
@@ -141,7 +147,7 @@ class RenderSeekingSliverList extends RenderSliverList {
     RenderBox? held;
     var heldTop = 0.0;
     if (gap > viewport && _wholeExtent > smallListViewports * viewport) {
-      _seek(start, end);
+      _estimated = _seek(start, end);
       // Nothing is left of what was on screen: the row the seek put there
       // is the one to hold.
       held = firstChild;
@@ -155,6 +161,9 @@ class RenderSeekingSliverList extends RenderSliverList {
         );
       }
       _settle(held);
+      // Rows that came or went before the first one leave it where another
+      // row was.
+      if (previous != null) _estimated = true;
     }
     if (firstChild != null) _walkToStart(start);
     if (held != null) {
@@ -298,6 +307,7 @@ class RenderSeekingSliverList extends RenderSliverList {
         collectGarbage(run, 0);
         run = 0;
         next = extentOf(0, index);
+        _estimated = true;
       }
       (child.parentData! as SliverMultiBoxAdaptorParentData).layoutOffset =
           next;
@@ -389,9 +399,9 @@ class RenderSeekingSliverList extends RenderSliverList {
   void _walkToStart(double start) {
     final childConstraints = constraints.asBoxConstraints();
     final viewport = constraints.viewportMainAxisExtent;
-    final reattach = start <= viewport;
     var first = firstChild!;
     var offset = childScrollOffset(first)!;
+    final reattach = _estimated && start <= viewport;
     while (indexOf(first) > 0 && (reattach || offset > start)) {
       final child = insertAndLayoutLeadingChild(
         childConstraints,
@@ -407,6 +417,7 @@ class RenderSeekingSliverList extends RenderSliverList {
     final double error;
     if (index == 0) {
       error = offset;
+      _estimated = false;
     } else {
       final drift = offset - extentOf(0, index);
       error = offset < 0 || drift.abs() > driftViewports * viewport ? drift : 0;
