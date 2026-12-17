@@ -64,10 +64,9 @@ CoilHoverHighlight(
 
 ## Dead space and gap clicks
 
-By default (`nearest: false`, `gapClick: true`), every `CoilHoverRegion`,
-standalone `CoilHoverHighlight`, and built-in component (including
-`CoilSidebar`) follows Fluid Functionalism's rule: **what is lit is what a
-click hits**:
+`CoilHoverRegion` and standalone `CoilHoverHighlight` default to
+`nearest: false`, `gapClick: true`. The rule for actions is **what is lit
+is what a click hits**:
 
 - **Direct hits + 4 px seam hold:** only the item under the pointer lights;
   crossing a hairline gap (up to 4 px) between two adjacent enabled items holds
@@ -80,7 +79,8 @@ click hits**:
   `CoilHoverItem`s (`enabled: false`), and purely decorative widgets
   (separators, static section headings) should split their space equally from
   edge to edge between adjacent enabled items — regardless of each item's size.
-  Empty space outside the bounding span of the registered items stays unlit.
+  Empty space outside the bounding span of the registered items stays unlit
+  unless the region explicitly sets `extendToEdges: true`.
 - **Automatic gap clicks:** with `gapClick: true` (default), clicking anywhere
   a seam or `nearest: true` lights an enabled item automatically invokes the
   outermost `CoilInteraction` / `CoilInteractionDetector` inside that item (or
@@ -92,6 +92,17 @@ click hits**:
   breadcrumbs, toolbars), `CoilHoverAxis.y` (default) for vertical lists, and
   `axis: CoilHoverAxis.xy` for 2-D grids.
 
+### Choosing a hover policy
+
+| Surface | Which area lights? | What a click does |
+| --- | --- | --- |
+| Sidebars and card groups | Nearest by default. Set `CoilHoverScope(nearest: false)` for direct hits and narrow seams only. | Gaps activate the lit neighbor. Static cards, empty grid cells and collapsible group headers are not gaps. |
+| Accordion, menus, commands, select and combobox options | Direct hits and narrow seams by default. Inherit `CoilHoverScope` for wider gaps. | Activates the lit action. Keep `nearest` off if a disabled row must never run a neighbor. |
+| Tabs, breadcrumbs, carousel dots, choice groups, question options and table rows | The row or segment, not just its label or icon. Inherit `CoilHoverScope`. | The item's own action, if any. |
+| `CoilCalendar` and `CoilDatePicker` | Nearest day or month through the cell edges, including corners outside the painted fill. Disabled cells are excluded. | The cell handles the click once. No gap routing. |
+| `CoilInputGroup` | Nearest field, even in the gap between fields. | Only a direct click enters a field. |
+| Standalone controls and independent actions | Their own interaction area. No shared highlight. | Only the control itself responds. |
+
 ### Scoping hover options with `CoilHoverScope`
 
 Wrap a built-in Coil component, a subtree, or your entire app in
@@ -100,7 +111,7 @@ for descendant regions without modifying component internals:
 
 ```dart
 CoilHoverScope(
-  nearest: true,
+  nearest: false,
   child: CoilSidebar(children: groups),
 )
 ```
@@ -154,10 +165,9 @@ CoilHoverExclude(
 `CoilSidebar` wraps its scrolling content in one shared `CoilHoverRegion` and
 `CoilHoverHighlight`, so every `CoilSidebarGroup` and `CoilSidebarMenu` inside
 it shares both the gliding hover and cross-group selection automatically. By
-default, only direct hits (and 4 px seams between adjacent rows) light a row;
-wrap `CoilSidebar` in `CoilHoverScope(nearest: true, child: ...)` when you want
-moving or clicking across static group labels, `CoilSidebarSeparator`s, padding,
-and disabled items to land smoothly on the nearest available row.
+default, moving or clicking across static group labels, `CoilSidebarSeparator`s,
+padding and disabled items targets the nearest available row. Wrap `CoilSidebar`
+in `CoilHoverScope(nearest: false, child: ...)` for direct hits and narrow seams.
 
 You can do the same in any custom multi-section layout: put one
 `CoilHoverHighlight` around all sections and use index-free `CoilHoverItem`s in
