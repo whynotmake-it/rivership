@@ -44,7 +44,6 @@ CoilHoverScope(
 
 const _excludeSnippet = '''
 CoilHoverExclude(
-  excluding: enabled,
   child: MyCustomToggle(...),
 )''';
 
@@ -64,7 +63,7 @@ class HoverPage extends StatelessWidget {
     notes: [
       CatalogNote(
         'Gap clicks',
-        'What is lit is what a click hits. With gapClick on (the default), a '
+        'Disabled rows never forward clicks. With gapClick on (the default), a '
             'pointer click in a seam or dead space routes directly to the '
             'currently lit item’s CoilInteraction, and the cursor stays '
             'clickable across it.',

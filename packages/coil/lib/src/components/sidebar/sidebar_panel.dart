@@ -576,7 +576,7 @@ class CoilSidebarAction extends StatelessWidget {
         child: button,
       );
     }
-    return CoilHoverExclude(excluding: onPressed != null, child: button);
+    return CoilHoverExclude(child: button);
   }
 }
 

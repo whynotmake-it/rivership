@@ -185,12 +185,12 @@ void main() {
       expect(activeByName['C'], isFalse);
       expect(activeByName['D'], isFalse);
 
-      // Over a disabled button outside any item: splits to nearest enabled (D).
+      // Independent controls don't become gaps when disabled.
       await mouse.moveTo(
         Offset(rectDisabledBtn.center.dx, rectDisabledBtn.bottom - 2),
       );
       await tester.pump();
-      expect(activeByName['D'], isTrue);
+      expect(activeByName['D'], isFalse);
 
       // Over trailing empty space past the last item: nothing is lit.
       await mouse.moveTo(rectTail.center);
@@ -930,7 +930,7 @@ void main() {
 
   testWidgets(
     'default nearest: false holds across 4 px seams and routes seam clicks, '
-    'while nearest: true routes gap, divider, disabled-row, and sidebar clicks '
+    'while nearest: true routes gaps but never forwards disabled-row clicks '
     'to the lit item without double-firing or stealing excluded controls',
     (tester) async {
       final hits = <String>[];
@@ -1069,8 +1069,7 @@ void main() {
       await mouseClick(wideGapBC);
       expect(hits, isEmpty);
 
-      // With nearest: true — gap and disabled row split to nearest enabled
-      // item AND clicks there activate that lit item.
+      // Only real gaps forward clicks. Disabled rows can share the highlight.
       await tester.pumpWidget(buildList(nearest: true));
       await tester.pump();
 
@@ -1080,7 +1079,7 @@ void main() {
 
       hits.clear();
       await mouseClick(Offset(rectDisabled.center.dx, rectDisabled.bottom - 4));
-      expect(hits, ['C'], reason: 'lower half of disabled row clicks C');
+      expect(hits, isEmpty, reason: 'a disabled row is not a gap');
 
       // Direct click on C still fires only once.
       hits.clear();
@@ -1273,6 +1272,7 @@ void main() {
                             selected: picked == 'Second',
                             onPressed: () => setState(() => picked = 'Second'),
                           ),
+                          const CoilSidebarItem(label: Text('Unavailable')),
                         ],
                       ),
                     ),
@@ -1297,6 +1297,8 @@ void main() {
       // By default the label lights and picks Second.
       setSidebarState(() => sidebarNearest = true);
       await tester.pumpAndSettle();
+      await mouseClick(tester.getCenter(find.text('Unavailable')));
+      expect(picked, 'First');
       await mouseClick(groupTwoLabel);
       expect(picked, 'Second');
 

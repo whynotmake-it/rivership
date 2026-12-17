@@ -214,8 +214,8 @@ class _CoilHoverOptions extends InheritedTheme {
 /// neighbor.
 ///
 /// With [gapClick] enabled (the default), a pointer click that lands in a seam
-/// or dead space while an item is lit routes to that item's activator —
-/// "what is lit is what a click hits".
+/// or dead space while an item is lit routes to that item's activator.
+/// A disabled item can share the highlight, but never forwards clicks.
 class CoilHoverRegion extends StatefulWidget {
   /// Creates a hover region.
   const CoilHoverRegion({
@@ -259,8 +259,7 @@ class CoilHoverRegion extends StatefulWidget {
   /// lit item's primary activator.
   ///
   /// When null, inherits from the nearest [CoilHoverScope] and defaults to
-  /// true: wherever the hover highlight promises a target, clicking keeps that
-  /// promise. Touch taps never route through gap clicks.
+  /// true. Disabled items aren't gaps. Touch taps never route through gaps.
   final bool? gapClick;
 
   /// Maximum Euclidean distance from the lit item's edges at which a gap click
@@ -431,6 +430,11 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
     );
   }
 
+  bool _overDisabledItem(Offset position) => _items.values.any(
+    (item) =>
+        !item.widget.enabled && (_rectOf(item)?.contains(position) ?? false),
+  );
+
   bool _computeGapCursor(int? index) {
     if (!_gapClick || !_pointerInside || index == null) return false;
     final item = _items[index];
@@ -439,6 +443,7 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
     }
     final maxDist = _gapClickMaxDistance;
     final pos = _lastLocalPosition;
+    if (pos != null && _overDisabledItem(pos)) return false;
     if (maxDist != null && pos != null) {
       final rect = _rectOf(item);
       if (rect == null || _distanceToRect(rect, pos) > maxDist) return false;
@@ -571,13 +576,12 @@ class _CoilHoverRegionState extends State<CoilHoverRegion> {
   ({int pointer, Offset position, int index})? _gapDown;
 
   /// Resolves a gap-click target at [position], or null if [position] is
-  /// directly inside an enabled item, inside an exclusion, outside the lit
+  /// directly inside any item, inside an exclusion, outside the lit
   /// span, or past [CoilHoverRegion.gapClickMaxDistance].
   int? _gapHitTest(Offset position) {
     final region = context.findRenderObject();
     if (region is! RenderBox) return null;
     for (final item in _items.values) {
-      if (!item.widget.enabled) continue;
       final rect = _rectOf(item);
       if (rect != null && rect.contains(position)) return null;
     }
@@ -1241,9 +1245,9 @@ class _CoilHoverItemState extends State<CoilHoverItem>
 /// Use this around interactive controls that sit between hover items without
 /// participating in the gliding highlight — such as a collapsible section
 /// header, a group header's icon button, a search input, or an open accordion
-/// panel. Disabled controls and purely decorative elements (dividers, static
-/// headings, spacing) should not be wrapped, or pass `excluding: false`, so
-/// their space continues to split equally between adjacent available items.
+/// panel. Keep independent controls excluded even when disabled. Leave
+/// purely decorative elements (dividers, static headings, spacing) unwrapped
+/// so their space can split between adjacent available items.
 ///
 /// A [CoilHoverExclude] inside an enabled [CoilHoverItem] (such as an action
 /// button inside a hovered row) never suppresses that item's direct hover.

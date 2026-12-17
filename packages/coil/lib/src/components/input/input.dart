@@ -591,7 +591,6 @@ class _CoilInputState extends State<CoilInput> {
     );
 
     return CoilHoverExclude(
-      excluding: widget.enabled,
       child: CoilFieldControl(
         onLabelTap: widget.enabled ? _focusFromLabel : null,
         child: Semantics(

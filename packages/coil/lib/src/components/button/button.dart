@@ -318,7 +318,6 @@ class _CoilButtonState extends State<CoilButton> {
           );
 
     return CoilHoverExclude(
-      excluding: _enabled,
       child: Semantics(
         container: true,
         button: true,
