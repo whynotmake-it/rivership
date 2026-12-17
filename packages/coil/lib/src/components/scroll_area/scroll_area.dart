@@ -225,6 +225,28 @@ class _CoilScrollAreaState extends State<CoilScrollArea> {
     return false;
   }
 
+  // On entry the first stop can be above the viewport (Tab into a scrolled
+  // list) or below it (Shift+Tab into its last row). Flutter's traversal only
+  // reveals the edge in the direction of travel. Check the other edge too,
+  // without moving an already visible control or following pointer focus.
+  void _onContentFocus(bool inside) {
+    if (!inside || CoilInputModality.instance.value != CoilModality.keyboard) {
+      return;
+    }
+    final target = FocusManager.instance.primaryFocus?.context;
+    if (target == null || !_controller.hasClients) return;
+    final position = Scrollable.maybeOf(target)?.position;
+    if (position == null || !_controller.positions.contains(position)) return;
+    final box = target.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    for (final edge in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    ]) {
+      position.ensureVisible(box, alignmentPolicy: edge);
+    }
+  }
+
   CoilScrollAreaStyle _style(BuildContext context) =>
       CoilScrollAreaStyle.fallback(
             CoilTheme.of(context),
@@ -362,7 +384,12 @@ class _CoilScrollAreaState extends State<CoilScrollArea> {
       // layout, when the area can't rebuild.
       NotificationListener<ScrollMetricsNotification>(
         onNotification: (n) => _onMetrics(n.metrics, n.depth),
-        child: scrollable,
+        child: Focus(
+          canRequestFocus: false,
+          includeSemantics: false,
+          onFocusChange: _onContentFocus,
+          child: scrollable,
+        ),
       ),
     );
     if (widget.keyboard) {

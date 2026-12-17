@@ -37,6 +37,12 @@ class EjectedComponent {
   /// `src/button.dart`).
   final Map<String, EjectedFile> files;
 
+  /// Entry points live at the component root; implementation files in src/.
+  /// These paths survive an upstream removal, including prefixed file names.
+  Iterable<String> get libraries => files.entries
+      .where((entry) => !entry.key.contains('/'))
+      .map((entry) => entry.value.path);
+
   /// Other ejected components whose local copies this component imports.
   final Set<String> uses;
 }
@@ -172,17 +178,10 @@ class Manifest {
     final hidden = <String>{};
     final exports = <String>[];
     for (final name in components.keys.toList()..sort()) {
-      final component = coil.components[name];
-      if (component == null) {
-        throw EjectException(
-          'Coil ${coil.version} no longer has "$name", but the app ejected '
-          'it. Remove it from ${Manifest.path} and point its imports at your '
-          'copy in ${components[name]!.path}.',
-        );
+      if (coil.components[name] case final component?) {
+        hidden.addAll(coil.exportedNames(component));
       }
-      hidden.addAll(coil.exportedNames(component));
-      for (final library in component.libraries) {
-        final file = components[name]!.files[library]!.path;
+      for (final file in components[name]!.libraries) {
         exports.add(
           p.posix.joinAll(
             p.split(

@@ -5,11 +5,9 @@ import 'package:flutter/painting.dart';
 /// instead of a straight line, so a fade has no visible edge where it
 /// starts or ends.
 ///
-/// The ramp runs between the stops [start] and [end], and [steps] samples
+/// The ramp runs between the stops [start] and [stop], and [steps] samples
 /// of the curve approximate it.
-///
-/// Internal to Coil; not exported.
-LinearGradient easedGradient({
+LinearGradient coilEasedGradient({
   required Alignment begin,
   required Alignment end,
   required Color from,
@@ -19,6 +17,7 @@ LinearGradient easedGradient({
   Curve curve = Curves.easeInOut,
   int steps = 12,
 }) {
+  assert(steps > 0, 'At least one gradient step is required.');
   final (colors, stops) = easedRamp(
     from: from,
     to: to,

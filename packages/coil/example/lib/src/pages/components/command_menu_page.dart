@@ -42,6 +42,7 @@ class CommandMenuPage extends StatefulWidget {
 class _CommandMenuPageState extends State<CommandMenuPage> {
   var _view = _View.inbox;
   final _projects = ['Website', 'Mobile app'];
+  String? _openedProject;
 
   void _setThemeMode(CatalogThemeMode mode) {
     final settings = CatalogSettingsScope.maybeOf(context);
@@ -91,6 +92,19 @@ class _CommandMenuPageState extends State<CommandMenuPage> {
   Future<void> _open(BuildContext context) =>
       showCoilCommandMenu(context: context, entries: _entries);
 
+  List<CoilMenuEntry> _findProjects(String query) {
+    final words = query.toLowerCase().split(RegExp(r'\s+'));
+    return [
+      for (final project in _projects)
+        if (words.every(project.toLowerCase().contains))
+          CoilAction(
+            label: Text(project),
+            leading: const CatalogIcon(Glyph.folder),
+            onPressed: () => setState(() => _openedProject = project),
+          ),
+    ];
+  }
+
   String get _pressHint => CoilTheme.tierOf(context) == CoilTier.touch
       ? ''
       : ' Press ${shortcutOf(context, 'K')} on this page.';
@@ -130,30 +144,39 @@ await showCoilCommandMenu(
   context: context,
   entries: [
     const CoilMenuLabel(Text('Go to')),
-    CoilAction(label: const Text('Inbox'), onPressed: openInbox),
-    CoilAction(label: const Text('Projects'), onPressed: openProjects),
+    CoilAction(
+      label: const Text('Inbox'),
+      searchText: 'Go to inbox',
+      onPressed: openInbox,
+    ),
     const CoilMenuLabel(Text('Create')),
-    CoilAction(label: const Text('New project'), onPressed: newProject),
+    CoilAction(
+      label: const Text('New project'),
+      searchText: 'New project create',
+      onPressed: newProject,
+    ),
   ],
 );''',
             notes: const [
               CatalogNote(
                 'Keyboard',
-                'Up and Down wrap around the list and skip disabled rows, '
-                    'and Enter runs the highlighted command. Esc first '
-                    'clears the search and then closes the menu. An '
+                'Up and Down skip disabled rows and stop at either end. '
+                    'Enter runs the highlighted command. Esc closes the '
+                    'menu even with text in the field. An '
                     'app-wide key such as ⌘K belongs to the app itself, in '
                     'a Shortcuts widget at its root.',
               ),
               CatalogNote(
                 'Filtering',
-                'Each command is matched word by word against its '
-                    'searchText rather than using fuzzy matching, and a group '
-                    'with no matches is hidden.',
+                'The default search matches a phrase in the text label '
+                    'or in searchText if supplied. '
+                    'Case doesn’t matter and groups with no hits disappear. '
+                    'A custom search can return a list or a Future. Only '
+                    'the latest search supplies rows, in the order you give.',
               ),
               CatalogNote(
                 'Touch',
-                'On a phone the menu opens as a full-height sheet with the '
+                'On a phone the menu opens in a floating panel with the '
                     'field focused, and the shortcut caps and the footer are '
                     'dropped. Touch has no keyboard shortcut, so give the '
                     'app a visible search button like the one in the header '
@@ -161,16 +184,45 @@ await showCoilCommandMenu(
               ),
               CatalogNote(
                 'Motion',
-                'The panel springs to the height of the current results as '
-                    'you type, and the highlight glides from row to row.',
+                'The highlight glides from row to row. A floating panel '
+                    'keeps its height by default so the field stays put.',
               ),
               CatalogNote(
                 'Screen readers',
-                'The field is announced as a combobox and reports a live '
-                    'count of the matching commands.',
+                'Focus stays in the named search field. The keyboard’s '
+                    'active command and the loading, empty and error '
+                    'messages are live regions.',
               ),
             ],
-            children: const [],
+            children: [
+              DemoSection(
+                title: 'Inline project search',
+                description:
+                    'Try “app mobile”. This search matches words in any '
+                    'order. The page handles picks without opening a route.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      child: CoilCommandMenu.inline(
+                        entries: _findProjects(''),
+                        search: _findProjects,
+                        placeholder: const Text('Find a project'),
+                        semanticLabel: 'Find a project',
+                        empty: const Text('No matching projects'),
+                        onClose: (_) => FocusScope.of(context).unfocus(),
+                      ),
+                    ),
+                    if (_openedProject case final project?)
+                      Text(
+                        'Opened $project',
+                        style: CoilTheme.textOf(context).body,
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

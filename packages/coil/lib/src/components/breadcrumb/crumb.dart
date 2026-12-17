@@ -83,31 +83,31 @@ class CrumbLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
     final radius = BorderRadius.circular(style.radius!);
-    return Semantics(
-      link: link,
-      button: !link,
-      label: semanticLabel,
-      child: CoilInteraction(
-        onPressed: onPressed,
-        focusNode: focusNode,
-        // Links keep the pointing hand whatever the theme's control cursor.
-        mouseCursor: link && enabled ? SystemMouseCursors.click : null,
-        minHitTarget: metrics.minHitTarget,
-        builder: (context, states, _) {
-          final pressed = states.contains(WidgetState.pressed);
-          final hovered = states.contains(WidgetState.hovered);
-          final emphasized =
-              pressed || hovered || states.contains(WidgetState.focused);
-          // A finger gets a fill while it presses; a hovering pointer
-          // already shows the highlight.
-          final fill = pressed && !hovered
-              ? style.pressFill!
-              : style.pressFill!.withValues(alpha: 0);
-          return Opacity(
-            opacity: enabled ? 1 : metrics.disabledOpacity,
-            child: CoilHoverItem(
-              index: index,
-              enabled: enabled,
+    return CoilHoverItem(
+      index: index,
+      enabled: enabled,
+      child: Semantics(
+        link: link,
+        button: !link,
+        label: semanticLabel,
+        child: CoilInteraction(
+          onPressed: onPressed,
+          focusNode: focusNode,
+          // Links keep the pointing hand whatever the theme's control cursor.
+          mouseCursor: link && enabled ? SystemMouseCursors.click : null,
+          minHitTarget: metrics.minHitTarget,
+          builder: (context, states, _) {
+            final pressed = states.contains(WidgetState.pressed);
+            final hovered = CoilHoverItem.isActiveOf(context);
+            final emphasized =
+                pressed || hovered || states.contains(WidgetState.focused);
+            // A finger gets a fill while it presses; a hovering pointer
+            // already shows the highlight.
+            final fill = pressed && !hovered
+                ? style.pressFill!
+                : style.pressFill!.withValues(alpha: 0);
+            return Opacity(
+              opacity: enabled ? 1 : metrics.disabledOpacity,
               child: CoilFocusRing(
                 visible: states.contains(WidgetState.focused),
                 borderRadius: radius,
@@ -125,7 +125,10 @@ class CrumbLink extends StatelessWidget {
                     child: child,
                   ),
                   child: MotionBuilder<Color>(
-                    value: style.label!.resolve(states)!,
+                    value: style.label!.resolve({
+                      ...states,
+                      if (hovered) WidgetState.hovered,
+                    })!,
                     converter: MotionConverter.colorRgb,
                     motion: motions.label,
                     debugLabel: 'CoilBreadcrumb.label',
@@ -142,9 +145,9 @@ class CrumbLink extends StatelessWidget {
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

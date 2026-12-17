@@ -101,7 +101,10 @@ class _CoilTimeColumnsState extends State<CoilTimeColumns> {
       part: FocusNode(debugLabel: 'CoilTimeColumns ${part.name}'),
   };
   final _input = TextEditingController();
-  final _inputFocus = FocusNode(debugLabel: 'CoilTimeColumns number pad');
+  final _inputFocus = FocusNode(
+    debugLabel: 'CoilTimeColumns number pad',
+    skipTraversal: true,
+  );
 
   /// Whether the number pad is up, and the digits go to the band.
   var _typing = false;
@@ -288,6 +291,7 @@ class _CoilTimeColumnsState extends State<CoilTimeColumns> {
               child: Center(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
                   onTap: _beginTyping,
                   child: SizedBox(
                     height: extent,
@@ -604,6 +608,7 @@ class _ColumnState extends State<_Column> {
     final onPeriod = widget.onPeriod;
     return Semantics(
       label: widget.label,
+      enabled: enabled,
       value: widget.text(widget.index),
       increasedValue: canIncrease
           ? widget.text((widget.index + 1) % widget.count)
@@ -683,6 +688,7 @@ class _ColumnState extends State<_Column> {
                       _scroll.position.isScrollingNotifier.value,
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
+                    excludeFromSemantics: true,
                     onTapUp: (details) => _tap(details.localPosition.dy),
                     child: ExcludeSemantics(
                       // The rows fade out over two rows toward each edge.

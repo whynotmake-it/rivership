@@ -652,7 +652,7 @@ class _CardState extends State<_Card> {
           // Cards past the peeks fade out folded and in as it fans out.
           final folded = (widget.maxPeeks + 1 - slot).clamp(0.0, 1.0);
           final opacity = folded + (1 - folded) * fan;
-          final hidden = widget.hideExtra && folded <= 0;
+          final hidden = widget.leaving || (widget.hideExtra && folded <= 0);
           return _CardSlot(
             slot: slot,
             presence: presence.clamp(0.0, 1.0),

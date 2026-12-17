@@ -1,4 +1,5 @@
 import 'package:coil/src/components/chat_message/chat_message_style.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
@@ -66,8 +67,8 @@ class ChatMessageMeta extends StatelessWidget {
         ],
       ),
     );
-    return IgnorePointer(
-      ignoring: !visible,
+    return _MetaHitTest(
+      visible: visible,
       child: SingleMotionBuilder(
         value: visible ? 1 : 0,
         motion: visible ? showMotion : hideMotion,
@@ -81,4 +82,34 @@ class ChatMessageMeta extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ignore physical taps on the hidden row, not screen-reader activation.
+/// [IgnorePointer] would strip the buttons' semantic tap actions too.
+class _MetaHitTest extends SingleChildRenderObjectWidget {
+  const _MetaHitTest({required this.visible, required super.child});
+
+  final bool visible;
+
+  @override
+  _RenderMetaHitTest createRenderObject(BuildContext context) =>
+      _RenderMetaHitTest(visible: visible);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMetaHitTest renderObject,
+  ) {
+    renderObject.visible = visible;
+  }
+}
+
+class _RenderMetaHitTest extends RenderProxyBox {
+  _RenderMetaHitTest({required this.visible});
+
+  bool visible;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      visible && super.hitTest(result, position: position);
 }

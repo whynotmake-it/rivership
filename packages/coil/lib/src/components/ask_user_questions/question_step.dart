@@ -263,8 +263,7 @@ class QuestionStepState<T> extends State<QuestionStep<T>> {
       semanticLabel: _question.semanticLabel,
       onChanged: widget.onTextChanged,
       // With a hardware keyboard, Enter answers and Shift+Enter is a new
-      // line; on touch, Return is a new line and Continue answers (as in
-      // CoilInputMessage).
+      // line; on touch, Return is a new line and Continue answers.
       shortcuts: {
         if (pointer)
           const SingleActivator(LogicalKeyboardKey.enter): VoidCallbackIntent(

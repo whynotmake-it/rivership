@@ -1,5 +1,7 @@
+import 'package:auto_route/auto_route.dart';
 import 'package:coil/coil.dart';
 import 'package:coil_example/src/shell/catalog_shell.dart';
+import 'package:coil_example/src/shell/navigation.dart';
 import 'package:coil_example/src/shell/preview_settings.dart';
 import 'package:coil_example/src/widgets/icons.dart';
 import 'package:coil_example/src/widgets/reference.dart';
@@ -74,48 +76,85 @@ class CatalogPage extends StatelessWidget {
     // keyboard's height lets the last field scroll above it.
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final text = CoilTheme.textOf(context);
-    // A page owns its background, so a page pushed on top covers the one
-    // below instead of showing through it.
+    final phone = CatalogChrome.isPhoneOf(context);
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(
+        gutter + padding.left,
+        phone ? 16 : 8,
+        gutter + padding.right,
+        gutter + padding.bottom + keyboard,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: CatalogLayout.maxContentWidth,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (summary != null) ...[
+                Text(summary, style: text.muted.subtitle),
+                SizedBox(height: sectionGap),
+              ],
+              for (final (i, child) in blocks.indexed) ...[
+                if (i > 0) SizedBox(height: sectionGap),
+                child,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    return CatalogPageFrame(title: title, large: phone, child: content);
+  }
+}
+
+/// The header and content share one viewport, so rows can pass behind
+/// the toolbar on wide layouts as well as on phones.
+class CatalogPageFrame extends StatefulWidget {
+  const CatalogPageFrame({
+    required this.title,
+    required this.child,
+    super.key,
+    this.large = false,
+  });
+
+  final String title;
+  final Widget child;
+  final bool large;
+
+  @override
+  State<CatalogPageFrame> createState() => _CatalogPageFrameState();
+}
+
+class _CatalogPageFrameState extends State<CatalogPageFrame> {
+  @override
+  Widget build(BuildContext context) {
+    final surface = CoilTheme.of(context).colors.background;
     return ColoredBox(
-      color: CoilTheme.of(context).colors.background,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CatalogHeader(title: title),
-          Expanded(
+      color: surface,
+      child: CustomScrollView(
+        slivers: [
+          if (CatalogChrome.isPhoneOf(context))
+            _PhoneBar(title: widget.title, large: widget.large)
+          else
+            CoilAppBar.sliver(
+              centerTitle: false,
+              leading: CoilSidebarTrigger(icon: _panelIcon(context)),
+              title: Text(widget.title),
+              style: CoilAppBarStyle(
+                padding: EdgeInsets.symmetric(
+                  horizontal: CatalogLayout.gutterOf(context) - 8,
+                  vertical: 8,
+                ),
+                gap: 4,
+              ),
+            ),
+          SliverToBoxAdapter(
             child: MediaQuery.removePadding(
               context: context,
               removeTop: true,
-              child: ListView(
-                padding: EdgeInsetsDirectional.fromSTEB(
-                  gutter + padding.left,
-                  8,
-                  gutter + padding.right,
-                  gutter + padding.bottom + keyboard,
-                ),
-                children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: CatalogLayout.maxContentWidth,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (summary != null) ...[
-                            Text(summary, style: text.muted.subtitle),
-                            SizedBox(height: sectionGap),
-                          ],
-                          for (final (i, child) in blocks.indexed) ...[
-                            if (i > 0) SizedBox(height: sectionGap),
-                            child,
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: widget.child,
             ),
           ),
         ],
@@ -124,51 +163,62 @@ class CatalogPage extends StatelessWidget {
   }
 }
 
-/// The bar at the top of every page: back (when there's somewhere to go
-/// back to), the title, and the settings button.
-class CatalogHeader extends StatelessWidget {
-  const CatalogHeader({required this.title, super.key, this.trailing});
+Widget _panelIcon(BuildContext context) => CatalogIcon(
+  Directionality.of(context) == TextDirection.rtl
+      ? Glyph.panelRight
+      : Glyph.panelLeft,
+);
+
+class _PhoneBar extends StatelessWidget {
+  const _PhoneBar({required this.title, this.large = false});
 
   final String title;
-
-  /// Widgets before the settings button, such as page links.
-  final Widget? trailing;
+  final bool large;
 
   @override
   Widget build(BuildContext context) {
-    final gutter = CatalogLayout.gutterOf(context);
-    final padding = MediaQuery.paddingOf(context);
-    // Ghost icon buttons have no visible edge, so the bar pulls them 8
-    // toward the screen edge to line their glyphs up with the content.
-    final inset = gutter - 8;
-    return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(
-        inset + padding.left,
-        padding.top + 8,
-        inset + padding.right,
-        8,
-      ),
-      child: Row(
-        children: [
-          // The sidebar's trigger: folds the sidebar on a wide pane, opens
-          // the drawer on a narrow one.
-          const CoilSidebarTrigger(icon: CatalogIcon(Glyph.panelLeft)),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: CoilTheme.textOf(context).title,
-              ),
-            ),
+    final leading = CoilSidebarTrigger(
+      size: CoilSize.regular,
+      icon: _panelIcon(context),
+      openLabel: const Text('Open catalog'),
+      closeLabel: const Text('Close catalog'),
+    );
+    final actions = [
+      Builder(
+        builder: (button) => CoilButton.icon(
+          variant: CoilButtonVariant.ghost,
+          semanticLabel: 'Search components',
+          icon: const CatalogIcon(Glyph.search),
+          onPressed: () => showCatalogSearch(
+            context,
+            AutoRouter.of(context),
+            origin: CoilModalRoute.originOf(button),
           ),
-          ?trailing,
-          if (!CatalogChrome.hasTopBarOf(context)) const SettingsButton(),
+        ),
+      ),
+      if (!CatalogChrome.hasTopBarOf(context)) const SettingsButton(),
+    ];
+    if (large) {
+      final entry = catalogEntryForRoute(context.routeData.name);
+      return CoilAppBar.sliver(
+        large: true,
+        leading: leading,
+        title: Text(title),
+        subtitle: entry == null ? null : Text(entry.group.title),
+        actions: actions,
+      );
+    }
+    return CoilAppBar.sliver(
+      leading: leading,
+      title: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CoilMark(),
+          SizedBox(width: CoilTheme.metricsOf(context).buttonGap),
+          Flexible(child: Text(title)),
         ],
       ),
+      actions: actions,
     );
   }
 }

@@ -1,6 +1,7 @@
 // MotorInspectionScope is @experimental; the motor example uses it too.
 // ignore_for_file: experimental_member_use
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
@@ -20,8 +21,8 @@ import 'package:motor_widgets/motor_widgets.dart';
 /// [CoilAdaptivePopup.presentationOf]:
 ///
 /// * a popover anchored under the trigger, with the fluid highlight, arrow
-///   keys, Home/End, typeahead, Enter/Space to pick, Escape/Tab or an outside
-///   click to dismiss, and focus handed back to the trigger;
+///   keys, Home/End, typeahead, Enter/Space to pick, Escape, Tab, Shift+Tab
+///   or an outside click to dismiss, and focus handed back to the trigger;
 /// * a sheet with touch-sized rows, dismissed by dragging down or tapping the
 ///   scrim.
 ///
@@ -40,6 +41,8 @@ class CoilSelect<T> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     super.key,
+    this.semanticLabel,
+    this.invalid = false,
     this.placeholder = const Text('Select…'),
     this.icon,
     this.indicator,
@@ -64,6 +67,13 @@ class CoilSelect<T> extends StatelessWidget {
   ///
   /// When null, disables the select.
   final ValueChanged<T>? onChanged;
+
+  /// Names the trigger for screen readers when there's no field label.
+  /// The picked option is still announced separately.
+  final String? semanticLabel;
+
+  /// Marks the trigger invalid. A surrounding field's error also sets this.
+  final bool invalid;
 
   /// Shown, muted, in the trigger when nothing is picked.
   ///
@@ -115,6 +125,8 @@ class CoilSelect<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _SelectCore<T>(
     options: options,
+    semanticLabel: semanticLabel,
+    invalid: invalid,
     picked: {?value},
     multiple: false,
     onPick: switch (onChanged) {
@@ -148,6 +160,8 @@ class CoilMultiSelect<T> extends StatelessWidget {
     required this.values,
     required this.onChanged,
     super.key,
+    this.semanticLabel,
+    this.invalid = false,
     this.placeholder = const Text('Select…'),
     this.icon,
     this.indicator,
@@ -172,6 +186,13 @@ class CoilMultiSelect<T> extends StatelessWidget {
   ///
   /// When null, disables the select.
   final ValueChanged<Set<T>>? onChanged;
+
+  /// Names the trigger for screen readers when there's no field label.
+  /// The picked options are still announced separately.
+  final String? semanticLabel;
+
+  /// Marks the trigger invalid. A surrounding field's error also sets this.
+  final bool invalid;
 
   /// Shown, muted, in the trigger when nothing is picked.
   ///
@@ -223,6 +244,8 @@ class CoilMultiSelect<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _SelectCore<T>(
     options: options,
+    semanticLabel: semanticLabel,
+    invalid: invalid,
     picked: values,
     multiple: true,
     onPick: switch (onChanged) {
@@ -247,6 +270,8 @@ class CoilMultiSelect<T> extends StatelessWidget {
 class _SelectCore<T> extends StatefulWidget {
   const _SelectCore({
     required this.options,
+    required this.semanticLabel,
+    required this.invalid,
     required this.picked,
     required this.multiple,
     required this.onPick,
@@ -265,6 +290,8 @@ class _SelectCore<T> extends StatefulWidget {
   });
 
   final List<CoilOption<T>> options;
+  final String? semanticLabel;
+  final bool invalid;
   final Set<T> picked;
   final bool multiple;
 
@@ -440,19 +467,28 @@ class _SelectCoreState<T> extends State<_SelectCore<T>> {
       },
       sheet: (context, content) =>
           CoilSheetPanel(title: widget.sheetTitle, child: content),
-      child: _withMotion(Builder(builder: _buildTrigger)),
+      child: CoilFieldControl(
+        onLabelTap: _enabled ? _focusNode.requestFocus : null,
+        child: _withMotion(Builder(builder: _buildTrigger)),
+      ),
     );
   }
 
-  CoilSelectStyle _resolveStyle(BuildContext context, CoilMetrics metrics) =>
-      CoilSelectStyle.fallback(
-        CoilTheme.of(context),
-        metrics,
-      ).merge(CoilTheme.styleOf<CoilSelectStyle>(context)).merge(widget.style);
+  CoilSelectStyle _resolveStyle(
+    BuildContext context,
+    CoilMetrics metrics, {
+    bool invalid = false,
+  }) => CoilSelectStyle.fallback(
+    CoilTheme.of(context),
+    metrics,
+    invalid: invalid,
+  ).merge(CoilTheme.styleOf<CoilSelectStyle>(context)).merge(widget.style);
 
   Widget _buildTrigger(BuildContext context) {
     final metrics = CoilTheme.metricsOf(context, size: widget.size);
-    final style = _resolveStyle(context, metrics);
+    final invalid =
+        widget.invalid || (CoilFieldScope.maybeOf(context)?.invalid ?? false);
+    final style = _resolveStyle(context, metrics, invalid: invalid);
     final picked = [
       for (final option in widget.options)
         if (widget.picked.contains(option.value)) option,
@@ -491,6 +527,10 @@ class _SelectCoreState<T> extends State<_SelectCore<T>> {
       child: Semantics(
         button: true,
         enabled: _enabled,
+        label: widget.semanticLabel,
+        validationResult: invalid
+            ? ui.SemanticsValidationResult.invalid
+            : ui.SemanticsValidationResult.none,
         expanded: _controller.isOpen,
         onTap: _enabled ? () => _show(keyboard: false) : null,
         value: value,
@@ -522,6 +562,7 @@ class _SelectCoreState<T> extends State<_SelectCore<T>> {
                 style: style,
                 states: {
                   ...states,
+                  if (invalid) WidgetState.error,
                   // The list shows where the pointer is while open.
                   if (_controller.isOpen) WidgetState.selected,
                 },

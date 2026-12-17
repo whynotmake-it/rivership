@@ -45,8 +45,10 @@ class CoilActiveItemController extends ChangeNotifier {
     bool Function(int index)? isEnabled,
     bool wrap = false,
   }) {
-    final from = _index ?? (step > 0 ? -1 : count);
-    var i = from;
+    // Filtering may have removed the active row since the last key.
+    final current = _index;
+    final inRange = current != null && current >= 0 && current < count;
+    var i = inRange ? current : (step > 0 ? -1 : count);
     for (var n = 0; n < count; n++) {
       i += step;
       if (i < 0 || i >= count) {
@@ -58,20 +60,30 @@ class CoilActiveItemController extends ChangeNotifier {
         return i;
       }
     }
-    // At an end: keep the item, but it was the keyboard that tried.
-    if (_index != null) activate(_index, via: CoilModality.keyboard);
+    // At an end: keep the item only if Enter can still pick it.
+    if (inRange && (isEnabled?.call(current) ?? true)) {
+      activate(current, via: CoilModality.keyboard);
+    } else {
+      clear();
+    }
     return null;
   }
 
   /// Moves to the first enabled item of [count].
-  int? first({required int count, bool Function(int index)? isEnabled}) {
-    _index = null;
-    return move(1, count: count, isEnabled: isEnabled);
-  }
+  int? first({required int count, bool Function(int index)? isEnabled}) =>
+      _edge(1, count, isEnabled);
 
   /// Moves to the last enabled item of [count].
-  int? last({required int count, bool Function(int index)? isEnabled}) {
+  int? last({required int count, bool Function(int index)? isEnabled}) =>
+      _edge(-1, count, isEnabled);
+
+  int? _edge(int step, int count, bool Function(int index)? isEnabled) {
+    // The same index may now name a different search result. Refresh it
+    // even then, and tell listeners if the highlight disappeared instead.
+    final hadItem = _index != null;
     _index = null;
-    return move(-1, count: count, isEnabled: isEnabled);
+    final next = move(step, count: count, isEnabled: isEnabled);
+    if (hadItem && next == null) notifyListeners();
+    return next;
   }
 }

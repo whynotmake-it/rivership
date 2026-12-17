@@ -873,29 +873,6 @@ final stories = <StressStory>[
     ),
   ),
   StressStory(
-    'input message',
-    (context, h) => Align(
-      alignment: Alignment.bottomCenter,
-      child: CoilInputMessage(
-        controller: TextEditingController(text: h.text * 4),
-        onSend: (_) {},
-        placeholder: _t(h.text),
-        leading: CoilButton.icon(
-          onPressed: () {},
-          icon: _icon(TestGlyph.plus),
-          semanticLabel: 'Attach',
-        ),
-        attachments: Wrap(
-          children: [
-            for (var i = 0; i < h.count.clamp(0, 8); i++)
-              CoilFileThumbnail(name: '${h.short} $i'),
-          ],
-        ),
-      ),
-    ),
-    host: StressHost.fill,
-  ),
-  StressStory(
     'ask user questions',
     (context, h) => CoilAskUserQuestions<int>(
       questions: [

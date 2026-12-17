@@ -93,6 +93,7 @@ class CoilTab<T> {
     required this.label,
     this.icon,
     this.semanticLabel,
+    this.enabled = true,
   });
 
   /// What selecting this tab reports.
@@ -109,17 +110,22 @@ class CoilTab<T> {
 
   /// Names the tab for screen readers.
   ///
-  /// Set this with [CoilTabLabels.selected], where an unselected tab shows
-  /// only its icon.
+  /// Overrides the label and icon. With [CoilTabLabels.selected], a [Text]
+  /// or [RichText] label still names a collapsed tab. Supply this for other
+  /// labels that disappear when collapsed.
   final String? semanticLabel;
+
+  /// Whether this tab can be picked. Disabled tabs stay visible but are
+  /// skipped by arrow keys and Tab, even when selected.
+  final bool enabled;
 }
 
 /// A row of tabs with a selected pill that glides between them.
 ///
 /// * A lighter hover pill follows a mouse and glides back into the selected
 ///   pill when it leaves. Touch never hovers.
-/// * Arrows, Home and End move focus; Enter or Space selects. Only the
-///   selected tab is in the Tab order, and a focus ring follows the keyboard.
+/// * Arrows, Home and End move focus; Enter or Space selects. Tab enters at
+///   the selected tab or, if unavailable, the first enabled one.
 /// * Tabs that don't fit scroll horizontally with the platform's physics and
 ///   fade out 24 px at an edge with more behind it. The selected tab, and
 ///   the one that takes keyboard focus, scroll into view.
@@ -510,6 +516,7 @@ class _CoilTabsState<T> extends State<CoilTabs<T>>
                         CoilHoverItem(
                           key: ValueKey(tab.value),
                           index: i,
+                          enabled: tab.enabled && widget.onChanged != null,
                           child: _TabButton(
                             emphasisMotion: emphasisMotion,
                             labelMotion: labelMotion,
@@ -524,8 +531,9 @@ class _CoilTabsState<T> extends State<CoilTabs<T>>
                             focusNode: _nodesByValue[tab.value]!,
                             statesController: _statesByValue[tab.value]!,
                             onPressed: switch (widget.onChanged) {
-                              final onChanged? => () => onChanged(tab.value),
-                              null => null,
+                              final onChanged? when tab.enabled =>
+                                () => onChanged(tab.value),
+                              _ => null,
                             },
                           ),
                         ),
@@ -739,11 +747,24 @@ class _TabButton extends StatelessWidget {
       context,
     ).typography.resolve(sizes.tier, sizes.size).emphasis;
     final semibold = rest.copyWith(fontWeight: emphasis);
+    // Keep a single name through both sides of the label transition.
+    final name =
+        tab.semanticLabel ??
+        (collapseLabel
+            ? switch (tab.label) {
+                Text(:final semanticsLabel?) => semanticsLabel,
+                Text(:final data?) => data,
+                Text(:final textSpan?) => textSpan.toPlainText(),
+                RichText(:final text) => text.toPlainText(),
+                _ => null,
+              }
+            : null);
 
     return Semantics(
       role: SemanticsRole.tab,
       selected: selected,
-      label: tab.semanticLabel,
+      enabled: onPressed != null,
+      label: name,
       child: CoilInteraction(
         onPressed: onPressed,
         focusNode: focusNode,
@@ -797,45 +818,54 @@ class _TabButton extends StatelessWidget {
                       ),
                     ],
                   );
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (tab.icon case final icon?)
-                        IconTheme(
-                          data: IconThemeData(
-                            size: sizes.iconSize,
-                            applyTextScaling: true,
-                            weight: active
-                                ? CoilIconWeight.emphasis
-                                : CoilIconWeight.rest,
-                            color: color,
+                  return Opacity(
+                    opacity: onPressed == null ? sizes.disabledOpacity : 1,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (tab.icon case final icon?)
+                          IconTheme(
+                            data: IconThemeData(
+                              size: sizes.iconSize,
+                              applyTextScaling: true,
+                              weight: active
+                                  ? CoilIconWeight.emphasis
+                                  : CoilIconWeight.rest,
+                              color: color,
+                            ),
+                            child: ExcludeSemantics(
+                              excluding: name != null,
+                              child: icon,
+                            ),
                           ),
-                          child: icon,
+                        // Collapsed tabs keep their icon; the label springs
+                        // its width open and fades in. The width follows the
+                        // new state at once, so a closing label shrinks while
+                        // it fades instead of after.
+                        MotionSizeSwitcher(
+                          motion: labelMotion.enter,
+                          exitMotion: labelMotion.exit,
+                          immediateResize: true,
+                          // MotionSizeSwitcher takes a resolved Alignment.
+                          alignment: AlignmentDirectional.centerStart.resolve(
+                            Directionality.of(context),
+                          ),
+                          debugLabel: 'CoilTabs.label',
+                          child: showLabel
+                              ? Padding(
+                                  key: const ValueKey('label'),
+                                  padding: EdgeInsetsDirectional.only(
+                                    start: tab.icon == null ? 0 : sizes.gap,
+                                  ),
+                                  child: ExcludeSemantics(
+                                    excluding: name != null,
+                                    child: label,
+                                  ),
+                                )
+                              : const SizedBox.shrink(key: ValueKey('none')),
                         ),
-                      // Collapsed tabs keep their icon; the label springs
-                      // its width open and fades in. The width follows the
-                      // new state at once, so a closing label shrinks while
-                      // it fades instead of after.
-                      MotionSizeSwitcher(
-                        motion: labelMotion.enter,
-                        exitMotion: labelMotion.exit,
-                        immediateResize: true,
-                        // MotionSizeSwitcher takes a resolved Alignment.
-                        alignment: AlignmentDirectional.centerStart.resolve(
-                          Directionality.of(context),
-                        ),
-                        debugLabel: 'CoilTabs.label',
-                        child: showLabel
-                            ? Padding(
-                                key: const ValueKey('label'),
-                                padding: EdgeInsetsDirectional.only(
-                                  start: tab.icon == null ? 0 : sizes.gap,
-                                ),
-                                child: label,
-                              )
-                            : const SizedBox.shrink(key: ValueKey('none')),
-                      ),
-                    ],
+                      ],
+                    ),
                   );
                 },
               ),

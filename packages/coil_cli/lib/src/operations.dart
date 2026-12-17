@@ -18,7 +18,7 @@ class EjectOptions {
     this.force = false,
   });
 
-  /// Target directory for ejected component folders, relative to the app root.
+  /// Target directory under `lib/`, relative to the app root.
   ///
   /// Defaults to `lib/<library>`.
   final String? into;
@@ -86,15 +86,23 @@ Future<List<String>> eject(
       throw EjectException('--library must be snake_case, like acme.');
     }
     manifest.library = 'lib/$name.dart';
+    _requireUnused(appRoot, manifest.library!, 'Choose another --library.');
   }
-  final into = options.into ?? p.posix.withoutExtension(manifest.library!);
+  final into = p.posix.normalize(
+    options.into?.replaceAll(r'\', '/') ??
+        p.posix.withoutExtension(manifest.library!),
+  );
+  if (into != 'lib' && !into.startsWith('lib/')) {
+    throw EjectException('--into must be inside lib/, like lib/ui.');
+  }
 
   final added = <String>{};
   for (final component in components) {
     final previous = manifest.components[component.name];
     final target = previous?.path ?? p.posix.join(into, component.name);
-    if (!options.force &&
-        (previous != null || Directory(p.join(appRoot, target)).existsSync())) {
+    if (previous == null) {
+      _requireUnused(appRoot, target, 'Choose another --into directory.');
+    } else if (!options.force) {
       throw EjectException(
         '${component.name} is already ejected to $target. Run '
         'dart run coil_cli:update ${component.name} to merge upstream '
@@ -105,13 +113,20 @@ Future<List<String>> eject(
   }
 
   final everything = {...manifest.components.keys, ...added};
+  final existingNames = {
+    for (final name in manifest.components.keys)
+      if (coil.components[name] case final component?)
+        ...coil.declaredNamesOf(component),
+  };
   manifest.naming.addNames(
     {
-      for (final name in everything)
-        ...coil.declaredNamesOf(coil.components[name]!),
+      ...existingNames,
+      for (final component in components) ...coil.declaredNamesOf(component),
     },
     explicit: options.renames,
+    fixed: existingNames,
   );
+  await workspace.checkExports(manifest, everything);
   final plan = EjectPlan(
     naming: manifest.naming,
     paths: {
@@ -150,6 +165,37 @@ Future<List<String>> eject(
       component.name: await workspace.transform(component, plan),
   };
 
+  // --force owns only files from the previous eject. An upstream addition
+  // may have the same name as a helper the app added to the component.
+  final obsolete = <File>[];
+  for (final name in added) {
+    final oldPaths = {
+      if (manifest.components[name] case final previous?)
+        for (final file in previous.files.values) file.path,
+    };
+    final newPaths = {
+      for (final file in transformed[name]!.files.values) file.path,
+    };
+    for (final path in newPaths.difference(oldPaths)) {
+      _requireUnused(
+        appRoot,
+        p.posix.join(plan.paths[name]!, path),
+        'Move it first.',
+      );
+      _requireUnused(
+        appRoot,
+        p.posix.join('.coil/base', name, path),
+        'Move it first.',
+      );
+    }
+    for (final path in oldPaths.difference(newPaths)) {
+      obsolete.addAll([manifest.copy(name, path), manifest.base(name, path)]);
+    }
+  }
+
+  for (final file in obsolete) {
+    if (file.existsSync()) file.deleteSync();
+  }
   for (final MapEntry(key: file, value: content) in repointed.entries) {
     file.writeAsStringSync(content);
   }
@@ -158,12 +204,6 @@ Future<List<String>> eject(
   }
   for (final name in added) {
     final result = transformed[name]!;
-    for (final dir in [
-      Directory(p.join(appRoot, plan.paths[name])),
-      Directory(p.join(appRoot, '.coil', 'base', name)),
-    ]) {
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-    }
     manifest.components[name] = EjectedComponent(
       path: plan.paths[name]!,
       uses: result.uses,
@@ -190,6 +230,16 @@ Future<List<String>> eject(
       manifest.naming.prefix == null ? null : await workspace.foundation(),
     );
   return [for (final component in components) component.name];
+}
+
+void _requireUnused(String root, String path, String hint) {
+  final type = FileSystemEntity.typeSync(
+    p.join(root, path),
+    followLinks: false,
+  );
+  if (type != FileSystemEntityType.notFound) {
+    throw EjectException('$path already exists and is not an eject. $hint');
+  }
 }
 
 /// The outcome of updating (or dry-running an update on) a single file.
@@ -298,6 +348,7 @@ Future<UpdateResult> update(
       if (coil.components[other] case final source?)
         ...coil.declaredNamesOf(source),
   });
+  await workspace.checkExports(manifest, manifest.components.keys.toSet());
   final plan = EjectPlan(
     naming: manifest.naming,
     paths: {

@@ -109,6 +109,67 @@ void main() {
     expect(find.text('November 2026'), findsOneWidget);
   });
 
+  testWidgets('hover follows the clickable day and month, including corners', (
+    tester,
+  ) async {
+    useScreen(tester, TestScreen.desktop);
+    DateTime? picked;
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.pointer,
+        home: Center(
+          child: SizedBox(
+            width: 380,
+            child: CoilCalendar(
+              selected: DateTime(2026, 11, 14),
+              firstDate: DateTime(2026, 10),
+              isDisabled: (day) => day.day == 11,
+              onSelected: (day) => picked = day,
+            ),
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    addTearDown(mouse.removePointer);
+    Future<void> check(Offset position, String? label) async {
+      await mouse.moveTo(position);
+      await tester.pumpAndSettle();
+      if (label != null) {
+        expect(
+          CoilHoverItem.isActiveOf(tester.element(find.text(label).first)),
+          isTrue,
+        );
+      } else {
+        for (final item in find.byType(CoilHoverItem).evaluate()) {
+          expect(CoilHoverRegion.maybeOf(item)?.activeIndex, isNull);
+        }
+      }
+      await mouse.down(position);
+      await mouse.up();
+      await tester.pumpAndSettle();
+    }
+
+    final tue = tester.getRect(
+      find.bySemanticsLabel('Tuesday, November 10, 2026'),
+    );
+    await check(tue.topRight + const Offset(-1, 1), '10');
+    expect(picked, DateTime(2026, 11, 10));
+    picked = null;
+    await check(tue.topRight + const Offset(1, 1), null);
+    expect(picked, isNull);
+    await check(Offset(tester.getRect(_grid()).left + 0.5, tue.center.dy), '9');
+    expect(picked, DateTime(2026, 11, 9));
+
+    await tester.tap(find.bySemanticsLabel('November 2026'));
+    await tester.pumpAndSettle();
+    final oct = tester.getRect(find.bySemanticsLabel('October 2026'));
+    await check(oct.topLeft + const Offset(1, -1), null);
+    await check(oct.topLeft + const Offset(1, 1), 'Oct');
+    expect(find.text('October 2026'), findsOneWidget);
+  });
+
   pagingTests();
   snapTests();
   sizingTests();

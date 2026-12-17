@@ -8,6 +8,7 @@ import 'package:coil/src/foundation/icons.dart';
 import 'package:coil/src/foundation/input_modality.dart';
 import 'package:coil/src/foundation/metrics.dart';
 import 'package:coil/src/foundation/motion.dart';
+import 'package:coil/src/foundation/option.dart';
 import 'package:coil/src/foundation/theme.dart';
 import 'package:coil/src/foundation/typography.dart';
 import 'package:coil/src/primitives/active_item.dart';
@@ -81,11 +82,12 @@ class CoilAction extends CoilMenuEntry {
 
   /// The row as plain text: typeahead and a search field match it.
   ///
-  /// Without it, they skip the row.
+  /// Defaults to the visible text of a [Text] or [RichText] label.
+  /// Provide this for custom widgets or to match additional keywords.
   final String? searchText;
 
-  /// Names the action where it shows as an icon only, such as a sidebar
-  /// row's action button.
+  /// Overrides the visible label for screen readers, for instance when
+  /// the action shows only an icon.
   final String? semanticLabel;
 
   /// A glyph before the label, styled by [IconTheme].
@@ -129,11 +131,10 @@ class CoilSubmenu extends CoilMenuEntry {
   /// touch submenu.
   final Widget label;
 
-  /// The row as plain text: typeahead and a search field match it.
+  /// The text to match instead of the visible [Text] or [RichText] label.
   final String? searchText;
 
-  /// Names the submenu where it shows as an icon only, such as a sidebar
-  /// row's action button.
+  /// Overrides the visible label for screen readers.
   final String? semanticLabel;
 
   /// A glyph before the label, styled by [IconTheme].
@@ -155,8 +156,8 @@ class CoilSubmenu extends CoilMenuEntry {
   );
 }
 
-/// A search field over a [CoilActionList] that filters its rows by their
-/// `searchText`.
+/// A search field over a [CoilActionList]. By default it filters rows by
+/// their `searchText`.
 @immutable
 class CoilMenuSearch {
   /// Describes the search field.
@@ -167,6 +168,9 @@ class CoilMenuSearch {
     this.textStyle,
     this.minHeight,
     this.autofocus = true,
+    this.onChanged,
+    this.filter = true,
+    this.dismissOnTab = true,
   });
 
   /// The field's placeholder, usually a [Text].
@@ -193,6 +197,18 @@ class CoilMenuSearch {
   /// On a phone that raises the keyboard; pass false where the list is
   /// mostly tapped and the field is there to narrow it on demand.
   final bool autofocus;
+
+  /// Called when the user edits the query, not when the caret moves.
+  final ValueChanged<String>? onChanged;
+
+  /// Whether to narrow the rows to those whose `searchText` contains the
+  /// query. Set to false when [onChanged] supplies already ranked results
+  /// by rebuilding the list with new entries.
+  final bool filter;
+
+  /// Whether Tab and Shift+Tab dismiss the popup. Inline fields leave
+  /// both keys to the surrounding focus traversal instead.
+  final bool dismissOnTab;
 }
 
 /// A heading over a group of rows.
@@ -321,6 +337,8 @@ class _CoilActionListState extends State<CoilActionList>
   final _active = CoilActiveItemController();
   final _query = TextEditingController();
   final _scroll = ScrollController();
+  bool _searchFocused = false;
+  bool get _inline => widget.search?.dismissOnTab == false;
   late List<CoilMenuEntry?> _items = _compute();
   late List<GlobalKey> _rowKeys = _keysFor(_items.length);
   Timer? _acknowledge;
@@ -364,7 +382,9 @@ class _CoilActionListState extends State<CoilActionList>
     final open = _drilled;
     final level = open == null ? widget.entries : [null, ...open.entries];
     final query = _query.text.trim().toLowerCase();
-    return widget.search == null || query.isEmpty
+    // A submenu matched the query, not each of its children. As in a
+    // pointer popover, show the full submenu until the next edit.
+    return open != null || widget.search?.filter != true || query.isEmpty
         ? level
         : _filter(level, query);
   }
@@ -406,15 +426,19 @@ class _CoilActionListState extends State<CoilActionList>
     if (_rowKeys.length != _items.length) _rowKeys = _keysFor(_items.length);
   }
 
-  void _onQuery() {
+  void _onQuery(String query) {
     if (_sub != null) _closeSub();
+    _path.clear();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     setState(_refresh);
-    // The first match is the one Enter picks.
-    if (_query.text.trim().isEmpty) {
+    final search = widget.search!;
+    if (!search.filter || query.trim().isEmpty) {
+      // Don't let Enter pick from the previous query's results.
       _active.clear();
     } else {
       _active.first(count: _count, isEnabled: _enabled);
     }
+    search.onChanged?.call(query);
   }
 
   /// The submenu drilled into, if any.
@@ -449,9 +473,17 @@ class _CoilActionListState extends State<CoilActionList>
   @override
   void initState() {
     super.initState();
-    _startKeyboard();
+    if (!_inline) _startKeyboard();
     _active.addListener(_onActive);
-    _query.addListener(_onQuery);
+  }
+
+  void _onSearchFocus(bool focused) {
+    setState(() => _searchFocused = focused);
+    if (!focused) {
+      if (_active.keyboardDriven) _active.clear();
+    } else if (_active.index == null) {
+      _startKeyboard();
+    }
   }
 
   @override
@@ -459,6 +491,18 @@ class _CoilActionListState extends State<CoilActionList>
     super.didUpdateWidget(oldWidget);
     if (!_pathValid) _path.clear();
     _refresh();
+    final active = _active.index;
+    if (active != null && (active >= _count || !_enabled(active))) {
+      _active.clear();
+    }
+    if (widget.search case final search?
+        when _path.isEmpty &&
+            (!_inline || _searchFocused) &&
+            _query.text.trim().isNotEmpty &&
+            (_active.index == null ||
+                (!search.filter && oldWidget.entries != widget.entries))) {
+      _active.first(count: _count, isEnabled: _enabled);
+    }
     if (_sub case final sub?
         when sub >= _count || _items[sub] is! CoilSubmenu) {
       _closeSub();
@@ -526,7 +570,7 @@ class _CoilActionListState extends State<CoilActionList>
       case CoilSubmenu():
         _touch ? _drill(i) : _openSub(i);
       case final CoilAction action when action.mark == CoilActionMark.none:
-        widget.onClose(CoilPopupCloseReason.selected);
+        _finishPick();
         action.onPressed?.call();
       case final CoilAction action:
         action.onPressed?.call();
@@ -537,16 +581,24 @@ class _CoilActionListState extends State<CoilActionList>
             context,
             override: widget.motion,
           ).acknowledgeDuration,
-          () => widget.onClose(CoilPopupCloseReason.selected),
+          _finishPick,
         );
       case _:
     }
   }
 
+  void _finishPick() {
+    // An inline host can keep the list mounted after acknowledgement.
+    if (_frozen) setState(() => _frozen = false);
+    widget.onClose(CoilPopupCloseReason.selected);
+  }
+
   void _drill(int i) {
     setState(() {
-      // The back row shifts a drilled-into submenu's rows by one.
-      _path.add(_path.isEmpty ? i : i - 1);
+      // The path indexes the original level, not the filtered rows or the
+      // extra back row displayed above them.
+      final level = _drilled?.entries ?? widget.entries;
+      _path.add(level.indexOf(_items[i]!));
       _refresh();
     });
     _active.clear();
@@ -560,13 +612,14 @@ class _CoilActionListState extends State<CoilActionList>
       return;
     }
     final keyboard = _active.keyboardDriven;
-    final row = _path.last + (_path.length > 1 ? 1 : 0);
+    final sub = _drilled!;
     setState(() {
       _path.removeLast();
       _refresh();
     });
+    final row = _items.indexOf(sub);
     _active.activate(
-      keyboard ? row : null,
+      keyboard && row >= 0 ? row : null,
       via: keyboard ? CoilModality.keyboard : CoilModality.pointer,
     );
   }
@@ -592,8 +645,9 @@ class _CoilActionListState extends State<CoilActionList>
   /// tap outside it or the back arrow close only the submenu.
   void _subClosed(CoilPopupCloseReason reason) {
     _closeSub();
-    if (reason == CoilPopupCloseReason.selected ||
-        reason == CoilPopupCloseReason.dismissed) {
+    if (reason == CoilPopupCloseReason.selected) {
+      _finishPick();
+    } else if (reason == CoilPopupCloseReason.dismissed) {
       widget.onClose(reason);
     }
   }
@@ -653,8 +707,9 @@ class _CoilActionListState extends State<CoilActionList>
   /// The search text of [entry]; headings, separators and rows without
   /// one match nothing.
   static String? _searchTextOf(CoilMenuEntry? entry) => switch (entry) {
-    final CoilAction action => action.searchText,
-    final CoilSubmenu sub => sub.searchText,
+    final CoilAction action =>
+      action.searchText ?? visibleLabelText(action.label),
+    final CoilSubmenu sub => sub.searchText ?? visibleLabelText(sub.label),
     _ => null,
   };
 
@@ -763,7 +818,11 @@ class _CoilActionListState extends State<CoilActionList>
       ): const ActivateIntent(),
       const SingleActivator(LogicalKeyboardKey.escape):
           const CoilDismissIntent(),
-      const SingleActivator(LogicalKeyboardKey.tab): const NextFocusIntent(),
+      if (widget.search?.dismissOnTab ?? true) ...{
+        const SingleActivator(LogicalKeyboardKey.tab): const NextFocusIntent(),
+        const SingleActivator(LogicalKeyboardKey.tab, shift: true):
+            const PreviousFocusIntent(),
+      },
     };
     // While a pick is acknowledged, the list's keys do nothing (and don't
     // reach anything else).
@@ -788,9 +847,14 @@ class _CoilActionListState extends State<CoilActionList>
         onInvoke: (_) =>
             _frozen ? null : widget.onClose(CoilPopupCloseReason.escape),
       ),
-      NextFocusIntent: act<NextFocusIntent>(
-        (_) => widget.onClose(CoilPopupCloseReason.dismissed),
-      ),
+      if (widget.search?.dismissOnTab ?? true) ...{
+        NextFocusIntent: act<NextFocusIntent>(
+          (_) => widget.onClose(CoilPopupCloseReason.dismissed),
+        ),
+        PreviousFocusIntent: act<PreviousFocusIntent>(
+          (_) => widget.onClose(CoilPopupCloseReason.dismissed),
+        ),
+      },
     };
     final list = Semantics(
       role: SemanticsRole.menu,
@@ -895,7 +959,7 @@ class _CoilActionListState extends State<CoilActionList>
     if (widget.search case final search?) {
       // The field keeps focus and drives the list. Its shortcuts are off
       // while an IME composes, so Enter commits the composition first.
-      return Actions(
+      final menu = Actions(
         actions: actions,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -905,6 +969,7 @@ class _CoilActionListState extends State<CoilActionList>
               controller: _query,
               search: search,
               metrics: metrics,
+              onChanged: _onQuery,
               onSubmitted: _pickActive,
               shortcuts: shortcuts,
               trailing: widget.searchTrailing,
@@ -912,11 +977,22 @@ class _CoilActionListState extends State<CoilActionList>
             const _Separator(inset: 0, padding: EdgeInsets.zero),
             Flexible(
               child: items.isEmpty
-                  ? _Empty(label: search.empty, metrics: metrics)
+                  ? _Empty(
+                      label: search.empty,
+                      metrics: metrics,
+                      liveRegion: !_inline || _searchFocused,
+                    )
                   : list,
             ),
           ],
         ),
+      );
+      if (!_inline) return menu;
+      return Focus(
+        canRequestFocus: false,
+        includeSemantics: false,
+        onFocusChange: _onSearchFocus,
+        child: menu,
       );
     }
     return Shortcuts(
@@ -946,6 +1022,7 @@ class _CoilActionListState extends State<CoilActionList>
   static CoilAction _asAction(CoilSubmenu sub) => CoilAction(
     label: sub.label,
     searchText: sub.searchText,
+    semanticLabel: sub.semanticLabel,
     leading: sub.leading,
     onPressed: sub.enabled ? () {} : null,
   );
@@ -1020,6 +1097,12 @@ class _RowState extends State<_Row> {
       checked: action.mark == CoilActionMark.none ? null : action.selected,
       expanded: widget.expanded,
       enabled: enabled,
+      label: action.semanticLabel,
+      excludeSemantics: action.semanticLabel != null,
+      // Focus stays in the editor. Expose which command Enter would run
+      // without changing a checkable row's checked state.
+      liveRegion: lit && keyboard,
+      selected: lit && keyboard ? true : null,
       container: true,
       onTap: widget.onPressed,
       child: Opacity(
@@ -1259,6 +1342,7 @@ class _SearchField extends StatelessWidget {
     required this.search,
     required this.metrics,
     required this.shortcuts,
+    required this.onChanged,
     required this.onSubmitted,
     this.trailing,
   });
@@ -1270,6 +1354,7 @@ class _SearchField extends StatelessWidget {
   final CoilMenuSearch search;
   final CoilMetrics metrics;
   final Map<ShortcutActivator, Intent> shortcuts;
+  final ValueChanged<String> onChanged;
 
   /// The soft keyboard's search key: picks the active row.
   final VoidCallback onSubmitted;
@@ -1307,6 +1392,7 @@ class _SearchField extends StatelessWidget {
               cursorColor: colors.mark,
               textInputAction: TextInputAction.search,
               autocorrect: false,
+              onChanged: onChanged,
               onSubmitted: (_) => onSubmitted(),
               shortcuts: shortcuts,
             ),
@@ -1328,16 +1414,21 @@ class _SearchField extends StatelessWidget {
 
 /// What a search shows when no row matches.
 class _Empty extends StatelessWidget {
-  const _Empty({required this.label, required this.metrics});
+  const _Empty({
+    required this.label,
+    required this.metrics,
+    required this.liveRegion,
+  });
 
   final Widget label;
   final CoilMetrics metrics;
+  final bool liveRegion;
 
   @override
   Widget build(BuildContext context) {
     final theme = CoilTheme.of(context);
     return Semantics(
-      liveRegion: true,
+      liveRegion: liveRegion,
       child: Padding(
         padding: EdgeInsets.all(metrics.popupInset + metrics.itemPaddingX),
         child: DefaultTextStyle(

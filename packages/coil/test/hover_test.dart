@@ -28,6 +28,46 @@ Widget _app(Widget child) => WidgetsApp(
 );
 
 void main() {
+  testWidgets('trackpad hover glides between rows without a mouse enter', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        const Center(
+          child: CoilHoverRegion(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CoilHoverItem(index: 0, child: Text('Inbox')),
+                CoilHoverItem(index: 1, child: Text('Sent')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Future<CoilHoverState> hover(String row, PointerDeviceKind kind) async {
+      final target = find.text(row);
+      await tester.sendEventToBinding(
+        PointerHoverEvent(kind: kind, position: tester.getCenter(target)),
+      );
+      await tester.pump();
+      return CoilHoverRegion.maybeOf(tester.element(target))!;
+    }
+
+    final touch = await hover('Inbox', PointerDeviceKind.touch);
+    expect(touch.pointerInside, isFalse);
+    expect(touch.activeIndex, isNull);
+
+    final inbox = await hover('Inbox', PointerDeviceKind.trackpad);
+    expect(inbox.pointerInside, isTrue);
+    expect(inbox.activeIndex, 0);
+    final sent = await hover('Sent', PointerDeviceKind.trackpad);
+    expect(sent.activeIndex, 1);
+    expect(sent.session, inbox.session);
+  });
+
   testWidgets(
     'dead space between unequal items splits equally from edge to edge, '
     'excludes independent controls, ignores trailing empty space, and '
@@ -145,12 +185,12 @@ void main() {
       expect(activeByName['C'], isFalse);
       expect(activeByName['D'], isFalse);
 
-      // Over a disabled button outside any item: splits to nearest enabled (D).
+      // Independent controls don't become gaps when disabled.
       await mouse.moveTo(
         Offset(rectDisabledBtn.center.dx, rectDisabledBtn.bottom - 2),
       );
       await tester.pump();
-      expect(activeByName['D'], isTrue);
+      expect(activeByName['D'], isFalse);
 
       // Over trailing empty space past the last item: nothing is lit.
       await mouse.moveTo(rectTail.center);
@@ -357,11 +397,72 @@ void main() {
     },
   );
 
+  testWidgets('a trackpad pull past a group header never reverses mid-drag', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        ScrollConfiguration(
+          behavior: const ScrollBehavior().copyWith(
+            physics: const BouncingScrollPhysics(),
+          ),
+          child: SizedBox(
+            width: 240,
+            height: 300,
+            child: CoilSidebar(
+              children: [
+                CoilSidebarGroup(
+                  label: const Text('Foundations'),
+                  onExpandedChanged: (_) {},
+                  child: CoilSidebarMenu(
+                    items: [
+                      for (var i = 0; i < 20; i++)
+                        CoilSidebarItem(
+                          label: Text('Row $i'),
+                          onPressed: () {},
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = find.text('Row 0');
+    final point = tester.getCenter(first);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer();
+    await mouse.moveTo(point);
+    await tester.pumpAndSettle();
+    final trackpad = await tester.createGesture(
+      kind: PointerDeviceKind.trackpad,
+    );
+    await trackpad.panZoomStart(point);
+    var previous = point.dy;
+    for (final pull in [20, 64, 100, 154, 207, 250]) {
+      await trackpad.panZoomUpdate(point, pan: Offset(0, pull.toDouble()));
+      await tester.pump(const Duration(milliseconds: 16));
+      final current = tester.getCenter(first).dy;
+      expect(current, greaterThanOrEqualTo(previous));
+      previous = current;
+    }
+    expect(
+      tester.getCenter(find.text('Foundations')).dy,
+      greaterThan(point.dy),
+    );
+    await trackpad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(first), point);
+  });
+
   testWidgets(
-    'CoilSidebar defaults to nearest: false and shares one gliding hover '
-    'across groups, separators, static labels, and disabled rows when opted '
-    'in via CoilHoverScope while excluding collapsible headers, header '
-    'actions, and collapsed groups',
+    'CoilSidebar shares one gliding hover across groups, separators, '
+    'static labels, and disabled rows while excluding collapsible headers, '
+    'header actions, and collapsed groups',
     (tester) async {
       var archiveOpen = true;
       var scopeNearest = false;
@@ -438,8 +539,8 @@ void main() {
                   ),
                 ],
               );
-              if (scopeNearest) {
-                sidebar = CoilHoverScope(nearest: true, child: sidebar);
+              if (!scopeNearest) {
+                sidebar = CoilHoverScope(nearest: false, child: sidebar);
               }
               return SizedBox(width: 256, height: 520, child: sidebar);
             },
@@ -482,7 +583,7 @@ void main() {
             .first,
       );
 
-      // Without CoilHoverScope, CoilSidebar defaults to nearest: false — the
+      // With an explicit nearest: false scope, the
       // disabled row and cross-group separator stay unlit.
       final disabledMid = (chatRect.bottom + agentsRect.top) / 2;
       final groupMid = (agentsRect.bottom + rivershipRect.top) / 2;
@@ -498,7 +599,7 @@ void main() {
       expect(isLit('Agents'), isFalse);
       expect(isLit('Rivership'), isFalse);
 
-      // Opt in via CoilHoverScope(nearest: true): hovering Chat then sweeping
+      // By default, hovering Chat then sweeping
       // across the disabled Archived row glides straight to Agents in one
       // session.
       setOuterState(() => scopeNearest = true);
@@ -829,7 +930,7 @@ void main() {
 
   testWidgets(
     'default nearest: false holds across 4 px seams and routes seam clicks, '
-    'while nearest: true routes gap, divider, disabled-row, and sidebar clicks '
+    'while nearest: true routes gaps but never forwards disabled-row clicks '
     'to the lit item without double-firing or stealing excluded controls',
     (tester) async {
       final hits = <String>[];
@@ -968,8 +1069,7 @@ void main() {
       await mouseClick(wideGapBC);
       expect(hits, isEmpty);
 
-      // With nearest: true — gap and disabled row split to nearest enabled
-      // item AND clicks there activate that lit item.
+      // Only real gaps forward clicks. Disabled rows can share the highlight.
       await tester.pumpWidget(buildList(nearest: true));
       await tester.pump();
 
@@ -979,7 +1079,7 @@ void main() {
 
       hits.clear();
       await mouseClick(Offset(rectDisabled.center.dx, rectDisabled.bottom - 4));
-      expect(hits, ['C'], reason: 'lower half of disabled row clicks C');
+      expect(hits, isEmpty, reason: 'a disabled row is not a gap');
 
       // Direct click on C still fires only once.
       hits.clear();
@@ -1127,8 +1227,7 @@ void main() {
       expect(isLit('S1'), isFalse);
       expect(isLit('S2'), isFalse);
 
-      // CoilSidebar defaults to nearest: false; wrapping in
-      // CoilHoverScope(nearest: true) opts into cross-group gap clicks.
+      // CoilSidebar opts into cross-group gap clicks unless scoped out.
       var picked = 'First';
       var actionHits = 0;
       var sidebarNearest = false;
@@ -1173,13 +1272,14 @@ void main() {
                             selected: picked == 'Second',
                             onPressed: () => setState(() => picked = 'Second'),
                           ),
+                          const CoilSidebarItem(label: Text('Unavailable')),
                         ],
                       ),
                     ),
                   ],
                 );
-                if (sidebarNearest) {
-                  sidebar = CoilHoverScope(nearest: true, child: sidebar);
+                if (!sidebarNearest) {
+                  sidebar = CoilHoverScope(nearest: false, child: sidebar);
                 }
                 return sidebar;
               },
@@ -1189,15 +1289,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Without CoilHoverScope, clicking Group Two's static label does nothing.
+      // With nearest off, clicking Group Two's static label does nothing.
       final groupTwoLabel = tester.getCenter(find.text('Group Two'));
       await mouseClick(groupTwoLabel);
       expect(picked, 'First');
 
-      // Opt in via CoilHoverScope(nearest: true): clicking Group Two's static
-      // label now lights and picks Second.
+      // By default the label lights and picks Second.
       setSidebarState(() => sidebarNearest = true);
       await tester.pumpAndSettle();
+      await mouseClick(tester.getCenter(find.text('Unavailable')));
+      expect(picked, 'First');
       await mouseClick(groupTwoLabel);
       expect(picked, 'Second');
 

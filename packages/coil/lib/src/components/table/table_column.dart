@@ -89,6 +89,8 @@ class CoilTableLabels {
   const CoilTableLabels({
     this.sortedAscendingLabel = 'Sorted ascending',
     this.sortedDescendingLabel = 'Sorted descending',
+    this.selectRowLabel = 'Select row',
+    this.deselectRowLabel = 'Deselect row',
   });
 
   /// The value of a column header sorted [CoilSortDirection.ascending].
@@ -97,14 +99,27 @@ class CoilTableLabels {
   /// The value of a column header sorted [CoilSortDirection.descending].
   final String sortedDescendingLabel;
 
+  /// The selection action when tapping the row opens it instead.
+  final String selectRowLabel;
+
+  /// The deselection action when tapping the row opens it instead.
+  final String deselectRowLabel;
+
   @override
   bool operator ==(Object other) =>
       other is CoilTableLabels &&
       other.sortedAscendingLabel == sortedAscendingLabel &&
-      other.sortedDescendingLabel == sortedDescendingLabel;
+      other.sortedDescendingLabel == sortedDescendingLabel &&
+      other.selectRowLabel == selectRowLabel &&
+      other.deselectRowLabel == deselectRowLabel;
 
   @override
-  int get hashCode => Object.hash(sortedAscendingLabel, sortedDescendingLabel);
+  int get hashCode => Object.hash(
+    sortedAscendingLabel,
+    sortedDescendingLabel,
+    selectRowLabel,
+    deselectRowLabel,
+  );
 }
 
 /// The animated parts of a [CoilTable].

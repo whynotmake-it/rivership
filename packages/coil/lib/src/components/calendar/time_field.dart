@@ -385,8 +385,9 @@ class _CoilTimeFieldState extends State<CoilTimeField> {
         value: text,
         increasedValue: next,
         decreasedValue: previous,
-        focusable: _enabled,
-        focused: active,
+        enabled: _enabled,
+        focused: _enabled ? active : null,
+        onFocus: _enabled ? () => _select(part) : null,
         onIncrease: _enabled ? () => _step(part, 1) : null,
         onDecrease: _enabled ? () => _step(part, -1) : null,
         onTap: _enabled ? () => _select(part) : null,
@@ -527,6 +528,7 @@ class _CoilTimeFieldState extends State<CoilTimeField> {
           },
           child: Focus(
             focusNode: _focus,
+            includeSemantics: false,
             autofocus: widget.autofocus,
             canRequestFocus: _enabled,
             child: CoilInteractionDetector(
@@ -538,6 +540,7 @@ class _CoilTimeFieldState extends State<CoilTimeField> {
                 opacity: _enabled ? 1 : sizes.disabledOpacity,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
                   onTap: () => _focus.requestFocus(),
                   child: ListenableBuilder(
                     listenable: _states,

@@ -1,6 +1,5 @@
-import 'dart:async';
-
 import 'package:coil/coil.dart';
+import 'package:coil_example/src/pages/components/activity_study.dart';
 import 'package:coil_example/src/registry.dart';
 import 'package:coil_example/src/widgets/catalog_page.dart';
 import 'package:coil_example/src/widgets/icons.dart';
@@ -11,15 +10,15 @@ const thinkingStepsEntry = CatalogEntry(
   slug: 'thinking-steps',
   title: 'ThinkingSteps',
   group: CatalogGroup.layoutAndDisplay,
-  summary: 'The steps an assistant took, folded under a summary line.',
+  summary: 'Explore agent activity, tool calls, retries and sources.',
   page: ThinkingStepsPage.new,
 );
 
-/// A research agent's steps, streamed in one by one by the demo.
+/// A completed research task for the style playground.
 const _research = [
   CoilThinkingStep(
     leading: CatalogIcon(Glyph.search),
-    title: Text('Searching biographical archives'),
+    title: Text('Searched biographical archives'),
     sources: [
       Text('wikipedia.org'),
       Text('britannica.com'),
@@ -33,18 +32,14 @@ const _research = [
   ),
   CoilThinkingStep(
     leading: CatalogIcon(Glyph.globe),
-    title: Text('Checking primary letters'),
+    title: Text('Checked primary letters'),
   ),
   CoilThinkingStep(
-    leading: CatalogIcon(Glyph.brain),
-    title: Text('Cross-checking dates'),
+    leading: CatalogIcon(Glyph.calendar),
+    title: Text('Cross-checked dates'),
     detail: Text(
       'Confirmed collaboration with Charles Babbage on the Analytical Engine.',
     ),
-  ),
-  CoilThinkingStep(
-    leading: CatalogIcon(Glyph.sparkles),
-    title: Text('Research complete'),
   ),
 ];
 
@@ -67,46 +62,49 @@ class _ThinkingStepsPageState extends State<ThinkingStepsPage> {
   Widget build(BuildContext context) => CatalogPage(
     title: 'ThinkingSteps',
     summary:
-        'The steps an assistant took on the way to its answer, folded under a '
-        'summary line, with each new step growing in as it arrives.',
-    hero: const _AgentRun(),
+        'Open “Checked 3 files” to inspect the code. Replay the review to '
+        'watch it search, then retry a simulated timeout.',
+    hero: const ActivityStudy(),
     usage: '''
 CoilThinkingSteps(
-  label: Text(done ? 'Thought for 4 seconds' : 'Researching'),
+  label: Text(summary),
+  active: running && !expanded,
   expanded: expanded,
-  onChanged: (open) => setState(() => expanded = open),
+  onChanged: activity.isEmpty
+      ? null
+      : (open) => setState(() => expanded = open),
   steps: [
-    for (final step in streamed)
+    for (final step in activity)
       CoilThinkingStep(
-        leading: Icon(step.icon),
+        key: ValueKey(step.id),
+        status: step.status,
         title: Text(step.title),
-        sources: [for (final site in step.sites) Text(site)],
+        detail: step.evidence,
       ),
   ],
 )''',
     notes: const [
       CatalogNote(
         'Keyboard',
-        'The trigger is a tab stop, and Enter or Space opens and closes the '
-            'list.',
+        'The initial search is just a status line. Once steps arrive, Tab '
+            'to the summary and press Enter or Space to toggle the list.',
       ),
       CatalogNote(
         'Motion',
-        'The list springs open and closed. Steps that arrive later grow in '
-            'gently and fade in 80 ms later, while source badges pop in from '
-            '85% scale with a subtle blur.',
+        'New steps fade in as they grow. Changes to the summary or a keyed '
+            'step’s title crossfade in place. While work is running, the '
+            'closed summary shimmers. Open it and only the active dot pulses.',
       ),
       CatalogNote(
-        "Do / Don't",
-        'Append steps as they arrive; the ones already there on the first '
-            'build appear at once. Consecutive steps stay linked by a '
-            'vertical connector; tune connectorGap and connectorWidth in '
-            'CoilThinkingStepsStyle as needed.',
+        'Activity',
+        'Show observable work, not private reasoning. Group similar calls '
+            'under one step and keep its key when the status changes. Put '
+            'actions such as Retry outside the fold.',
       ),
       CatalogNote(
         'Screen readers',
-        'The indicator is a polite live region that announces its word at '
-            'most once every 4 seconds.',
+        'The replay announces changes to the summary. The separate '
+            'ThinkingIndicator announces a new word at most every 4 seconds.',
       ),
     ],
     children: [
@@ -151,7 +149,7 @@ CoilThinkingSteps(
         child: Align(
           alignment: AlignmentDirectional.topStart,
           child: CoilThinkingSteps(
-            label: const Text('Thought for 4 seconds'),
+            label: const Text('Checked 3 sources'),
             expanded: _expanded,
             onChanged: (v) => setState(() => _expanded = v),
             style: CoilThinkingStepsStyle(
@@ -197,106 +195,4 @@ CoilThinkingSteps(
       ),
     ],
   );
-}
-
-/// An agent run: steps stream in a second apart, the indicator cycles while
-/// it works, and Replay starts it over.
-class _AgentRun extends StatefulWidget {
-  const _AgentRun();
-
-  @override
-  State<_AgentRun> createState() => _AgentRunState();
-}
-
-class _AgentRunState extends State<_AgentRun> {
-  static const _interval = Duration(seconds: 1);
-
-  var _expanded = true;
-  var _streamed = 0;
-  Timer? _timer;
-
-  bool get _done => _streamed >= _research.length;
-
-  @override
-  void initState() {
-    super.initState();
-    _run();
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _run() {
-    _timer?.cancel();
-    setState(() {
-      _streamed = 1;
-      _expanded = true;
-    });
-    _timer = Timer.periodic(_interval, (timer) {
-      setState(() => _streamed++);
-      if (_done) timer.cancel();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final text = CoilTheme.textOf(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('Who is Ada Lovelace?', style: text.title),
-            ),
-            CoilButton(
-              variant: CoilButtonVariant.ghost,
-              size: CoilSize.compact,
-              leading: const CatalogIcon(Glyph.rotate),
-              onPressed: _run,
-              child: const Text('Replay'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: CoilThinkingSteps(
-            label: Text(
-              _done ? 'Thought for ${_research.length - 1} seconds' : 'Working',
-            ),
-            expanded: _expanded,
-            onChanged: (v) => setState(() => _expanded = v),
-            steps: _research.take(_streamed).toList(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: CoilTheme.metricsOf(context).controlPaddingX,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 24),
-            child: _done
-                ? Text(
-                    'Ada Lovelace wrote the first published program, for the '
-                    'Analytical Engine.',
-                    style: text.body,
-                  )
-                : const CoilThinkingIndicator(
-                    leading: CatalogIcon(Glyph.sparkles),
-                    words: [
-                      Text('Thinking'),
-                      Text('Searching'),
-                      Text('Reading'),
-                    ],
-                  ),
-          ),
-        ),
-      ],
-    );
-  }
 }

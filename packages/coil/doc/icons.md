@@ -14,7 +14,7 @@ The design is in [DESIGN.md](../DESIGN.md) §11.
 not for its shape. Null keeps Coil's drawn glyph, so a partial set replaces
 only the roles it names.
 
-| Role | Where Coil shows it |
+| Role | Where to use it |
 |---|---|
 | `check` | checkbox tick, select and combobox checkmark, menu check, question rows' check, and the copy feedback after a copy |
 | `dash` | an indeterminate checkbox |
@@ -26,8 +26,8 @@ only the roles it names.
 | `chevronEnd` | calendar's next month or year, data table's next page, breadcrumb separator, accordion, thinking steps and sidebar disclosures (turned a quarter when open), a menu's submenu row, and the arrow a question row's key turns into |
 | `chevronDown` | select and combobox indicator, calendar's month title, the queued stack's collapse button, and table sorted descending |
 | `chevronUp` | table sorted ascending |
-| `send` | the composer's send button |
-| `stop` | the composer's stop button |
+| `send` | a send button in your app, using `CoilIcon(CoilIconRole.send)` |
+| `stop` | a stop button in your app, using `CoilIcon(CoilIconRole.stop)` |
 | `increment` | a stepper's plus button |
 | `decrement` | a stepper's minus button |
 
@@ -183,7 +183,7 @@ Where Coil animates an icon (when it appears, disappears, or swaps with
 another), it wraps the icon in a `CoilIconPresence` carrying an
 `Animation<double>`: 0 when the icon is absent, 1 when it is fully visible.
 These are the checkbox's tick and dash, the select's and question rows' check,
-the copy feedback (copy, check, ×), and the composer's send and stop.
+and the copy feedback (copy, check, ×).
 
 - An icon that reads `CoilIconPresence.maybeOf(context)` animates itself
   from it, and Coil leaves it alone.
@@ -193,7 +193,7 @@ the copy feedback (copy, check, ×), and the composer's send and stop.
 - Outside an animation, `maybeOf` returns null: draw the icon complete.
 
 The presence runs on Coil's motion tokens (the checkbox's tick on `fade`
-and `fadeExit`, the copy and send swaps on `quick` and `quickExit`), is
+and `fadeExit`, the copy feedback on `quick` and `quickExit`), is
 clamped to 0 to 1 (a bounce belongs outside the icon), and under reduced
 motion jumps to its end. A swap is two presences crossing: the outgoing
 icon's goes from 1 to 0 while the incoming icon's goes from 0 to 1. The

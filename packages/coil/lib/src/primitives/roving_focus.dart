@@ -1,6 +1,8 @@
 /// @docImport 'package:coil/src/primitives/interaction.dart';
 library;
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -21,7 +23,8 @@ enum CoilRovingTabStops {
 /// only the item at [tabStop] is reached with Tab, and the arrow keys along
 /// [axis], Home and End move focus between [nodes]. Items whose node can't
 /// take focus (disabled) are skipped. Horizontal arrows follow the ambient
-/// [Directionality], so Right moves backwards in RTL.
+/// [Directionality], so Right moves backwards in RTL. Tab and Shift+Tab
+/// leave a single-stop group even after moving away from [tabStop].
 ///
 /// The caller owns [nodes] (usually one per item, passed to each item's
 /// [CoilInteraction.focusNode]) and decides [tabStop] (usually the selected
@@ -73,54 +76,86 @@ class CoilRovingFocus extends StatefulWidget {
 }
 
 class _CoilRovingFocusState extends State<CoilRovingFocus> {
-  /// The nodes this group took out of Tab's reach, to give back when they
-  /// leave the group, the group reaches every item, or it goes away.
-  final _skipped = <FocusNode>{};
+  // Keep our own snapshot: the caller may resize its list in place.
+  Set<FocusNode> _members = {};
+  FocusNode? _blockingAncestor;
+  bool _syncPending = false;
 
   @override
   void initState() {
     super.initState();
-    _syncTraversal();
+    _watchNodes();
   }
 
   @override
   void didUpdateWidget(CoilRovingFocus oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncTraversal();
+    _watchNodes();
   }
 
   @override
   void dispose() {
-    for (final node in _skipped) {
-      node.skipTraversal = false;
-    }
+    _blockingAncestor?.removeListener(_scheduleSync);
+    _release(_members);
     super.dispose();
   }
 
-  void _syncTraversal() {
-    final nodes = widget.nodes;
-    final skip = <FocusNode>{};
-    if (widget.tabStops == CoilRovingTabStops.one) {
-      var stop = widget.tabStop;
-      if (stop == null ||
-          stop < 0 ||
-          stop >= nodes.length ||
-          !nodes[stop].canRequestFocus) {
-        stop = nodes.indexWhere((n) => n.canRequestFocus);
-      }
-      for (var i = 0; i < nodes.length; i++) {
-        if (i != stop) skip.add(nodes[i]);
-      }
-    }
-    for (final node in _skipped.difference(skip)) {
-      node.skipTraversal = false;
-    }
+  void _release(Iterable<FocusNode> nodes) {
     for (final node in nodes) {
-      node.skipTraversal = skip.contains(node);
+      node
+        ..removeListener(_scheduleSync)
+        ..skipTraversal = false;
     }
-    _skipped
-      ..clear()
-      ..addAll(skip);
+  }
+
+  void _watchNodes() {
+    final next = widget.tabStops == CoilRovingTabStops.one
+        ? widget.nodes.toSet()
+        : <FocusNode>{};
+    _release(_members.difference(next));
+    for (final node in next.difference(_members)) {
+      node.addListener(_scheduleSync);
+    }
+    _members = next;
+    if (_members.isNotEmpty || _blockingAncestor != null) _scheduleSync();
+  }
+
+  void _scheduleSync() {
+    // The child Focus widgets set canRequestFocus after this group builds.
+    // Also let FocusManager finish notifying nodes before changing them.
+    if (_syncPending) return;
+    _syncPending = true;
+    scheduleMicrotask(() {
+      _syncPending = false;
+      if (!mounted) return;
+      _blockingAncestor?.removeListener(_scheduleSync);
+      _blockingAncestor = null;
+      if (_members.isEmpty) return;
+      // Flutter always includes the primary focus in traversal, even if
+      // skipped. Make it the sole stop until Tab leaves the group, then
+      // restore the caller's entry point.
+      final entry = widget.tabStop;
+      final preferred = entry == null || entry < 0
+          ? null
+          : widget.nodes.elementAtOrNull(entry);
+      final stop =
+          _members.where((n) => n.hasPrimaryFocus).firstOrNull ??
+          (preferred != null && preferred.canRequestFocus
+              ? preferred
+              : _members.where((n) => n.canRequestFocus).firstOrNull);
+      // ExcludeFocus can hide the entire group at mount. Only its node
+      // is notified when it opens, not the items it was excluding.
+      if (stop == null) {
+        _blockingAncestor = _members.first.ancestors
+            .where((ancestor) => !ancestor.descendantsAreFocusable)
+            .firstOrNull;
+        _blockingAncestor?.addListener(_scheduleSync);
+        return;
+      }
+      for (final node in _members) {
+        node.skipTraversal = node != stop;
+      }
+    });
   }
 
   /// The next focusable index from [from] in [step] direction, or null.
@@ -178,7 +213,11 @@ class _CoilRovingFocusState extends State<CoilRovingFocus> {
     // Keys we own are consumed at the ends too, so focus doesn't leak to
     // a directional traversal outside the group.
     if (target == null) return;
-    widget.nodes[target].requestFocus();
+    final node = widget.nodes[target]..requestFocus();
+    // Reveal the row in enclosing viewports, without jumping a scrollable
+    // managed inside the group (such as a tab strip with its own reveal).
+    final row = node.context?.findRenderObject();
+    if (row != null) context.findRenderObject()?.showOnScreen(descendant: row);
     widget.onMoved?.call(target);
   }
 

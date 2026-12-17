@@ -4,6 +4,7 @@ import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
 import 'package:coil/src/components/table/table_column.dart';
 import 'package:coil/src/components/table/table_style.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
 
@@ -27,13 +28,16 @@ class TableBodyRow<T> extends StatefulWidget {
     required this.row,
     required this.columns,
     required this.widths,
+    required this.focused,
+    required this.labels,
     required this.selected,
     required this.nextSelected,
     required this.last,
     required this.metrics,
     required this.style,
     required this.motions,
-    required this.onPressed,
+    required this.onActivate,
+    required this.onToggle,
     super.key,
   });
 
@@ -48,6 +52,12 @@ class TableBodyRow<T> extends StatefulWidget {
 
   /// The resolved column widths.
   final List<double> widths;
+
+  /// Whether this is the row the keyboard acts on.
+  final bool focused;
+
+  /// Accessible names for the row actions.
+  final CoilTableLabels labels;
 
   /// Whether the row is selected.
   final bool selected;
@@ -67,8 +77,11 @@ class TableBodyRow<T> extends StatefulWidget {
   /// The row's motions.
   final TableRowMotions motions;
 
-  /// Called on a tap; null makes the row inert.
-  final VoidCallback? onPressed;
+  /// Opens this row.
+  final ValueChanged<T>? onActivate;
+
+  /// Toggles this row's selection.
+  final ValueChanged<T>? onToggle;
 
   @override
   State<TableBodyRow<T>> createState() => _TableBodyRowState<T>();
@@ -76,6 +89,28 @@ class TableBodyRow<T> extends StatefulWidget {
 
 class _TableBodyRowState<T> extends State<TableBodyRow<T>> {
   final _states = WidgetStatesController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focused) _reveal();
+  }
+
+  @override
+  void didUpdateWidget(TableBodyRow<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focused &&
+        (!oldWidget.focused || oldWidget.index != widget.index)) {
+      _reveal();
+    }
+  }
+
+  // Reveal the row in a scrolling page after layout, including after a sort.
+  void _reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.focused) context.findRenderObject()?.showOnScreen();
+    });
+  }
 
   @override
   void dispose() {
@@ -99,23 +134,37 @@ class _TableBodyRowState<T> extends State<TableBodyRow<T>> {
         widget.selected ||
         widget.nextSelected;
     final radius = BorderRadius.circular(style.radius!);
+    final tap = widget.onActivate ?? widget.onToggle;
+    final onPressed = tap == null ? null : () => tap(widget.row);
 
     return Semantics(
       container: true,
       role: SemanticsRole.row,
-      selected: widget.onPressed == null ? null : widget.selected,
-      onTap: widget.onPressed,
+      focused: widget.focused ? true : null,
+      selected: widget.onToggle != null || widget.selected
+          ? widget.selected
+          : null,
+      onTap: onPressed,
+      customSemanticsActions: {
+        if (widget.onToggle case final toggle? when widget.onActivate != null)
+          CustomSemanticsAction(
+            label: widget.selected
+                ? widget.labels.deselectRowLabel
+                : widget.labels.selectRowLabel,
+          ): () =>
+              toggle(widget.row),
+      },
       child: CoilInteractionDetector(
         states: _states,
-        enabled: widget.onPressed != null,
-        onTap: widget.onPressed,
+        enabled: onPressed != null,
+        onTap: onPressed,
         excludeFromSemantics: true,
         child: ListenableBuilder(
           listenable: _states,
           builder: (context, child) {
             final states = CoilInteractionDetector.statesFor(
               _states.value,
-              enabled: widget.onPressed != null,
+              enabled: onPressed != null,
             );
             final pressed = states.contains(WidgetState.pressed);
             return MotionBuilder<Color>(

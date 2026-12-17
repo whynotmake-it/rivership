@@ -1,11 +1,9 @@
 // MotorInspectionScope is part of motor's experimental inspection API.
 // ignore_for_file: experimental_member_use
 
-import 'dart:math' as math;
-
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
-import 'package:coil/src/components/thinking/thinking_roll.dart';
+import 'package:coil/src/components/thinking/thinking_change.dart';
 import 'package:coil/src/components/thinking/thinking_step_view.dart';
 import 'package:coil/src/components/thinking/thinking_steps_style.dart';
 import 'package:flutter/widgets.dart';
@@ -18,9 +16,9 @@ enum CoilThinkingStepStatus {
   /// Finished: a small muted dot.
   done,
 
-  /// Under way: the dot breathes in the foreground color and a highlight
-  /// sweeps across the title. Write the title in the present tense
-  /// ("Searching the library…"), since reduced motion stills both.
+  /// Under way: the dot breathes in the foreground color. Write the title
+  /// in the present tense ("Searching the library…"), since reduced motion
+  /// stills the dot.
   running,
 
   /// Failed: the dot turns [CoilColors.error]. Say what failed in the
@@ -49,8 +47,7 @@ class CoilThinkingStep {
   /// Whether the step is done, running or failed.
   ///
   /// It sets the default dot's look (a [leading] glyph replaces the dot),
-  /// sweeps a highlight across a running step's title, and tells screen
-  /// readers "In progress" or "Failed".
+  /// and tells screen readers "In progress" or "Failed".
   final CoilThinkingStepStatus status;
 
   /// What the step did, in one line.
@@ -133,7 +130,7 @@ final class CoilThinkingStepsTrack<T extends Object> extends Track<T> {
     debugLabel: 'CoilThinkingSteps.weight',
   );
 
-  /// How open a new step is, from 0 to 1.
+  /// How open a step is, from 0 to 1, and its content's resize motion.
   ///
   /// Defaults to [CoilMotion.gentle].
   static final stepHeight = CoilThinkingStepsTrack<double>._(
@@ -141,7 +138,7 @@ final class CoilThinkingStepsTrack<T extends Object> extends Track<T> {
     debugLabel: 'CoilThinkingSteps.stepHeight',
   );
 
-  /// A new step's opacity, after a short delay.
+  /// A step's opacity as it arrives or leaves.
   ///
   /// Defaults to [CoilMotion.fade].
   static final stepOpacity = CoilThinkingStepsTrack<double>._(
@@ -196,8 +193,8 @@ class CoilThinkingSteps extends StatefulWidget {
   /// Whether work is currently in progress.
   ///
   /// When null, defaults to `true` while any step in [steps] has
-  /// [CoilThinkingStepStatus.running]. While active, a highlight sweeps across
-  /// [label].
+  /// [CoilThinkingStepStatus.running]. While active and collapsed, a highlight
+  /// sweeps across [label]. Open, the running step carries the activity cue.
   final bool? active;
 
   /// An optional glyph or animation before [label], styled by [IconTheme].
@@ -257,22 +254,27 @@ class CoilThinkingSteps extends StatefulWidget {
 }
 
 class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
-  static Widget _rollTransition(Widget child, Animation<double> presence) =>
-      ThinkingRoll(presence: presence, rise: true, child: child);
+  // Keep the slot, not a second copy of the row. CoilPresentSlot retains
+  // its departing content (inert) and reverses if the same key returns.
+  late List<Key> _order = _steps.keys.toList();
+  late Map<Key, CoilThinkingStep> _steps = _byKey();
+  bool _initial = true;
 
-  static Widget _fadeTransition(Widget child, Animation<double> presence) =>
-      ThinkingRoll(presence: presence, rise: false, child: child);
-
-  /// Steps at or past this index arrived after the first build.
-  ///
-  /// It drops when steps are removed, so steps added after a clear (a retry)
-  /// grow in again.
-  late int _firstNew = widget.steps.length;
+  Map<Key, CoilThinkingStep> _byKey() => {
+    for (final (i, step) in widget.steps.indexed)
+      step.key ?? _IndexKey(i): step,
+  };
 
   @override
   void didUpdateWidget(CoilThinkingSteps oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _firstNew = math.min(_firstNew, widget.steps.length);
+    _initial = false;
+    final previous = _order;
+    _steps = _byKey();
+    _order = _steps.keys.toList();
+    for (final (i, key) in previous.indexed) {
+      if (!_steps.containsKey(key)) _order.insert(i, key);
+    }
   }
 
   @override
@@ -315,6 +317,11 @@ class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
         motion.fade,
         spatial: false,
       ),
+      opacityExit: motionFor(
+        CoilThinkingStepsTrack.stepOpacity,
+        motion.fadeExit,
+        spatial: false,
+      ),
       sourcePop: motionFor(
         CoilThinkingStepsTrack.sourcePop,
         reduced ? motion.fade : motion.standard,
@@ -327,28 +334,9 @@ class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
       ),
     );
 
-    final keyedLabel = switch ((
-      widget.label,
-      CoilSizeSwitcher.contentKeyOf(widget.label),
-    )) {
-      (final label, final name?) => KeyedSubtree(
-        key: ValueKey<Object>(name),
-        child: label,
-      ),
-      (final label, null) => label,
-    };
-    final rollingLabel = ClipRect(
-      child: MotionSizeSwitcher(
-        motion: reduced ? motion.fade : motion.standard,
-        exitMotion: reduced ? motion.fadeExit : motion.standardExit,
-        sizeMotion: motion.standard,
-        alignment: AlignmentDirectional.centerStart,
-        immediateResize: true,
-        debugLabel: 'CoilThinkingSteps.word',
-        transitionBuilder: reduced ? _fadeTransition : _rollTransition,
-        child: keyedLabel,
-      ),
-    );
+    final reserve = metrics.itemPaddingX;
+    final first = _steps.keys.firstOrNull;
+    final last = _steps.keys.lastOrNull;
 
     return MotorInspectionScope(
       group: 'CoilThinkingSteps',
@@ -358,53 +346,82 @@ class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CoilDisclosureTrigger(
-              label: CoilShimmer(active: isActive, child: rollingLabel),
-              leading: widget.leading,
-              indicator: widget.indicator,
-              slotMotion: widget.motion,
-              expanded: expanded,
-              onPressed: onChanged == null ? null : () => onChanged(!expanded),
-              focusNode: widget.focusNode,
-              autofocus: widget.autofocus,
-              fill: style.triggerFill!,
-              foreground: expanded ? style.expandedLabel! : style.label!,
-              textStyle: style.textStyle!,
-              radius: style.radius!,
-              minHeight: metrics.controlHeight,
-              padding: style.triggerPadding!,
-              gap: metrics.gap,
-              iconSize: metrics.iconSize,
-              minHitTarget: metrics.minHitTarget,
-              mainAxisSize: MainAxisSize.min,
-              showIndicator: !staticHeader,
-              // Touch triggers rest at full foreground, so a disabled one
-              // fades further. Static status headers stay at full opacity.
-              disabledOpacity: staticHeader ? 1 : metrics.disabledRowOpacity,
-              focusRingOffset: style.focusRingOffset,
-              chevronMotion: motionFor(
-                CoilThinkingStepsTrack.chevron,
-                expanded ? motion.quick : motion.quickExit,
-              ),
-              fillMotion: motionFor(
-                CoilThinkingStepsTrack.fill,
-                motion.fade,
-                spatial: false,
-              ),
-              fillExitMotion: motionFor(
-                CoilThinkingStepsTrack.fill,
-                motion.fadeExit,
-                spatial: false,
-              ),
-              labelMotion: motionFor(
-                CoilThinkingStepsTrack.label,
-                motion.fade,
-                spatial: false,
-              ),
-              weightMotion: motionFor(
-                CoilThinkingStepsTrack.weight,
-                motion.fade,
-                spatial: false,
+            // Hang the fill and ring into the gutter. Only the space inside
+            // the transcript counts towards the minimum touch target.
+            ConstrainedBox(
+              constraints: BoxConstraints(minWidth: metrics.minHitTarget),
+              child: PaddingExtended(
+                padding: EdgeInsetsDirectional.only(start: -reserve),
+                child: CoilDisclosureTrigger(
+                  label: thinkingChange(
+                    sizeMotion: motion.standard,
+                    fadeMotion: motion.fade,
+                    fadeExitMotion: motion.fadeExit,
+                    debugLabel: 'CoilThinkingSteps.word',
+                    shimmer: isActive && !expanded,
+                    child: widget.label,
+                  ),
+                  leading: switch (widget.leading) {
+                    final leading? => Builder(
+                      builder: (context) => SizedBox.square(
+                        dimension: CoilIconSize.of(context),
+                        child: Center(child: leading),
+                      ),
+                    ),
+                    null => null,
+                  },
+                  indicator: widget.indicator,
+                  slotMotion: widget.motion,
+                  expanded: expanded,
+                  onPressed: onChanged == null
+                      ? null
+                      : () => onChanged(!expanded),
+                  focusNode: widget.focusNode,
+                  autofocus: widget.autofocus,
+                  fill: style.triggerFill!,
+                  foreground: expanded ? style.expandedLabel! : style.label!,
+                  textStyle: style.textStyle!,
+                  radius: style.radius!,
+                  minHeight: metrics.controlHeight,
+                  padding: style.triggerPadding!.add(
+                    EdgeInsets.symmetric(horizontal: reserve),
+                  ),
+                  gap: metrics.gap,
+                  iconSize: metrics.iconSize,
+                  minHitTarget: metrics.minHitTarget,
+                  mainAxisSize: MainAxisSize.min,
+                  showIndicator: !staticHeader,
+                  // Touch triggers rest at full foreground, so a disabled one
+                  // fades further. Static status headers stay at full opacity.
+                  disabledOpacity: staticHeader
+                      ? 1
+                      : metrics.disabledRowOpacity,
+                  focusRingOffset: style.focusRingOffset,
+                  chevronMotion: motionFor(
+                    CoilThinkingStepsTrack.chevron,
+                    expanded ? motion.quick : motion.quickExit,
+                  ),
+                  fillMotion: motionFor(
+                    CoilThinkingStepsTrack.fill,
+                    motion.fade,
+                    spatial: false,
+                  ),
+                  fillExitMotion: motionFor(
+                    CoilThinkingStepsTrack.fill,
+                    motion.fadeExit,
+                    spatial: false,
+                  ),
+                  labelMotion: motionFor(
+                    CoilThinkingStepsTrack.label,
+                    motion.fade,
+                    spatial: false,
+                  ),
+                  weightMotion: motionFor(
+                    CoilThinkingStepsTrack.weight,
+                    motion.fade,
+                    spatial: false,
+                  ),
+                ),
               ),
             ),
             CoilCollapsible(
@@ -419,23 +436,42 @@ class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
                 spatial: false,
               ),
               debugLabel: 'CoilThinkingSteps.panel',
-              child: Padding(
-                padding: style.panelPadding!,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final (i, step) in widget.steps.indexed)
-                      ThinkingStepView(
-                        key: step.key ?? ValueKey(i),
-                        step: step,
-                        enter: i >= _firstNew,
-                        first: i == 0,
-                        last: i == widget.steps.length - 1,
-                        metrics: metrics,
-                        motions: stepMotions,
-                        style: style,
-                      ),
-                  ],
+              child: IgnorePointer(
+                ignoring: !expanded,
+                child: Padding(
+                  padding: style.panelPadding!,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final key in _order)
+                        CoilPresentSlot(
+                          key: key,
+                          appear: !_initial,
+                          presenceMotion: stepMotions.height,
+                          fadeMotion: stepMotions.opacity,
+                          fadeExitMotion: stepMotions.opacityExit,
+                          debugLabel: 'CoilThinkingSteps.step',
+                          onEnd: () {
+                            if (!_steps.containsKey(key)) {
+                              setState(() => _order.remove(key));
+                            }
+                          },
+                          child: switch (_steps[key]) {
+                            final step? => ThinkingStepView(
+                              step: step,
+                              expanded: expanded,
+                              enter: !_initial,
+                              first: key == first,
+                              last: key == last,
+                              metrics: metrics,
+                              motions: stepMotions,
+                              style: style,
+                            ),
+                            null => null,
+                          },
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -444,4 +480,8 @@ class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
       ),
     );
   }
+}
+
+class _IndexKey extends ValueKey<int> {
+  const _IndexKey(super.value);
 }

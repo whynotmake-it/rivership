@@ -57,7 +57,7 @@ void main() {
         await _wait(tester, const Duration(milliseconds: 2200));
 
         final prompt = find.textContaining('Plan three days in Lisbon');
-        final composer = find.byType(CoilInputMessage);
+        final composer = find.bySemanticsLabel('Ask anything');
         final writing = find.text('Writing…');
         final restingTop = tester.getRect(prompt).top;
         expect(
@@ -144,7 +144,7 @@ void main() {
     await _wait(tester, const Duration(milliseconds: 2200));
 
     final prompt = find.textContaining('Plan three days in Lisbon');
-    final composer = find.byType(CoilInputMessage);
+    final composer = find.bySemanticsLabel('Ask anything');
     // Not at the top: low on the screen, just above its first words.
     expect(tester.getRect(prompt).top, greaterThan(820 / 3));
     expect(

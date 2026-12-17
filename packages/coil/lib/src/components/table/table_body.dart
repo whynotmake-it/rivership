@@ -20,6 +20,7 @@ class TableBody<T> extends StatelessWidget {
     required this.widths,
     required this.metrics,
     required this.style,
+    required this.labels,
     required this.active,
     required this.focusNode,
     required this.selection,
@@ -27,7 +28,8 @@ class TableBody<T> extends StatelessWidget {
     required this.highlightMotion,
     required this.ringMotion,
     required this.rowMotions,
-    required this.onTap,
+    required this.onActivate,
+    required this.onToggle,
     super.key,
   });
 
@@ -48,6 +50,9 @@ class TableBody<T> extends StatelessWidget {
 
   /// The table's resolved style.
   final CoilTableStyle style;
+
+  /// Accessible names for the row actions.
+  final CoilTableLabels labels;
 
   /// The active row.
   final CoilActiveItemController active;
@@ -70,8 +75,11 @@ class TableBody<T> extends StatelessWidget {
   /// The rows' own motions.
   final TableRowMotions rowMotions;
 
-  /// Called with a tapped row; null makes the rows inert.
-  final ValueChanged<T>? onTap;
+  /// Opens a row, taking precedence over toggling on a tap.
+  final ValueChanged<T>? onActivate;
+
+  /// Toggles a row's selection.
+  final ValueChanged<T>? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -85,14 +93,14 @@ class TableBody<T> extends StatelessWidget {
           focusNode,
           CoilInputModality.instance,
         ]),
-        builder: (context, rows) {
+        builder: (context, _) {
+          final focused = focusNode.hasPrimaryFocus && active.keyboardDriven
+              ? active.index
+              : null;
           final ring = CoilHighlight(
             debugLabel: 'CoilTable.ring',
-            target:
-                focusNode.hasPrimaryFocus &&
-                    active.keyboardDriven &&
-                    CoilInputModality.instance.value == CoilModality.keyboard
-                ? active.index
+            target: CoilInputModality.instance.value == CoilModality.keyboard
+                ? focused
                 : null,
             fadeIn: false,
             motion: ringMotion,
@@ -118,34 +126,36 @@ class TableBody<T> extends StatelessWidget {
             glideMotion: highlightMotion,
             background: [selection],
             foreground: [ring],
-            child: rows!,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, row) in rows.indexed)
+                  CoilHoverItem(
+                    key: ValueKey<T>(row),
+                    index: i,
+                    child: TableBodyRow<T>(
+                      index: i,
+                      row: row,
+                      columns: columns,
+                      widths: widths,
+                      focused: focused == i,
+                      labels: labels,
+                      selected: values.contains(row),
+                      nextSelected:
+                          i + 1 < rows.length && values.contains(rows[i + 1]),
+                      last: i == rows.length - 1,
+                      metrics: metrics,
+                      style: style,
+                      motions: rowMotions,
+                      onActivate: onActivate,
+                      onToggle: onToggle,
+                    ),
+                  ),
+              ],
+            ),
           );
         },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (i, row) in rows.indexed)
-              CoilHoverItem(
-                key: ValueKey<T>(row),
-                index: i,
-                child: TableBodyRow<T>(
-                  index: i,
-                  row: row,
-                  columns: columns,
-                  widths: widths,
-                  selected: values.contains(row),
-                  nextSelected:
-                      i + 1 < rows.length && values.contains(rows[i + 1]),
-                  last: i == rows.length - 1,
-                  metrics: metrics,
-                  style: style,
-                  motions: rowMotions,
-                  onPressed: onTap == null ? null : () => onTap!(row),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

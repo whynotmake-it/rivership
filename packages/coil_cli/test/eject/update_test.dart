@@ -83,6 +83,53 @@ void main() {
 
   tearDownAll(() => temp.deleteSync(recursive: true));
 
+  test('a removed component stays usable while other copies update', () async {
+    await eject(workspace, ['button', 'badge'], options: _acme);
+    const badge = 'lib/acme/badge/src/acme_badge.dart';
+    const button = 'lib/acme/button/src/acme_button.dart';
+    edit(badge, (source) => '$source\n// Local customization.\n');
+    final customized = read(badge);
+    upstreamFile('badge.dart').deleteSync();
+    release('1.1.0', 'src/components/button/button.dart', (source) {
+      return '$source\n// Upstream addition.\n';
+    });
+
+    final original = read(button);
+    final out = StringBuffer();
+    expect(await updateCommand(['button', 'badge'], appRoot: app, out: out), 1);
+    expect(read(button), original);
+    expect(read('.coil/base/button/src/acme_button.dart'), original);
+    out.clear();
+    expect(await updateCommand([], appRoot: app, out: out), 0);
+    expect(out.toString(), contains('badge: no longer in Coil'));
+    expect(read(button), contains('Upstream addition.'));
+    await eject(workspace, ['card']);
+    expect(read(badge), customized);
+    expect(
+      read('lib/acme.dart'),
+      contains("export 'acme/badge/acme_badge.dart'"),
+    );
+    expect(files('badge')['badge.dart']!.version, '1.0.0');
+  });
+
+  test('refresh the barrel even if all copies lost upstream', () async {
+    await eject(workspace, ['badge']);
+    final before = read('lib/coil.dart');
+    final copy = read('lib/coil/badge/badge.dart');
+    upstreamFile('badge.dart').deleteSync();
+    final out = StringBuffer();
+    expect(await updateCommand(['--dry-run'], appRoot: app, out: out), 0);
+    expect(read('lib/coil.dart'), before);
+    expect(
+      out.toString(),
+      contains("/// @docImport 'package:coil/badge.dart'"),
+    );
+    expect(await updateCommand([], appRoot: app, out: out), 0);
+    expect(read('lib/coil.dart'), isNot(contains('hide CoilBadge')));
+    expect(read('lib/coil.dart'), contains("export 'coil/badge/badge.dart';"));
+    expect(read('lib/coil/badge/badge.dart'), copy);
+  });
+
   group('without renames', () {
     setUp(() => eject(workspace, ['button']));
 

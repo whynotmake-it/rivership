@@ -18,15 +18,20 @@ class CatalogAsset extends AssetBundleImageProvider {
   /// `assets/images/dunes.jpg`.
   final String path;
 
+  /// Resolve an example asset in the standalone or aggregate catalog.
+  static Future<String> resolvePath(AssetBundle bundle, String path) async {
+    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+    return manifest.listAssets().contains(path)
+        ? path
+        : 'packages/coil_example/$path';
+  }
+
   @override
   Future<AssetBundleImageKey> obtainKey(
     ImageConfiguration configuration,
   ) async {
     final bundle = configuration.bundle ?? rootBundle;
-    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
-    final name = manifest.listAssets().contains(path)
-        ? path
-        : 'packages/coil_example/$path';
+    final name = await resolvePath(bundle, path);
     return AssetBundleImageKey(bundle: bundle, name: name, scale: 1);
   }
 

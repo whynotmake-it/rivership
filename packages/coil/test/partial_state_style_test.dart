@@ -75,8 +75,8 @@ void main() {
         ),
         (t) => t,
       ),
-      'input message': (
-        CoilInputMessage(onSend: (_) {}),
+      'multiline input (theme)': (
+        const CoilInput.multiline(),
         (t) => t.withComponentStyle(
           CoilInputStyle(fill: hoverOnly(_red), border: hoverOnly(_red)),
         ),

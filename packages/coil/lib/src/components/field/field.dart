@@ -130,6 +130,9 @@ class CoilField extends StatefulWidget {
 
 class _CoilFieldState extends State<CoilField> {
   final _labelTarget = CoilFieldLabelTarget();
+  // The control moves between different parents at the responsive
+  // breakpoint. Keep its draft, selection and focus across that move.
+  final _controlKey = GlobalKey();
 
   bool get _invalid => widget.invalid || widget.error != null;
 
@@ -167,7 +170,7 @@ class _CoilFieldState extends State<CoilField> {
               child: widget.error!,
             ),
       errorKey: CoilSizeSwitcher.contentKeyOf(widget.error),
-      control: widget.child,
+      control: KeyedSubtree(key: _controlKey, child: widget.child),
     );
     return CoilFieldScope(
       invalid: _invalid,

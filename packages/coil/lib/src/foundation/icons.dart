@@ -76,8 +76,8 @@ enum CoilIconRole {
 /// slot ([CoilSelect.checkmark], [CoilBanner.dismissIcon]) still wins over
 /// this map.
 ///
-/// Where a component animates an icon (a checkbox's tick, the copy
-/// feedback, the composer's send and stop), it wraps it in a
+/// Where a component animates an icon (a checkbox's tick or the copy
+/// feedback), it wraps it in a
 /// [CoilIconPresence]: an icon that reads it animates itself, and any other
 /// fades and scales in and out.
 ///

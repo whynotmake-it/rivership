@@ -6,6 +6,7 @@
 library;
 
 export 'accordion.dart';
+export 'app_bar.dart';
 export 'ask_user_questions.dart';
 export 'badge.dart';
 export 'banner.dart';
@@ -29,7 +30,6 @@ export 'file_thumbnail.dart';
 export 'foundation.dart';
 export 'input.dart';
 export 'input_copy.dart';
-export 'input_message.dart';
 export 'kbd.dart';
 export 'markdown.dart';
 export 'primitives.dart';

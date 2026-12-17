@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
+import 'package:coil/src/components/thinking/thinking_change.dart';
 import 'package:coil/src/components/thinking/thinking_steps.dart';
 import 'package:coil/src/components/thinking/thinking_steps_style.dart';
 import 'package:flutter/widgets.dart';
@@ -14,18 +15,12 @@ import 'package:motor/motor.dart';
 typedef ThinkingStepMotions = ({
   Motion height,
   Motion opacity,
+  Motion opacityExit,
   Motion sourcePop,
   Motion connector,
 });
 
-/// How long a new step's content waits to fade in after its height starts
-/// to open (DESIGN.md §14.4).
-const _stagger = Duration(milliseconds: 80);
-
 /// One step of a [CoilThinkingSteps].
-///
-/// A step that arrives after the first build ([enter]) opens its height, then
-/// fades in.
 ///
 /// Every step but the [last] draws a connector down from its glyph, beside
 /// the rest of the step. It is laid out with the step, so it follows long
@@ -35,6 +30,7 @@ class ThinkingStepView extends StatefulWidget {
   /// Creates a step.
   const ThinkingStepView({
     required this.step,
+    required this.expanded,
     required this.enter,
     required this.first,
     required this.last,
@@ -46,6 +42,9 @@ class ThinkingStepView extends StatefulWidget {
 
   /// The step.
   final CoilThinkingStep step;
+
+  /// Only pulse a running step while the panel is open.
+  final bool expanded;
 
   /// Whether the step arrived after the first build, so it animates in.
   final bool enter;
@@ -88,129 +87,122 @@ class _ThinkingStepViewState extends State<ThinkingStepView> {
 
     final pad = style.stepPadding!.resolve(Directionality.of(context));
 
-    return CoilCollapsible(
-      expanded: true,
-      appear: widget.enter,
-      heightMotion: widget.motions.height,
-      opacityMotion: widget.motions.opacity,
-      opacityDelay: _stagger,
-      debugLabel: 'CoilThinkingSteps.step',
-      child: Padding(
-        padding: EdgeInsets.only(left: pad.left, right: pad.right),
-        child: IconTheme(
-          data: IconThemeData(
-            size: widget.metrics.iconSize,
-            color: style.glyphColor,
-            applyTextScaling: true,
-          ),
-          child: Builder(
-            builder: (context) {
-              // The glyph column is one glyph square, so titles line up
-              // whether a step shows a glyph or the smaller dot, and the
-              // connector knows where the glyph ends. Glyphs grow with
-              // text, so the square does too.
-              final glyphExtent = CoilIconSize.of(context);
-              final glyphHeight = step.leading == null
-                  ? style.dotSize!
-                  : glyphExtent;
-              return Stack(
-                children: [
-                  PositionedDirectional(
-                    start: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: glyphExtent,
-                    child: _Connector(
-                      showTop: !widget.first,
-                      showBottom: !widget.last,
-                      motion: widget.motions.connector,
-                      lineStyle: style.titleStyle!,
-                      glyphExtent: glyphExtent,
-                      glyphHeight: glyphHeight,
-                      topPadding: pad.top,
-                      gap: style.connectorGap!,
-                      thickness: style.connectorWidth!,
-                      color: style.connectorColor!,
-                    ),
+    return Padding(
+      padding: EdgeInsets.only(left: pad.left, right: pad.right),
+      child: IconTheme(
+        data: IconThemeData(
+          size: widget.metrics.iconSize,
+          color: style.glyphColor,
+          applyTextScaling: true,
+        ),
+        child: Builder(
+          builder: (context) {
+            // The glyph column is one glyph square, so titles line up
+            // whether a step shows a glyph or the smaller dot, and the
+            // connector knows where the glyph ends. Glyphs grow with
+            // text, so the square does too.
+            final glyphExtent = CoilIconSize.of(context);
+            final glyphHeight = step.leading == null
+                ? style.dotSize!
+                : glyphExtent;
+            return Stack(
+              children: [
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: glyphExtent,
+                  child: _Connector(
+                    showTop: !widget.first,
+                    showBottom: !widget.last,
+                    motion: widget.motions.connector,
+                    lineStyle: style.titleStyle!,
+                    glyphExtent: glyphExtent,
+                    glyphHeight: glyphHeight,
+                    topPadding: pad.top,
+                    gap: style.connectorGap!,
+                    thickness: style.connectorWidth!,
+                    color: style.connectorColor!,
                   ),
-                  Padding(
-                    padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: widget.metrics.gap,
-                      children: [
-                        // As tall as the title's first line, so the glyph
-                        // centers on it.
-                        CoilLineBox(
-                          style: style.titleStyle!,
-                          child: SizedBox.square(
-                            dimension: glyphExtent,
-                            child: Center(
-                              child:
-                                  step.leading ??
-                                  _StatusDot(
-                                    status: step.status,
-                                    color: style.glyphColor!,
-                                    size: style.dotSize!,
-                                  ),
-                            ),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: widget.metrics.gap,
+                    children: [
+                      // As tall as the title's first line, so the glyph
+                      // centers on it.
+                      CoilLineBox(
+                        style: style.titleStyle!,
+                        child: SizedBox.square(
+                          dimension: glyphExtent,
+                          child: Center(
+                            child:
+                                step.leading ??
+                                _StatusDot(
+                                  status: step.status,
+                                  active: widget.expanded,
+                                  color: style.glyphColor!,
+                                  size: style.dotSize!,
+                                ),
                           ),
                         ),
-                        Expanded(
-                          child: IconTheme(
-                            data: ambientIcons,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Semantics(
-                                  value: switch (step.status) {
-                                    CoilThinkingStepStatus.done => null,
-                                    CoilThinkingStepStatus.running =>
-                                      'In progress',
-                                    CoilThinkingStepStatus.error => 'Failed',
-                                  },
-                                  child: DefaultTextStyle(
-                                    style: style.titleStyle!,
-                                    child: CoilShimmer(
-                                      active:
-                                          step.status ==
-                                          CoilThinkingStepStatus.running,
-                                      child: step.title,
-                                    ),
-                                  ),
+                      ),
+                      Expanded(
+                        child: IconTheme(
+                          data: ambientIcons,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Semantics(
+                                value: switch (step.status) {
+                                  CoilThinkingStepStatus.done => null,
+                                  CoilThinkingStepStatus.running =>
+                                    'In progress',
+                                  CoilThinkingStepStatus.error => 'Failed',
+                                },
+                                child: DefaultTextStyle(
+                                  style: style.titleStyle!,
+                                  child: _section('title', 0, step.title),
                                 ),
-                                if (step.detail case final detail?)
-                                  Padding(
-                                    padding: EdgeInsets.only(
-                                      top: style.detailGap!,
-                                    ),
-                                    child: DefaultTextStyle(
-                                      style: style.detailStyle!,
-                                      child: detail,
-                                    ),
-                                  ),
-                                if (step.sources.isNotEmpty)
-                                  Padding(
-                                    padding: EdgeInsets.only(top: sectionGap),
-                                    child: Wrap(
-                                      spacing: sourceGap,
-                                      runSpacing: sourceGap,
-                                      children: [
-                                        for (final (i, source)
-                                            in step.sources.indexed)
-                                          _SourceBadge(
-                                            key: ValueKey(i),
-                                            enter: i >= _firstNewSource,
-                                            motion: widget.motions.sourcePop,
-                                            style: style,
-                                            child: source,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                if (step.image case final image?)
-                                  Padding(
-                                    padding: EdgeInsets.only(top: sectionGap),
+                              ),
+                              DefaultTextStyle(
+                                style: style.detailStyle!,
+                                child: _section(
+                                  'detail',
+                                  style.detailGap!,
+                                  step.detail,
+                                  followChildHeight: true,
+                                ),
+                              ),
+                              _section(
+                                'sources',
+                                sectionGap,
+                                step.sources.isEmpty
+                                    ? null
+                                    : Wrap(
+                                        spacing: sourceGap,
+                                        runSpacing: sourceGap,
+                                        children: [
+                                          for (final (i, source)
+                                              in step.sources.indexed)
+                                            _SourceBadge(
+                                              key: ValueKey(i),
+                                              enter: i >= _firstNewSource,
+                                              motion: widget.motions.sourcePop,
+                                              style: style,
+                                              child: source,
+                                            ),
+                                        ],
+                                      ),
+                              ),
+                              _section(
+                                'image',
+                                sectionGap,
+                                switch (step.image) {
+                                  final image? => Align(
+                                    alignment: AlignmentDirectional.topStart,
                                     child: ConstrainedBox(
                                       constraints: BoxConstraints(
                                         maxWidth: style.imageMaxWidth!,
@@ -223,21 +215,40 @@ class _ThinkingStepViewState extends State<ThinkingStepView> {
                                       ),
                                     ),
                                   ),
-                              ],
-                            ),
+                                  null => null,
+                                },
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              );
-            },
-          ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
+
+  // Give each change one size spring. The rail and the following rows
+  // follow that size directly, including when a section loses its gap.
+  Widget _section(
+    String name,
+    double gap,
+    Widget? child, {
+    bool followChildHeight = false,
+  }) => thinkingChange(
+    debugLabel: 'CoilThinkingSteps.$name',
+    followChildHeight: followChildHeight,
+    sizeMotion: widget.motions.height,
+    fadeMotion: widget.motions.opacity,
+    fadeExitMotion: widget.motions.opacityExit,
+    gap: gap,
+    child: child,
+  );
 }
 
 /// The vertical rail around a step's glyph: an outgoing segment below when
@@ -377,11 +388,13 @@ class _ConnectorLayout extends MultiChildLayoutDelegate {
 class _StatusDot extends StatelessWidget {
   const _StatusDot({
     required this.status,
+    required this.active,
     required this.color,
     required this.size,
   });
 
   final CoilThinkingStepStatus status;
+  final bool active;
   final Color color;
   final double size;
 
@@ -395,6 +408,7 @@ class _StatusDot extends StatelessWidget {
         size: size,
       ),
       CoilThinkingStepStatus.running => CoilPulse(
+        active: active,
         builder: (context, t) => Opacity(
           opacity: 0.55 + 0.45 * t,
           child: _Dot(

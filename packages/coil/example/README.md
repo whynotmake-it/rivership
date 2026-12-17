@@ -4,7 +4,7 @@ The Coil catalog shows every Coil foundation and component as live examples you 
 
 ## Run it
 
-Use Flutter 3.47 or later. From this folder:
+Use the [Rivership checkout](https://github.com/whynotmake-it/rivership), not the extracted package from pub.dev: this example uses the workspace and sibling packages. With the Flutter version in `.fvmrc`, run `flutter pub get` at the repository root, then from `packages/coil/example`:
 
 ```sh
 flutter run -d macos
@@ -17,11 +17,12 @@ This example keeps platform folders for **iOS, Android, macOS, and web only**, b
 
 ## What's in it
 
-- **Home** lists the components, grouped as in `DESIGN.md` §14.
+- **Home** shows live examples and a component index. Press ⌘K or Ctrl+K to search, or use the search button on a phone.
+- **Colors** lets you compare Coil, Relay, Folio and Pop in different brightness modes before applying a look to the entire catalog.
 - **Foundations:** colors in both themes, the type scale, spacing and sizes per tier, shapes, and a motion page that plays `quick`, `standard`, `gentle`, and `fade` side by side.
 - **One page per component**, with its variants and states as live examples.
 
-The settings button in every page header opens a sheet with preview controls: theme, size tier, text scale, right to left, high contrast, reduced motion, and slow motion. Each control sets the real input a component reads (`MediaQuery`, `Directionality`, `CoilTheme`, `CoilAdaptiveScope`), so a page looks exactly as it would on a device configured that way. Slow motion sets Flutter's `timeDilation` to 5.
+Open Preview settings in the desktop toolbar or the phone app bar to change theme, size tier, text scale, right to left, high contrast, reduced motion, and slow motion. Each control sets the real input a component reads (`MediaQuery`, `Directionality`, `CoilTheme`, `CoilAdaptiveScope`). Slow motion sets Flutter's `timeDilation` to 5.
 
 The app runs under a bare `WidgetsApp` and is wrapped in `MotorDevTools`, so you can inspect every Coil animation from the floating bubble.
 

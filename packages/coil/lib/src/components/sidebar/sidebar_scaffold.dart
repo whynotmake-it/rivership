@@ -605,7 +605,9 @@ class _CoilSidebarScaffoldState extends State<CoilSidebarScaffold> {
   /// [open] is how much of the sidebar shows, 0 to 1: the card's margin on the
   /// sidebar's side gives way as it opens.
   Widget _page(CoilSidebarStyle look, {required double open}) {
-    final body = widget.body;
+    // Keep the page's reading order independent of the full-height panel
+    // beside it, which otherwise intersects every row in the page.
+    final body = FocusTraversalGroup(child: widget.body);
     if (widget.variant != CoilSidebarVariant.inset) return body;
     final inset = look.inset!;
     final near = inset * (1 - open.clamp(0, 1));
