@@ -459,6 +459,7 @@ class _CoilThinkingStepsState extends State<CoilThinkingSteps> {
                           child: switch (_steps[key]) {
                             final step? => ThinkingStepView(
                               step: step,
+                              expanded: expanded,
                               enter: !_initial,
                               first: key == first,
                               last: key == last,

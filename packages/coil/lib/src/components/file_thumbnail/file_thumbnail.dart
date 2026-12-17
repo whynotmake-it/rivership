@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:coil/foundation.dart';
 import 'package:coil/primitives.dart';
 import 'package:flutter/widgets.dart';
@@ -33,6 +35,9 @@ class CoilFileThumbnail extends StatelessWidget {
   final Widget? placeholder;
 
   /// The side length. (`size` is the size step elsewhere in Coil.)
+  ///
+  /// A removable preview is at least as large as its hit target (44 on
+  /// touch, 32 on pointer), subject to its parent's constraints.
   final double dimension;
 
   /// Shows a remove button that calls this.
@@ -56,14 +61,24 @@ class CoilFileThumbnail extends StatelessWidget {
     final colors = theme.colors;
     final text = CoilTheme.textOf(context).muted;
     final onRemove = this.onRemove;
+    final target = metrics.tier == CoilTier.touch ? 44.0 : 32.0;
+    final side = onRemove == null ? dimension : math.max(dimension, target);
     final radius = BorderRadius.circular(theme.shape.radii(metrics.tier).item);
     // Keep the extension centered until it would run under the button.
-    final clear = 2 * _RemoveButton.footprint + text.caption.lineHeight;
+    final caption = text.caption;
+    final line = caption
+        .copyWith(
+          fontSize: MediaQuery.textScalerOf(context).scale(
+            caption.fontSize ?? 14,
+          ),
+        )
+        .lineHeight;
+    final clear = 2 * _RemoveButton.footprint + line;
     final fallback = Padding(
       padding: EdgeInsets.only(
         top: onRemove == null
             ? 0
-            : (clear - dimension).clamp(0.0, _RemoveButton.footprint),
+            : (clear - side).clamp(0.0, _RemoveButton.footprint),
       ),
       child: Center(
         child: IconTheme(
@@ -75,7 +90,9 @@ class CoilFileThumbnail extends StatelessWidget {
           child: DefaultTextStyle(
             style: text.caption.copyWith(fontWeight: text.emphasis),
             maxLines: 1,
-            child: placeholder ?? Text(_extension),
+            child:
+                placeholder ??
+                FittedBox(fit: BoxFit.scaleDown, child: Text(_extension)),
           ),
         ),
       ),
@@ -86,7 +103,7 @@ class CoilFileThumbnail extends StatelessWidget {
       image: image != null,
       label: name,
       child: SizedBox.square(
-        dimension: dimension,
+        dimension: side,
         child: DecoratedBox(
           decoration: ShapeDecoration(
             color: colors.fill,
@@ -115,7 +132,6 @@ class CoilFileThumbnail extends StatelessWidget {
     if (onRemove == null) return tile;
     // A Stack doesn't hit test outside its bounds, even with Clip.none.
     // Grow the target inward, keeping the visible dot at the corner.
-    final target = metrics.tier == CoilTier.touch ? 44.0 : 32.0;
     return Stack(
       alignment: AlignmentDirectional.topEnd,
       children: [

@@ -960,6 +960,28 @@ void main() {
       expect(await distinctSizes(TickerRate.fps(10)), lessThanOrEqualTo(11));
     });
 
+    testWidgets('a hidden running step schedules no frames on its own', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          const CoilThinkingSteps(
+            label: Text('Working'),
+            steps: [running],
+            expanded: false,
+            active: false,
+            onChanged: _ignore,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 3),
+      );
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
     testWidgets('reduced motion: a running step holds still', (tester) async {
       await tester.pumpWidget(
         _app(

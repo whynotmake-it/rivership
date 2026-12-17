@@ -30,6 +30,7 @@ class ThinkingStepView extends StatefulWidget {
   /// Creates a step.
   const ThinkingStepView({
     required this.step,
+    required this.expanded,
     required this.enter,
     required this.first,
     required this.last,
@@ -41,6 +42,9 @@ class ThinkingStepView extends StatefulWidget {
 
   /// The step.
   final CoilThinkingStep step;
+
+  /// Only pulse a running step while the panel is open.
+  final bool expanded;
 
   /// Whether the step arrived after the first build, so it animates in.
   final bool enter;
@@ -138,6 +142,7 @@ class _ThinkingStepViewState extends State<ThinkingStepView> {
                                 step.leading ??
                                 _StatusDot(
                                   status: step.status,
+                                  active: widget.expanded,
                                   color: style.glyphColor!,
                                   size: style.dotSize!,
                                 ),
@@ -383,11 +388,13 @@ class _ConnectorLayout extends MultiChildLayoutDelegate {
 class _StatusDot extends StatelessWidget {
   const _StatusDot({
     required this.status,
+    required this.active,
     required this.color,
     required this.size,
   });
 
   final CoilThinkingStepStatus status;
+  final bool active;
   final Color color;
   final double size;
 
@@ -401,6 +408,7 @@ class _StatusDot extends StatelessWidget {
         size: size,
       ),
       CoilThinkingStepStatus.running => CoilPulse(
+        active: active,
         builder: (context, t) => Opacity(
           opacity: 0.55 + 0.45 * t,
           child: _Dot(

@@ -33,20 +33,26 @@ Widget thinkingChange({
                   child: child,
                 ),
         );
-  // A detail can already animate its own size (e.g. a file accordion).
-  // Spring only its presence, not every intermediate height. On replacement
-  // the two fractions add up to a continuous handoff of the available space.
-  if (followChildHeight && sizeMotion != const Motion.instant()) {
-    return MotionSwitcher(
-      motion: sizeMotion,
+  // An accordion owns its height. Animate only the slot's presence, and
+  // crossfade replacements without changing the tree for reduced motion.
+  if (followChildHeight) {
+    return CoilPresentSlot(
+      presenceMotion: sizeMotion,
+      presenceExitMotion: sizeMotion,
+      fadeMotion: fadeMotion,
+      fadeExitMotion: fadeExitMotion,
       debugLabel: debugLabel,
-      transitionBuilder: _reveal,
-      layoutBuilder: (current, previous) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [?current, ...previous],
-      ),
-      child: content,
+      child: content == null
+          ? null
+          : MotionSwitcher(
+              motion: fadeMotion,
+              exitMotion: fadeExitMotion,
+              transitionBuilder: _fade,
+              layoutBuilder: (current, previous) => Stack(
+                children: [...previous, ?current],
+              ),
+              child: content,
+            ),
     );
   }
   final change = MotionSizeSwitcher(
@@ -66,12 +72,6 @@ Widget thinkingChange({
   );
   return ClipRect(child: change);
 }
-
-Widget _reveal(Widget child, Animation<double> presence) => SizeTransition(
-  sizeFactor: presence,
-  alignment: AlignmentDirectional.topStart,
-  child: _fade(child, presence),
-);
 
 Widget _fade(Widget child, Animation<double> presence) => FadeTransition(
   opacity: presence,
