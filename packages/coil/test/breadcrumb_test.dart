@@ -267,7 +267,7 @@ void main() {
   });
 
   group('pointer vs touch', () {
-    testWidgets('nearest clicks follow the lit link, never the current page', (
+    testWidgets('nearest clicks skip disabled crumbs and the current page', (
       tester,
     ) async {
       final log = <String>[];
@@ -309,7 +309,8 @@ void main() {
         CoilHoverItem.isActiveOf(tester.element(find.text('Home'))),
         isTrue,
       );
-      expect(log, ['Home']);
+      expect(log, isEmpty, reason: 'the disabled crumb is not a gap');
+      await click(tester.getCenter(find.text('Home')));
       await click(tester.getCenter(find.text('Coil')));
       await click(tester.getCenter(find.text('Current')));
       expect(log, ['Home', 'Coil']);
