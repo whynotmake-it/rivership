@@ -66,7 +66,12 @@ Scrolled up, the message in the middle of the screen stays put when images
 load, link previews expand, or other messages change size: what resizes above
 it grows upward, and what resizes below it grows downward. Move that line with
 `holdReadingAt` (`0.0` is the top of the screen, `1.0` the bottom), or pass
-`null` to hold nothing. At the very bottom, the newest message stays in place.
+`null` to hold nothing. At the bottom, the newest message's top stays in
+place. Its own growth and new messages go below it unless `followBottom` is on.
+
+While you drag or fling, no message is held. If an offscreen photo loads in
+the cache, the messages on screen keep moving with your finger or the fling,
+including the bounce at the edge.
 
 ### Jump anywhere
 

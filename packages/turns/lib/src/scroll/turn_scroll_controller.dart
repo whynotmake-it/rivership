@@ -107,6 +107,10 @@ abstract interface class TurnScrollDelegate {
   /// (touch drag, mouse wheel, trackpad, scrollbar, or keyboard).
   void onUserScroll();
 
+  /// The change in scroll origin to apply before the viewport lays out its
+  /// slivers. Consumed once even if layout needs another pass.
+  double takePendingCenterShift();
+
   /// The maximum scroll extent with the content's end at the bottom of the
   /// viewport, given the one the viewport computed, [maxScrollExtent].
   ///
@@ -120,17 +124,17 @@ abstract interface class TurnScrollDelegate {
   });
 
   /// Called synchronously during [ScrollPosition.applyContentDimensions] so
-  /// initial positioning, center shifts, and keyboard-inset anchoring can
+  /// initial positioning, reading holds, and keyboard-inset anchoring can
   /// adjust pixels without a 1-frame flash.
   ///
-  /// [previousMaxScrollExtent] is the maximum before this update, or `null`
-  /// for the first one.
+  /// [previousDistanceFromBottom] is measured before layout translates the
+  /// scroll coordinates, or `null` for the first layout.
   double? adjustPixelsOnDimensions({
     required double pixels,
     required double minScrollExtent,
     required double maxScrollExtent,
     required double viewportDimension,
-    double? previousMaxScrollExtent,
+    double? previousDistanceFromBottom,
   });
 
   /// Called when the position comes to rest (no drag, fling or flight is
@@ -509,6 +513,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   Completer<bool>? endedSink;
 
   var _applyingDimensions = false;
+  double? _previousDistanceFromBottom;
   var _programmaticMetrics = false;
 
   /// Whether a pending [ScrollMetricsNotification] belongs to a programmatic
@@ -690,6 +695,21 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   }
 
   @override
+  bool applyViewportDimension(double viewportDimension) {
+    // Compare the old maximum to the old pixels, before either the center
+    // or a sliver can shift the latter into the new coordinate system.
+    _previousDistanceFromBottom = hasContentDimensions && hasPixels
+        ? maxScrollExtent - pixels
+        : null;
+    // A new center changes the meaning of pixels, not where the reader is.
+    // Translate before laying out the lists, just like a sliver correction.
+    // In particular, don't clamp away an overscroll or stop its simulation.
+    final shift = delegate?.takePendingCenterShift() ?? 0;
+    if (shift != 0) correctBy(shift);
+    return super.applyViewportDimension(viewportDimension) && shift == 0;
+  }
+
+  @override
   void correctBy(double correction) {
     super.correctBy(correction);
     if (activity case final TargetTrackingScrollActivity tracking) {
@@ -714,50 +734,38 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     }
     _applyingDimensions = true;
     try {
-      // Capture pixels BEFORE super clamps it to [min, max], so bottom-edge
-      // deltas (e.g. keyboard closing) don't double-subtract an already-clamped
-      // offset.
-      final preClampPixels = hasPixels ? pixels : null;
-      // The position's own maximum, before this update: not the parameter.
-      final previousMax = hasContentDimensions ? this.maxScrollExtent : null;
-      final result = super.applyContentDimensions(minScrollExtent, maxExtent);
+      final wasIdle = hasContentDimensions && isAtRest;
+      final becameScrollable =
+          hasContentDimensions &&
+          this.maxScrollExtent == this.minScrollExtent &&
+          maxExtent > minScrollExtent;
+      // Apply intentional positioning before Flutter adjusts the range and
+      // informs the activity. correctBy also requests new dimensions when
+      // the offset moved but the total extent didn't. This lets Flutter
+      // resume a ballistic from the corrected pixels at its own velocity.
+      var shifted = false;
       if (hasPixels && hasViewportDimension) {
         final adjusted = delegate?.adjustPixelsOnDimensions(
-          pixels: preClampPixels ?? pixels,
+          pixels: pixels,
           minScrollExtent: minScrollExtent,
           maxScrollExtent: maxExtent,
           viewportDimension: viewportDimension,
-          previousMaxScrollExtent: previousMax,
+          previousDistanceFromBottom: _previousDistanceFromBottom,
         );
         if (adjusted != null) {
-          final clamped = adjusted.clamp(minScrollExtent, maxExtent);
-          if ((clamped - pixels).abs() > 0.5) {
-            final shift = clamped - pixels;
-            correctPixels(clamped);
-            if (activity case final TargetTrackingScrollActivity tracking) {
-              tracking.shiftBy(shift);
-            } else if (activity case final BallisticScrollActivity ballistic) {
-              final wasInRange =
-                  preClampPixels != null &&
-                  preClampPixels >= minScrollExtent - 0.5 &&
-                  preClampPixels <= maxExtent + 0.5;
-              if (wasInRange) {
-                // A fling: carry on from the shifted offset at the speed it
-                // has, as Flutter does when a scroll view is resized.
-                goBallistic(ballistic.velocity);
-              } else {
-                // A bounce back from past an edge, started by super before
-                // the offset was put back in range: nothing left to do.
-                goIdle();
-              }
-            }
-            delegate?.onMetricsChanged(pixels, maxExtent);
-            return false;
+          final shift = adjusted.clamp(minScrollExtent, maxExtent) - pixels;
+          if (shift.abs() > 0.5) {
+            correctBy(shift);
+            shifted = true;
           }
         }
-        delegate?.onMetricsChanged(pixels, maxExtent);
       }
-      return result;
+      final accepted = super.applyContentDimensions(minScrollExtent, maxExtent);
+      // A newly laid-out or newly scrollable view and a ballistic that
+      // ends during layout don't deliver an idle notice through beginActivity.
+      if (isAtRest && (!wasIdle || becameScrollable)) delegate?.onScrollIdle();
+      delegate?.onMetricsChanged(pixels, maxExtent);
+      return accepted && !shifted;
     } finally {
       _applyingDimensions = false;
     }

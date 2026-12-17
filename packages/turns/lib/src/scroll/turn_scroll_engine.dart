@@ -181,8 +181,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// items around the viewport's center (see [resolveMaxScrollExtent]).
   RenderViewport? get turnViewport => null;
 
-  /// Pixels to add to the offset because the view moved the viewport's
-  /// center (taken, so it applies once).
+  @override
   double takePendingCenterShift() => 0;
 
   /// Extra top clearance above items occupied by an overlay of the view (a
@@ -227,9 +226,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// user is at the bottom.
   bool get widgetFollowBottom;
 
-  /// Where a view at rest away from the bottom holds what the reader is
-  /// looking at while content around it changes size, as an alignment in the
-  /// usable viewport, or `null` when it holds nothing.
+  /// Where a view at rest holds what the reader is looking at, as an
+  /// alignment in the usable viewport, or `null` when it holds nothing.
   double? get widgetHoldReadingAt;
 
   /// Whether the content moves with the bottom edge of the view when that
@@ -392,6 +390,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       _armFollowBottomIfAtBottom();
     } else if (current is BottomAnchor && !current.settling) {
       setAnchor(const FreeAnchor());
+      _scheduleReadingHold();
     }
   }
 
@@ -535,9 +534,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// [resetAutoScrollState], which forgets it, as any scroll does.
   Object? navigationTarget;
 
-  /// Holds what the reader is looking at where it is, when the view rests
-  /// away from the bottom and nothing else holds it: the item a navigation
-  /// went to, or else the top item on screen.
+  /// Holds the item a navigation went to, or the item at the reading line,
+  /// when the view rests and nothing else holds it.
   void _holdReadingPosition() {
     final readingAt = widgetHoldReadingAt;
     if (readingAt == null || _activeNavigationEpoch != null) return;
@@ -549,8 +547,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     // At rest, a navigation has arrived.
     final arrivedAt = navigationTarget;
     navigationTarget = null;
-    if (_anchor is! FreeAnchor ||
-        pos.maxScrollExtent - pos.pixels <= bottomTolerance) {
+    // Short threads lay out from the top; there is no scroll range to hold.
+    if (_anchor is! FreeAnchor || pos.maxScrollExtent <= pos.minScrollExtent) {
       return;
     }
     if (arrivedAt != null && laidOutItem(arrivedAt) != null) {
@@ -564,8 +562,13 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     // when none starts on screen, the one across the top clearance.
     final clearance = pos.pixels + effectiveTop + extraTopObstruction;
     final bottom = pos.pixels + pos.viewportDimension - effectiveBottom;
-    final line =
-        clearance + readingAt * math.max(0, bottom - clearance).toDouble();
+    // At the bottom hold the newest visible item's top, not the end of the
+    // content. The viewport's center need not be there (a view opened at the
+    // top, or a page appended since it opened). Its own growth and appends
+    // still go below it unless the view explicitly follows the bottom.
+    final line = pos.maxScrollExtent - pos.pixels <= bottomTolerance
+        ? bottom
+        : clearance + readingAt * math.max(0, bottom - clearance).toDouble();
     Object? reading;
     var readingDistance = double.infinity;
     var readingTop = double.infinity;
@@ -606,13 +609,14 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
 
   void _armFollowBottomIfAtBottom() {
     if (!widgetFollowBottom ||
-        _anchor is! FreeAnchor ||
+        (_anchor is! FreeAnchor && _anchor is! ReadingAnchor) ||
         _activeNavigationEpoch != null) {
       return;
     }
     final pos = turnPosition;
     if (pos == null || !pos.hasPixels || !pos.hasContentDimensions) return;
-    if ((pos.maxScrollExtent - pos.pixels).abs() <= bottomTolerance) {
+    if (pos.isAtRest &&
+        (pos.maxScrollExtent - pos.pixels).abs() <= bottomTolerance) {
       setAnchor(BottomAnchor(settling: false));
     }
   }
@@ -1029,18 +1033,15 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     required double minScrollExtent,
     required double maxScrollExtent,
     required double viewportDimension,
-    double? previousMaxScrollExtent,
+    double? previousDistanceFromBottom,
   }) {
     final usableBottom = viewportDimension - effectiveBottom;
     final prevUsableBottom = lastUsableBottom;
     lastUsableBottom = usableBottom;
-    final centerShift = takePendingCenterShift();
     final pos = turnPosition;
 
-    // Where the held item's edge says the offset should be: it replaces the
-    // offset (center shifts included), and the bottom edge still moves it.
-    var nextPixels = pixels + centerShift;
-    var shifted = centerShift != 0;
+    var nextPixels = pixels;
+    var shifted = false;
 
     // The one place the current anchor decides where the offset goes.
     switch (_anchor) {
@@ -1070,6 +1071,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
             bottom.settling = false;
             if (!widgetFollowBottom) {
               setAnchor(const FreeAnchor(), sync: false);
+              _scheduleReadingHold();
             }
           }
           return maxScrollExtent;
@@ -1091,7 +1093,9 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         // Once the flight has settled the pinned item holds its place while
         // content around it changes.
         if (!pin.flightPending && pos != null && !pos.isTrackingTarget) {
-          final target = _pinRestOffset(pin.id, pos);
+          // The position still carries the old range until this pass is
+          // accepted; the caller clamps to the new one.
+          final target = _pinRestOffset(pin.id, pos, clamp: false);
           if (target != null) return target;
         }
       case FreeAnchor():
@@ -1099,8 +1103,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
 
     final wasAtMax =
-        previousMaxScrollExtent != null &&
-        pixels >= previousMaxScrollExtent - bottomTolerance;
+        previousDistanceFromBottom != null &&
+        previousDistanceFromBottom <= bottomTolerance;
     final adjusted = applyBottomEdgeDelta(
       nextPixels: nextPixels,
       shifted: shifted,
