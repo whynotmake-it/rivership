@@ -15,7 +15,15 @@ abstract final class CoilScrollSpring {
     Motion motion,
   ) {
     if (!controller.hasClients) return;
-    final position = controller.position;
+    scrollPositionTo(controller.position, target, motion);
+  }
+
+  /// Springs an enclosing scrollable without requiring its controller.
+  static void scrollPositionTo(
+    ScrollPosition position,
+    double target,
+    Motion motion,
+  ) {
     if (position is! ScrollPositionWithSingleContext) {
       position.jumpTo(target);
       return;

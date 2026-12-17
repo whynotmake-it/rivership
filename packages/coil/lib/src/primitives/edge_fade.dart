@@ -27,13 +27,15 @@ class CoilScrollEdgeFade extends StatefulWidget {
     this.extent = 32,
     this.startExtent,
     this.endExtent,
-  }) : color = null;
+  }) : color = null,
+       curve = Curves.easeInOut;
 
   /// Fades the edges by painting gradients from [color] over [child].
   const CoilScrollEdgeFade.solid({
     required this.child,
     required Color this.color,
     super.key,
+    this.curve = Curves.easeInOut,
     this.axis = Axis.vertical,
     this.extent = 32,
     this.startExtent,
@@ -66,6 +68,9 @@ class CoilScrollEdgeFade extends StatefulWidget {
 
   /// The background to fade into, for [CoilScrollEdgeFade.solid].
   final Color? color;
+
+  /// How the solid overlay falls away from each edge.
+  final Curve curve;
 
   @override
   State<CoilScrollEdgeFade> createState() => _CoilScrollEdgeFadeState();
@@ -138,7 +143,7 @@ class _CoilScrollEdgeFadeState extends State<CoilScrollEdgeFade> {
           );
           if (widget.color case final color?) {
             return CustomPaint(
-              foregroundPainter: _SolidFadePainter(edges, color),
+              foregroundPainter: _SolidFadePainter(edges, color, widget.curve),
               child: child,
             );
           }
@@ -216,10 +221,11 @@ class _Edges {
 
 /// Paints eased gradients from an opaque color at each fading edge.
 class _SolidFadePainter extends CustomPainter {
-  _SolidFadePainter(this.edges, this.color);
+  _SolidFadePainter(this.edges, this.color, this.curve);
 
   final _Edges edges;
   final Color color;
+  final Curve curve;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -253,6 +259,7 @@ class _SolidFadePainter extends CustomPainter {
             end: away,
             from: color,
             to: color.withValues(alpha: 0),
+            curve: curve,
           ).createShader(rect),
       );
     }
@@ -263,5 +270,5 @@ class _SolidFadePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SolidFadePainter old) =>
-      old.edges != edges || old.color != color;
+      old.edges != edges || old.color != color || old.curve != curve;
 }
