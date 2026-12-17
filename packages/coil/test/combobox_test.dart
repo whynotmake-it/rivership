@@ -265,6 +265,28 @@ Set<String> _values(WidgetTester tester) =>
     tester.state<_MultiDemoState>(find.byType(_MultiDemo)).values;
 
 void multiTests() {
+  testWidgets('phone multi-pick clears the query and its active suggestion', (
+    tester,
+  ) async {
+    useScreen(tester, TestScreen.phone);
+    await tester.pumpWidget(
+      testApp(tier: CoilTier.touch, home: const _MultiDemo()),
+    );
+    await tester.tap(find.byType(CoilMultiCombobox<String>));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'ban');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Banana').hitTestable());
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester), isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(_values(tester), {'banana'});
+    await tester.tap(find.text('Apple').hitTestable());
+    await tester.pumpAndSettle();
+    expect(_values(tester), {'banana', 'apple'});
+  });
+
   testWidgets('multi: picks toggle, the list stays open, chips show', (
     tester,
   ) async {

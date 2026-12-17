@@ -32,6 +32,56 @@ Widget _opener(List<String> log) => Builder(
 );
 
 void main() {
+  testWidgets('inline results survive host rebuilds and stop announcing '
+      'selection when focus leaves', (tester) async {
+    final tick = ValueNotifier(0);
+    addTearDown(tick.dispose);
+    final request = Completer<List<CoilMenuEntry>>();
+    final calls = <String>[];
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.pointer,
+        home: Column(
+          children: [
+            Expanded(
+              child: ValueListenableBuilder(
+                valueListenable: tick,
+                builder: (_, version, _) => CoilCommandMenu.inline(
+                  entries: const [],
+                  onClose: (_) {},
+                  search: (query) {
+                    calls.add('$query at $version');
+                    return request.future;
+                  },
+                ),
+              ),
+            ),
+            CoilButton(onPressed: () {}, child: const Text('Done')),
+          ],
+        ),
+      ),
+    );
+    final field = find.byType(EditableText);
+    await tester.enterText(field, 'open');
+    tick.value++;
+    await tester.pump();
+    request.complete([
+      CoilAction(label: const Text('Open file'), onPressed: () {}),
+      CoilAction(label: const Text('Open project'), onPressed: () {}),
+    ]);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    tick.value++;
+    await tester.pumpAndSettle();
+    final result = find.text('Open project');
+    expect(calls, ['open at 0']);
+    expect(tester.getSemantics(result).flagsCollection.isLiveRegion, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(field).focusNode.hasFocus, isFalse);
+    expect(tester.getSemantics(result).flagsCollection.isLiveRegion, isFalse);
+  });
+
   testWidgets('inline search owns ranking, not the route, and the active '
       'command follows keyboard navigation rather than caret moves', (
     tester,

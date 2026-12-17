@@ -354,11 +354,13 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
     }
     // Only the page's own field follows here: the list's listenables, which
     // a sheet route also listens to, change in event handlers only.
-    if (!setEquals(oldWidget.picked, widget.picked) ||
-        (!widget.multiple &&
-            !_focus.hasFocus &&
-            oldWidget.options != widget.options &&
-            _text.text != _labelOf(widget.picked.firstOrNull))) {
+    // Chips change independently of the query. A parent selection change
+    // must not erase the search text while leaving the list filtered.
+    if (!widget.multiple &&
+        (!setEquals(oldWidget.picked, widget.picked) ||
+            (!_focus.hasFocus &&
+                oldWidget.options != widget.options &&
+                _text.text != _labelOf(widget.picked.firstOrNull)))) {
       _syncText();
     }
   }
@@ -501,6 +503,7 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
       // The typed text found it; the next search starts over.
       _text.clear();
       _query.value = '';
+      _active.clear();
       return;
     }
     widget.onChanged?.call({value});
@@ -561,7 +564,9 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
   }) => Actions(
     actions: {CoilDismissIntent: _dismiss},
     child: CoilInput(
-      controller: inSheet ? null : _text,
+      // A single pick has a separate display label. For multiple picks
+      // the controller holds only the query, on the page or in the sheet.
+      controller: inSheet && !widget.multiple ? null : _text,
       semanticLabel: widget.semanticLabel,
       invalid: !inSheet && widget.invalid,
       focusNode: focusNode,
@@ -749,7 +754,7 @@ class _ComboboxCoreState<T> extends State<_ComboboxCore<T>> {
       traits: _traits(),
       override: widget.presentation,
     ).usesSheetPanel;
-    final metrics = CoilTheme.metricsOf(context);
+    final metrics = CoilTheme.metricsOf(context, size: widget.size);
     return CoilAdaptivePopup(
       controller: _popup,
       traits: _traits,

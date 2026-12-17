@@ -182,6 +182,8 @@ class CoilCommandMenu extends StatefulWidget {
   ///
   /// Only the latest query can publish results. Clearing restores [entries]
   /// immediately. The menu doesn't cancel requests or debounce input.
+  /// Rebuilding with another closure doesn't repeat a query. Change the
+  /// menu's key when switching to a different search source.
   final CoilCommandSearch? search;
 
   /// Shown instead of stale results while [search] is pending.
@@ -262,7 +264,17 @@ class _CoilCommandMenuState extends State<CoilCommandMenu> {
   @override
   void didUpdateWidget(CoilCommandMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.search != oldWidget.search) _search(_query);
+    if ((widget.search == null) == (oldWidget.search == null)) return;
+    // Switching between local filtering and a provider invalidates any
+    // pending result. Don't call application code during a parent build.
+    final request = ++_request;
+    _results = const AsyncSnapshot.nothing();
+    if (widget.search != null && _query.isNotEmpty) {
+      _results = const AsyncSnapshot.waiting();
+      scheduleMicrotask(() {
+        if (mounted && request == _request) _search(_query);
+      });
+    }
   }
 
   Future<void> _search(String text) async {

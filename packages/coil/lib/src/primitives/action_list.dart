@@ -337,6 +337,8 @@ class _CoilActionListState extends State<CoilActionList>
   final _active = CoilActiveItemController();
   final _query = TextEditingController();
   final _scroll = ScrollController();
+  bool _searchFocused = false;
+  bool get _inline => widget.search?.dismissOnTab == false;
   late List<CoilMenuEntry?> _items = _compute();
   late List<GlobalKey> _rowKeys = _keysFor(_items.length);
   Timer? _acknowledge;
@@ -471,8 +473,17 @@ class _CoilActionListState extends State<CoilActionList>
   @override
   void initState() {
     super.initState();
-    _startKeyboard();
+    if (!_inline) _startKeyboard();
     _active.addListener(_onActive);
+  }
+
+  void _onSearchFocus(bool focused) {
+    setState(() => _searchFocused = focused);
+    if (!focused) {
+      if (_active.keyboardDriven) _active.clear();
+    } else if (_active.index == null) {
+      _startKeyboard();
+    }
   }
 
   @override
@@ -486,6 +497,7 @@ class _CoilActionListState extends State<CoilActionList>
     }
     if (widget.search case final search?
         when _path.isEmpty &&
+            (!_inline || _searchFocused) &&
             _query.text.trim().isNotEmpty &&
             (_active.index == null ||
                 (!search.filter && oldWidget.entries != widget.entries))) {
@@ -947,7 +959,7 @@ class _CoilActionListState extends State<CoilActionList>
     if (widget.search case final search?) {
       // The field keeps focus and drives the list. Its shortcuts are off
       // while an IME composes, so Enter commits the composition first.
-      return Actions(
+      final menu = Actions(
         actions: actions,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -965,11 +977,22 @@ class _CoilActionListState extends State<CoilActionList>
             const _Separator(inset: 0, padding: EdgeInsets.zero),
             Flexible(
               child: items.isEmpty
-                  ? _Empty(label: search.empty, metrics: metrics)
+                  ? _Empty(
+                      label: search.empty,
+                      metrics: metrics,
+                      liveRegion: !_inline || _searchFocused,
+                    )
                   : list,
             ),
           ],
         ),
+      );
+      if (!_inline) return menu;
+      return Focus(
+        canRequestFocus: false,
+        includeSemantics: false,
+        onFocusChange: _onSearchFocus,
+        child: menu,
       );
     }
     return Shortcuts(
@@ -1391,16 +1414,21 @@ class _SearchField extends StatelessWidget {
 
 /// What a search shows when no row matches.
 class _Empty extends StatelessWidget {
-  const _Empty({required this.label, required this.metrics});
+  const _Empty({
+    required this.label,
+    required this.metrics,
+    required this.liveRegion,
+  });
 
   final Widget label;
   final CoilMetrics metrics;
+  final bool liveRegion;
 
   @override
   Widget build(BuildContext context) {
     final theme = CoilTheme.of(context);
     return Semantics(
-      liveRegion: true,
+      liveRegion: liveRegion,
       child: Padding(
         padding: EdgeInsets.all(metrics.popupInset + metrics.itemPaddingX),
         child: DefaultTextStyle(
