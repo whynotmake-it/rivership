@@ -143,6 +143,47 @@ class EjectWorkspace {
   Future<LibraryElement> foundation() async =>
       (await _resolve(coil.pathOf('foundation.dart'))).libraryElement;
 
+  /// Reject ambiguous exports before changing any local copies or bases.
+  /// Removed components keep their local entry points, not upstream names.
+  Future<void> checkExports(Manifest manifest, Set<String> names) async {
+    if (manifest.naming.renames.isEmpty &&
+        names.every(coil.components.containsKey)) {
+      return;
+    }
+    final hidden = <String>{};
+    final local = <String>{};
+    for (final name in names) {
+      final symbols = <String>{};
+      if (coil.components[name] case final component?) {
+        final exported = coil.exportedNames(component);
+        hidden.addAll(exported);
+        symbols.addAll(exported.map(manifest.naming.nameFor));
+      } else {
+        for (final file in manifest.components[name]!.libraries) {
+          final path = manifest.copy(name, file).path;
+          if (!File(path).existsSync()) {
+            throw EjectException('Restore the missing local library $path.');
+          }
+          final library = (await _resolve(path)).libraryElement;
+          symbols.addAll(library.exportNamespace.definedNames2.keys);
+        }
+      }
+      for (final symbol in symbols) {
+        if (!local.add(symbol)) {
+          throw EjectException('Two local components export $symbol.');
+        }
+      }
+    }
+    final upstream = (await _resolve(coil.pathOf('coil.dart'))).libraryElement;
+    for (final symbol in upstream.exportNamespace.definedNames2.keys) {
+      if (!hidden.contains(symbol) && local.contains(symbol)) {
+        throw EjectException(
+          '$symbol is already exported by Coil. Choose a different name.',
+        );
+      }
+    }
+  }
+
   /// Returns the destination path in the app (relative to [appRoot]) for
   /// [libPath] of [component] under [plan].
   String appPath(EjectPlan plan, CoilComponent component, String libPath) =>

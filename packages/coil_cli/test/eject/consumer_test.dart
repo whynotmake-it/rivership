@@ -61,7 +61,14 @@ void main() {
 
   test('invalid or retroactive renames leave a usable app', () async {
     final workspace = await EjectWorkspace.open(await resolveCoil(root), root);
-    for (final target in ['CoilButtonVariant', 'class', '_Private']) {
+    for (final target in [
+      'CoilButtonVariant',
+      'CoilCard',
+      'CoilTheme',
+      'CoilFoldingRow',
+      'class',
+      '_Private',
+    ]) {
       await expectLater(
         eject(
           workspace,

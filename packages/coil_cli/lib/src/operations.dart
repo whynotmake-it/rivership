@@ -115,7 +115,8 @@ Future<List<String>> eject(
   final everything = {...manifest.components.keys, ...added};
   final existingNames = {
     for (final name in manifest.components.keys)
-      ...coil.declaredNamesOf(coil.component(name)),
+      if (coil.components[name] case final component?)
+        ...coil.declaredNamesOf(component),
   };
   manifest.naming.addNames(
     {
@@ -125,6 +126,7 @@ Future<List<String>> eject(
     explicit: options.renames,
     fixed: existingNames,
   );
+  await workspace.checkExports(manifest, everything);
   final plan = EjectPlan(
     naming: manifest.naming,
     paths: {
@@ -346,6 +348,7 @@ Future<UpdateResult> update(
       if (coil.components[other] case final source?)
         ...coil.declaredNamesOf(source),
   });
+  await workspace.checkExports(manifest, manifest.components.keys.toSet());
   final plan = EjectPlan(
     naming: manifest.naming,
     paths: {

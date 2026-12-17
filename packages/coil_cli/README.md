@@ -25,6 +25,10 @@ dart run coil_cli:update                       # Three-way merge upstream update
 
 Declare any missing direct dependencies the CLI prints after ejection. Use `update` to keep local work. `eject --force` replaces previously ejected files, **discarding edits to those files**; it does not take ownership of an existing app library or unrelated files you added. Choose `--library ui` on first eject if `lib/coil.dart` is taken.
 
+If Coil removes a component you ejected (such as `input_message`), `update` reports it and skips it. The generated library still exports your local copy. You now maintain that copy, including adapting it to any changes in shared primitives. Explicitly requesting an unavailable component fails before updating the other named copies.
+
+For an existing `input_message` copy, run `dart run coil_cli:update` without names to refresh the generated library. Remove the obsolete `/// @docImport 'package:coil/input_message.dart';` line from the local entry point printed by the CLI, not from `.coil/base/`. Then run `dart analyze`.
+
 `coil_cli` locates Coil through your app's package config, so it always matches the Coil version your app resolved. See Coil's [`SKILL.md`](https://github.com/whynotmake-it/rivership/blob/main/packages/coil/SKILL.md) for the full workflow.
 
 ## Testing ejected components

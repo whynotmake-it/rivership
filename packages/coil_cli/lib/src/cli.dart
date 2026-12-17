@@ -185,7 +185,8 @@ Future<int> updateCommand(
     return 0;
   }
   final coil = await resolveCoil(root);
-  final ejected = Manifest.read(root).components;
+  final manifest = Manifest.read(root);
+  final ejected = manifest.components;
   final names = args.rest.isEmpty
       ? ejected.keys
       : {
@@ -197,9 +198,46 @@ Future<int> updateCommand(
     return 0;
   }
   final dryRun = args.flag('dry-run');
+  for (final name in names) {
+    if (!ejected.containsKey(name)) {
+      throw EjectException('$name is not ejected.');
+    }
+    if (!coil.components.containsKey(name)) {
+      final message =
+          '$name: no longer in Coil; keeping the local copy in '
+          '${ejected[name]!.path}.';
+      if (args.rest.isNotEmpty) throw EjectException(message);
+      o.writeln(message);
+      // Old ejections may have a doc-only import of their former library.
+      // Don't silently edit a component the user now maintains.
+      for (final MapEntry(key: from, value: file)
+          in ejected[name]!.files.entries) {
+        if (from.contains('/')) continue;
+        final copy = manifest.copy(name, file.path);
+        final directive = "/// @docImport 'package:coil/$from';";
+        if (copy.existsSync() && copy.readAsLinesSync().contains(directive)) {
+          o.writeln(
+            '  Remove the obsolete "$directive" line from '
+            '${p.relative(copy.path, from: root)}.',
+          );
+        }
+      }
+    }
+  }
   var attention = false;
   final workspace = await EjectWorkspace.open(coil, root);
-  for (final name in names) {
+  final available = names.where(coil.components.containsKey);
+  if (available.isEmpty) {
+    // Nothing to merge, but the barrel still hides the old upstream names.
+    await workspace.checkExports(manifest, ejected.keys.toSet());
+    if (!dryRun) {
+      manifest.writeLibrary(
+        coil,
+        manifest.naming.prefix == null ? null : await workspace.foundation(),
+      );
+    }
+  }
+  for (final name in available) {
     final result = await update(workspace, name, dryRun: dryRun);
     o.writeln(
       '${result.component}: ${result.from.join(', ')} → ${result.to}'

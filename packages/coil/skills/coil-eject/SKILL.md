@@ -35,7 +35,9 @@ dart run coil_cli:update button --dry-run
 dart run coil_cli:update button
 ```
 
-Review the preview before applying. This is a three-way merge, not a replacement. Clean files advance their bases. Exit code 1 can mean partial success: inspect conflicts and changed/deleted files. Resolve markers in the app copy, preview again against the retained base, then rerun the update. Don't assume every conflict resolved until the diff and output agree.
+Review the preview before applying. This is a three-way merge, not a replacement. Clean files advance their bases. Exit code 1 can mean partial success: inspect conflicts and changed/deleted files. If a manual resolution conflicts again against the retained base, save your work, restore just the conflicted copy to its recorded base, update it cleanly, then reapply your resolution and test. Never discard local edits to force a merge.
+
+If Coil removed an ejected component, such as `input_message`, leave its manifest entry in place. An update without names skips it and keeps exporting the local copy. Remove the obsolete `@docImport` line identified by the CLI from the local entry point, not the merge base. Run `dart analyze` and check the copy against the upgraded shared primitives. Don't explicitly request an upstream update for a component that no longer exists.
 
 ## Exercise the local copy
 
