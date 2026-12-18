@@ -1302,9 +1302,12 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         _tailSliverExtent;
     if (pinnedIndex >= 0) {
       final anchorTop = _estimatedTopOf(pinnedIndex, centerIndex: centerIndex);
+      // As the reserve lays it out: below the sticky overlay too.
       final usable = math.max<double>(
         0,
-        pos.viewportDimension - effectiveTop - effectiveBottom,
+        pos.viewportDimension -
+            (effectiveTop + extraTopObstruction) -
+            effectiveBottom,
       );
       final minTurn = RenderSliverTurnStage.computeMinExtent(
         usableExtent: usable,
