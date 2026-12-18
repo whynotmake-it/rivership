@@ -594,10 +594,6 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     );
   }
 
-  /// Whether nothing moves this position: no drag, fling or flight.
-  @internal
-  bool get isAtRest => activity is IdleScrollActivity;
-
   /// Whether a [TargetTrackingScrollActivity] is active on this position.
   bool get isTrackingTarget => activity is TargetTrackingScrollActivity;
 
@@ -640,8 +636,7 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
       });
     }
     if (!_applyingDimensions &&
-        !_inJump &&
-        !_inPointerScroll &&
+        !_movingPixels &&
         newActivity is IdleScrollActivity &&
         hasPixels &&
         hasContentDimensions) {
@@ -687,12 +682,22 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     });
   }
 
-  /// Whether [pointerScroll] is moving the position.
+  /// Whether [pointerScroll] or [jumpTo] is moving the position.
   ///
-  /// It goes idle before it moves the pixels, so coming to rest is only
+  /// Both go idle before they move the pixels, so coming to rest is only
   /// reported once it has moved: reported where it started, a wheel
   /// scrolling up from the bottom would re-arm following the bottom.
-  var _inPointerScroll = false;
+  var _movingPixels = false;
+
+  void _movePixels(VoidCallback move) {
+    final was = _movingPixels;
+    _movingPixels = true;
+    try {
+      move();
+    } finally {
+      _movingPixels = was;
+    }
+  }
 
   @override
   void pointerScroll(double delta) {
@@ -701,17 +706,10 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
       return;
     }
     _onUserInterruption();
-    _inPointerScroll = true;
-    try {
-      super.pointerScroll(delta);
-    } finally {
-      _inPointerScroll = false;
-    }
+    _movePixels(() => super.pointerScroll(delta));
     if (!hasPixels || !hasContentDimensions) return;
     delegate?.onMetricsChanged(pixels, maxScrollExtent);
-    if (activity is IdleScrollActivity && !_applyingDimensions && !_inJump) {
-      delegate?.onScrollIdle();
-    }
+    if (activity is IdleScrollActivity) delegate?.onScrollIdle();
   }
 
   @override
@@ -824,7 +822,6 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
   }
 
   var _internalJump = false;
-  var _inJump = false;
 
   /// A jump made by the scroll view itself (a teleport, a settling pass):
   /// unlike an app's [jumpTo], it does not release what the view holds on to.
@@ -844,14 +841,8 @@ class TurnScrollPosition extends ScrollPositionWithSingleContext {
     // A jump from the app is neither a user scroll nor ours: release the
     // anchor (a bottom to follow, a settled pin) like moveTo does.
     if (!_internalJump && !_applyingDimensions) _onUserInterruption();
-    // jumpTo goes idle before it sets the pixels: keep the idle hook from
-    // seeing the old offset, and report the idle once the new one is set.
-    _inJump = true;
-    try {
-      super.jumpTo(value);
-    } finally {
-      _inJump = false;
-    }
+    // Report the idle once the new offset is set.
+    _movePixels(() => super.jumpTo(value));
     if (hasPixels && hasContentDimensions) {
       delegate
         ?..onScrollIdle()
@@ -981,10 +972,7 @@ class TargetTrackingScrollActivity extends ScrollActivity {
     // firing a status transition if moving downward from `dismissed`.
     if (!_disposed && !_controller.isAnimating) {
       if (_position.hasContentDimensions) {
-        final clamped = _target.clamp(
-          _position.minScrollExtent,
-          _position.maxScrollExtent,
-        );
+        final clamped = _inRange(_target);
         if ((clamped - _position.pixels).abs() > 0.01) {
           delegate.setPixels(clamped);
         }
@@ -1027,18 +1015,11 @@ class TargetTrackingScrollActivity extends ScrollActivity {
       _finish(arrived: false);
       return;
     }
-    final clamped = raw.clamp(
-      _position.minScrollExtent,
-      _position.maxScrollExtent,
-    );
+    final clamped = _inRange(raw);
     if ((clamped - _shift - _target).abs() > 0.5) {
       _retarget(clamped - _shift);
     }
-    // Preserve smooth pull-back when starting from BouncingScrollPhysics
-    // overscroll while preventing the spring from pushing past the legal range.
-    final minAllowed = math.min(_position.minScrollExtent, _position.pixels);
-    final maxAllowed = math.max(_position.maxScrollExtent, _position.pixels);
-    final next = (_controller.value + _shift).clamp(minAllowed, maxAllowed);
+    final next = _flownPixels();
     if (next != _position.pixels) {
       delegate.setPixels(next);
     }
@@ -1055,27 +1036,13 @@ class TargetTrackingScrollActivity extends ScrollActivity {
         // target moved (Motor fires status listeners before value listeners on
         // completion, so a linear/curved motion's final step would otherwise
         // look > 1px short and spuriously restart).
-        final minAllowed = math.min(
-          _position.minScrollExtent,
-          _position.pixels,
-        );
-        final maxAllowed = math.max(
-          _position.maxScrollExtent,
-          _position.pixels,
-        );
-        final settled = (_controller.value + _shift).clamp(
-          minAllowed,
-          maxAllowed,
-        );
+        final settled = _flownPixels();
         if ((settled - _position.pixels).abs() > 0.01) {
           delegate.setPixels(settled);
         }
         final raw = resolveTarget();
         if (raw != null) {
-          final clamped = raw.clamp(
-            _position.minScrollExtent,
-            _position.maxScrollExtent,
-          );
+          final clamped = _inRange(raw);
           if ((clamped - _position.pixels).abs() > 1) {
             _retarget(clamped - _shift, from: _position.pixels - _shift);
             if (!_disposed && _controller.isAnimating) return;
@@ -1089,6 +1056,18 @@ class TargetTrackingScrollActivity extends ScrollActivity {
       _finish(arrived: arrived);
     }
   }
+
+  /// [pixels] within the scroll range.
+  double _inRange(double pixels) =>
+      pixels.clamp(_position.minScrollExtent, _position.maxScrollExtent);
+
+  /// Where the flight has the position now. Past the scroll range only as
+  /// far as the position already is, for a smooth pull-back from a bounce's
+  /// overscroll, never pushing past it.
+  double _flownPixels() => (_controller.value + _shift).clamp(
+    math.min(_position.minScrollExtent, _position.pixels),
+    math.max(_position.maxScrollExtent, _position.pixels),
+  );
 
   void _finish({required bool arrived}) {
     if (_disposed) return;

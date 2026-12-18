@@ -356,6 +356,9 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
 
 /// A built section header: its item's index and id, and where its slot's
 /// top is on screen.
+/// The id the sticky overlay header reports its height under.
+const _stickyHeaderObserverId = #stickyHeader;
+
 typedef _HeaderSlot = ({int index, Object id, double slotTop});
 
 /// Which headers the sticky overlay shows, and which inline header is stuck
@@ -431,8 +434,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   /// the bottom all ask it. It is rebuilt (O(n)) when the item set changes and
   /// updated (O(log n)) on every measurement; see [TurnExtentEstimator].
   final _estimator = TurnExtentEstimator();
-  ({int count, Object? first, Object? last, double spacing, double header})?
-  _estimatorSignature;
 
   /// Currently attached inline section header boxes keyed by first item id.
   final _mountedSectionHeaders = <Object, RenderBox>{};
@@ -533,10 +534,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       _stickyTop + h + widget.sectionHeaderSpacing - effectiveTop,
     );
   }
-
-  double get _topSpacer => effectiveTop;
-
-  double get _bottomSpacer => effectiveBottom;
 
   bool get _hasStickyHeaders =>
       widget._isSectioned && widget.stickySectionHeaders;
@@ -722,38 +719,18 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   /// Updates or marks the estimate stale when the item set (or what shapes an
   /// item's slot) changed.
-  void _syncEstimator() {
-    final count = widget.itemCount;
-    final next = (
-      count: count,
-      first: count == 0 ? null : widget.itemId(0),
-      last: count == 0 ? null : widget.itemId(count - 1),
-      spacing: widget.itemSpacing,
-      header: widget._isSectioned ? widget.sectionHeaderSpacing : -1.0,
-    );
-    final prev = _estimatorSignature;
-    if (prev == next) return;
-    _estimatorSignature = next;
-    if (prev != null &&
-        !_estimator.isStale &&
-        prev.count > 0 &&
-        count > prev.count &&
-        prev.spacing == next.spacing &&
-        prev.header == next.header &&
-        prev.first == next.first &&
-        widget.itemId(prev.count - 1) == prev.last &&
-        _centerMatchesEstimator(prev.count)) {
-      _estimator.append(
-        newCount: count,
-        itemId: widget.itemId,
-        extentOf: _extentOf,
-        headerExtentOf: _headerExtentOf,
-        isSectionStart: _isSectionStart,
-      );
-      return;
-    }
-    _estimator.markStale();
-  }
+  void _syncEstimator() => _estimator.sync(
+    count: widget.itemCount,
+    itemId: widget.itemId,
+    shape: (
+      widget.itemSpacing,
+      widget._isSectioned ? widget.sectionHeaderSpacing : -1.0,
+    ),
+    extentOf: _extentOf,
+    headerExtentOf: _headerExtentOf,
+    isSectionStart: _isSectionStart,
+    keepsPrefix: _centerMatchesEstimator,
+  );
 
   /// Records a measurement, or notices the item moved from where it was
   /// built (an insert or removal), which makes the estimate stale.
@@ -761,21 +738,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     Object id,
     double extent, {
     required bool isHeader,
-  }) {
-    if (_estimator.isStale) return;
-    final index = _indexHints[id];
-    if (index == null ||
-        index >= widget.itemCount ||
-        widget.itemId(index) != id) {
-      _estimator.markStale();
-      return;
-    }
-    if (isHeader) {
-      _estimator.setHeaderExtent(index, extent);
-    } else {
-      _estimator.setItemExtent(index, extent);
-    }
-  }
+  }) => _estimator.record(
+    id,
+    _indexHints[id],
+    extent,
+    itemId: widget.itemId,
+    isHeader: isHeader,
+  );
 
   @override
   bool canClearEntryExtent(Object id) =>
@@ -801,7 +770,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     }
   }
 
-  void _onStickyHeaderHeight(double height) {
+  void _onStickyHeaderLayout(Object _, double height, RenderBox _) {
     if ((_stickyHeaderHeight - height).abs() > 0.25) {
       _stickyHeaderHeight = height;
       if (_hasStickyHeaders) _scheduleStickySync();
@@ -844,12 +813,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     for (final MapEntry(key: id, value: box)
         in _mountedSectionHeaders.entries) {
       final extent = _sectionHeaderExtents[id];
-      if (extent == null ||
-          !box.attached ||
-          !box.hasSize ||
-          isKeptAliveOffscreen(box)) {
-        continue;
-      }
+      if (extent == null || !isLaidOut(box)) continue;
       final top = laidOutTopOf(box, entryId: id, extent: extent);
       final index = _indexOfId(id, hint: _indexHints[id]);
       if (top == null || index < 0) continue;
@@ -1018,9 +982,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (pinnedIndex >= 0 && index > pinnedIndex) {
       index = pinnedIndex;
     }
-    _centerIndex = index;
-    _centerItemId = widget.itemId(index);
-    _builtWithAbove = index > 0;
+    _setCenter(index);
 
     // An item to open on that is not here yet is waited for.
     _awaitedItemId =
@@ -1049,13 +1011,6 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   ItemAnchor _openingAnchor() =>
       ItemAnchor(widget.initialItemId!, widget.initialAlignment.clamp(0, 1));
 
-  /// Opens on the awaited item, which has just arrived at [index]: fresh
-  /// lists split on it, as when a view opens on an item.
-  void _openOnArrivedItem(int index) {
-    _awaitedItemId = null;
-    _splitOn(index, _openingAnchor());
-  }
-
   /// Starts fresh item lists split on item [index], for [anchor] to place it:
   /// the offset starts where the item is estimated to be, so the first layout
   /// builds what is around it, and the anchor places it exactly once it is
@@ -1067,20 +1022,26 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
         _estimatedOffsetFor(
           index,
           alignment: anchor.alignment,
-          minScrollExtent: pos.minScrollExtent,
-          maxScrollExtent: pos.maxScrollExtent,
           viewportDimension: pos.viewportDimension,
           centerIndex: index,
-          clamp: false,
         ),
       );
     }
+    _recenter(index, anchor);
+  }
+
+  /// Fresh item lists split on item [index], for [anchor] to place it.
+  void _recenter(int index, TurnViewAnchor anchor) {
     _resetItemLists();
     _pendingCenterShift = 0;
+    _setCenter(index);
+    setAnchor(anchor, sync: false);
+  }
+
+  void _setCenter(int index) {
     _centerIndex = index;
     _centerItemId = widget.itemId(index);
     _builtWithAbove = index > 0;
-    setAnchor(anchor, sync: false);
   }
 
   @override
@@ -1114,7 +1075,10 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (_awaitedItemId case final awaited?) {
       final index = _indexOfId(awaited);
       if (index >= 0) {
-        _openOnArrivedItem(index);
+        // It has just arrived: fresh lists split on it, as when a view opens
+        // on an item.
+        _awaitedItemId = null;
+        _splitOn(index, _openingAnchor());
         return;
       }
     }
@@ -1254,32 +1218,20 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     return fallbackTopSpacer + _leadingSliversExtent();
   }
 
+  /// The scroll offset that shows item [index] at [alignment], from where it
+  /// is estimated to be with the list split at [centerIndex] (by default the
+  /// current one). Not clamped.
   double _estimatedOffsetFor(
     int index, {
     required double alignment,
-    required double minScrollExtent,
-    required double maxScrollExtent,
     required double viewportDimension,
     int? centerIndex,
-    bool clamp = true,
-  }) {
-    final coord = _estimatedTopOf(index, centerIndex: centerIndex);
-    final estHeight = _extents.itemExtentAt(index);
-    final topInset = effectiveTop + extraTopObstruction;
-    final usable = math.max<double>(
-      0,
-      viewportDimension - topInset - effectiveBottom,
-    );
-    final raw =
-        coord -
-        topInset -
-        TurnScrollEngineMixin.alignmentInset(
-          alignment,
-          usable: usable,
-          extent: estHeight,
-        );
-    return clamp ? raw.clamp(minScrollExtent, maxScrollExtent) : raw;
-  }
+  }) => offsetShowing(
+    top: _estimatedTopOf(index, centerIndex: centerIndex),
+    extent: _extents.itemExtentAt(index),
+    alignment: alignment,
+    viewportDimension: viewportDimension,
+  );
 
   @override
   double takePendingCenterShift() {
@@ -1311,7 +1263,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   double _estimatedTopOf(int index, {int? centerIndex}) {
     final split = centerIndex ?? _safeCenterIndex;
     final estimate = _extents;
-    return (split == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
+    return (split == 0 ? effectiveTop + _leadingSliversExtent() : 0.0) +
         (index >= split
             ? estimate.rangeExtent(split, index)
             : -estimate.rangeExtent(index, split)) +
@@ -1330,14 +1282,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
   bool hasExactBottomExtent() {
     final count = widget.itemCount;
     if (count == 0) return true;
-    final lastId = widget.itemId(count - 1);
-    final lastBox = mountedBoxes[lastId];
-    if (lastBox == null ||
-        !lastBox.attached ||
-        !lastBox.hasSize ||
-        isKeptAliveOffscreen(lastBox)) {
-      return false;
-    }
+    if (mountedBoxFor(widget.itemId(count - 1)) == null) return false;
     return _sliverListReachedEnd(_belowListKey, count - _safeCenterIndex);
   }
 
@@ -1351,15 +1296,18 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
     // The last item has no gap below it; the tail sliver follows it.
     var total =
-        (centerIndex == 0 ? _topSpacer + _leadingSliversExtent() : 0.0) +
+        (centerIndex == 0 ? effectiveTop + _leadingSliversExtent() : 0.0) +
         estimate.rangeExtent(centerIndex, count) -
         widget.itemSpacing +
         _tailSliverExtent;
     if (pinnedIndex >= 0) {
       final anchorTop = _estimatedTopOf(pinnedIndex, centerIndex: centerIndex);
+      // As the reserve lays it out: below the sticky overlay too.
       final usable = math.max<double>(
         0,
-        pos.viewportDimension - effectiveTop - effectiveBottom,
+        pos.viewportDimension -
+            (effectiveTop + extraTopObstruction) -
+            effectiveBottom,
       );
       final minTurn = RenderSliverTurnStage.computeMinExtent(
         usableExtent: usable,
@@ -1369,7 +1317,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       total = math.max(total, anchorTop + minTurn);
     }
 
-    total += _bottomSpacer;
+    total += effectiveBottom;
     return math.max(pos.minScrollExtent, total - pos.viewportDimension);
   }
 
@@ -1393,40 +1341,30 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     if (_hasStickyHeaders) _scheduleStickySync();
   }
 
-  /// Index the bottom is laid out from on a teleport: the newest item.
-  int _tailCenterIndex() => widget.itemCount - 1;
-
   /// Jumps to the bottom, teleporting when the last item isn't laid out.
   ///
   /// Cost is O(viewport) layout however far away the bottom is.
   Future<bool> _jumpToBottom(TurnScrollPosition pos, int epoch) async {
-    double landing() => pos.maxScrollExtent;
     // Near the bottom, jump: the lists lay out only what is in between. Far
     // from it, a jump would lay out everything in between, however exactly
     // the bottom is known: lay out fresh lists from the bottom instead.
     final travel = pos.maxScrollExtent - pos.pixels;
     if (hasExactBottomExtent() && !_isLongFlight(pos, travel)) {
-      programmaticJumpTo(pos, landing());
+      programmaticJumpTo(pos, pos.maxScrollExtent);
       return true;
     }
-    final nextCenter = _tailCenterIndex();
-    // Lay the fresh lists out from the new center's top edge; the initial
+    // Lay fresh lists out from the newest item's top edge; the initial
     // bottom passes then settle on the exact maxScrollExtent.
     pos.correctPixels(0);
-    setState(() {
-      _resetItemLists();
-      _centerIndex = nextCenter;
-      _centerItemId = widget.itemId(nextCenter);
-      _builtWithAbove = nextCenter > 0;
-      _pendingCenterShift = 0;
-      setAnchor(BottomAnchor(settling: true), sync: false);
-    });
+    setState(
+      () => _recenter(widget.itemCount - 1, BottomAnchor(settling: true)),
+    );
     syncAutoScrolling();
     await nextFrame();
     if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
       return false;
     }
-    programmaticJumpTo(pos, landing());
+    programmaticJumpTo(pos, pos.maxScrollExtent);
     return mounted && epoch == navEpoch;
   }
 
@@ -1457,13 +1395,23 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
     // The lists split on the item: its anchor places it exactly in the
     // layout that lays it out, and then holds it.
-    setState(() => _splitOn(targetIndex, ItemAnchor(itemId, alignment)));
-    await nextFrame();
-    if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
-      return false;
-    }
+    final split = ItemAnchor(itemId, alignment);
+    if (!await _splitAndLayOut(pos, epoch, targetIndex, split)) return false;
     syncAutoScrolling();
     return true;
+  }
+
+  /// Splits fresh lists on item [index] for [anchor] and lays them out.
+  /// Whether navigation [epoch] is still on once they are.
+  Future<bool> _splitAndLayOut(
+    TurnScrollPosition pos,
+    int epoch,
+    int index,
+    ItemAnchor anchor,
+  ) async {
+    setState(() => _splitOn(index, anchor));
+    await nextFrame();
+    return mounted && epoch == navEpoch && pos.hasContentDimensions;
   }
 
   /// Teleports to where a long flight's animated stretch starts: fresh lists
@@ -1484,11 +1432,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       alignment,
       startsFlight: true,
     );
-    setState(() => _splitOn(index, start));
-    await nextFrame();
-    if (!mounted || epoch != navEpoch || !pos.hasContentDimensions) {
-      return false;
-    }
+    if (!await _splitAndLayOut(pos, epoch, index, start)) return false;
     // The start was shown: the flight takes it from there, aiming at its
     // target as it is measured by then.
     if (identical(anchor, start)) setAnchor(const FreeAnchor());
@@ -1564,21 +1508,13 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       }
     }
 
-    // A view that follows the bottom flies after it: the bottom it lands on is
-    // wherever the content has grown to by then.
     if (widget.followBottom) {
-      final bottom = BottomAnchor(settling: false);
-      setAnchor(bottom);
-      final future = followBottomFlight(
+      return followToBottom(
         pos,
-        bottom,
+        epoch,
         motion: flightMotion,
         estimate: () => _estimatedBottomOffset(pos),
       );
-      endNavigation(epoch);
-      syncAutoScrolling();
-      final arrived = await future;
-      return arrived && mounted && identical(anchor, bottom);
     }
 
     // Freeze where the content ends, not the offset: the bottom inset may
@@ -1648,10 +1584,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
       return _estimatedOffsetFor(
         index,
         alignment: clampedAlignment,
-        minScrollExtent: pos.minScrollExtent,
-        maxScrollExtent: pos.maxScrollExtent,
         viewportDimension: pos.viewportDimension,
-      );
+      ).clamp(pos.minScrollExtent, pos.maxScrollExtent);
     }
 
     if (!shouldAnimate) {
@@ -1663,10 +1597,7 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
           _estimatedOffsetFor(
             targetIndex,
             alignment: clampedAlignment,
-            minScrollExtent: pos.minScrollExtent,
-            maxScrollExtent: pos.maxScrollExtent,
             viewportDimension: pos.viewportDimension,
-            clamp: false,
           ) -
           pos.pixels;
       if (_isLongFlight(pos, travel)) {
@@ -1801,8 +1732,8 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
     final belowCount = count - centerIndex;
 
     final spacing = widget.itemSpacing;
-    final topSpacer = _topSpacer;
-    final bottomSpacer = _bottomSpacer;
+    final topSpacer = effectiveTop;
+    final bottomSpacer = effectiveBottom;
     final hasAbove = aboveCount > 0;
     if (!_builtWithAbove && hasAbove) {
       _pendingCenterShift -= _preSwitchBelowOffset(topSpacer);
@@ -1959,8 +1890,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
                           _Pushed(
                             push: _stickyPush,
                             outgoing: false,
-                            child: _StickyHeightObserver(
-                              onHeight: _onStickyHeaderHeight,
+                            child: TurnItemExtentObserver(
+                              itemId: _stickyHeaderObserverId,
+                              onLayout: _onStickyHeaderLayout,
                               child: TurnSectionHeaderScope(
                                 onOffsetsRead: _onOffsetsRead,
                                 data: _stickyHeaderData,
@@ -2075,12 +2007,7 @@ class _InlineSectionHeaderState<S extends Object>
   @override
   void didUpdateWidget(_InlineSectionHeader<S> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.sticky != widget.sticky) {
-      oldWidget.sticky.removeListener(_onSticky);
-      widget.sticky.addListener(_onSticky);
-    }
-    if (oldWidget.itemId != widget.itemId ||
-        !identical(oldWidget.registry, widget.registry)) {
+    if (oldWidget.itemId != widget.itemId) {
       _unregister(oldWidget);
       widget.registry[widget.itemId] = _data;
     }
@@ -2149,39 +2076,6 @@ class _Pushed extends StatelessWidget {
     ),
     child: child,
   );
-}
-
-class _StickyHeightObserver extends SingleChildRenderObjectWidget {
-  const _StickyHeightObserver({
-    required this.onHeight,
-    required super.child,
-  });
-
-  final ValueChanged<double> onHeight;
-
-  @override
-  _RenderStickyHeightObserver createRenderObject(BuildContext context) =>
-      _RenderStickyHeightObserver(onHeight: onHeight);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderStickyHeightObserver renderObject,
-  ) {
-    renderObject.onHeight = onHeight;
-  }
-}
-
-class _RenderStickyHeightObserver extends RenderProxyBox {
-  _RenderStickyHeightObserver({required this.onHeight});
-
-  ValueChanged<double> onHeight;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    onHeight(size.height);
-  }
 }
 
 /// Clips the sticky overlay to the viewport around it: the overlay sits

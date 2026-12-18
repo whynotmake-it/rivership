@@ -126,7 +126,6 @@ class MarkdownSession {
 
   final MarkdownParser _parse;
   final _stable = <MarkdownSegment>[];
-  var _stableLength = 0;
 
   /// The source text the stable segments were cut from, to tell an edit from
   /// an append without copying it again on every update.
@@ -167,24 +166,17 @@ class MarkdownSession {
   /// Set [streaming] to `true` while text is still arriving to close
   /// unfinished inline syntax in the pending tail with [completeMarkdown].
   MarkdownDocument update(String source, {bool streaming = false}) {
-    var reset = false;
     // The stable text must still be the start of the source, otherwise it was
     // an edit (or a new message). A comparison, with no copy and no regex.
-    if (_stableLength > 0 && !source.startsWith(_stableSource)) {
-      reset = true;
-      _stable.clear();
-      _stableLength = 0;
-      _stableSource = '';
-    }
-    final definitions = _hasDefinition(source, _stableLength);
+    var reset = !source.startsWith(_stableSource);
+    if (reset) _clearStable();
+    final definitions = _hasDefinition(source, _stableSource.length);
     if (definitions && _stable.isNotEmpty) {
       reset = true;
-      _stable.clear();
-      _stableLength = 0;
-      _stableSource = '';
+      _clearStable();
     }
     if (!definitions) {
-      var from = _stableLength;
+      var from = _stableSource.length;
       while (true) {
         final cut = markdownBoundary(source, from);
         if (cut == null) break;
@@ -198,12 +190,11 @@ class MarkdownSession {
         );
         from = cut;
       }
-      if (from != _stableLength) {
-        _stableLength = from;
+      if (from != _stableSource.length) {
         _stableSource = source.substring(0, from);
       }
     }
-    final tail = source.substring(_stableLength);
+    final tail = source.substring(_stableSource.length);
     final pending = tail.trim().isEmpty
         ? null
         : MarkdownSegment.lazy(
@@ -217,9 +208,17 @@ class MarkdownSession {
       reset: reset,
     );
   }
+
+  void _clearStable() {
+    _stable.clear();
+    _stableSource = '';
+  }
 }
 
 final _listMarker = RegExp(r'^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)');
+
+/// What a growing last line starts with if it may still become a list item.
+final _listStart = RegExp(r'^[-*+\d]');
 final _fence = RegExp('^ {0,3}(`{3,}|~{3,})');
 
 /// HTML blocks that may hold blank lines, and what ends each.
@@ -267,7 +266,7 @@ int? markdownBoundary(String source, int from) {
           line.isNotEmpty &&
           !line.startsWith(' ') &&
           !line.startsWith('\t') &&
-          !(inList && RegExp(r'^[-*+\d]').hasMatch(line))) {
+          !(inList && _listStart.hasMatch(line))) {
         return offset;
       }
       return null;

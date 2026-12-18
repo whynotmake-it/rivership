@@ -134,7 +134,8 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// flights (`pinnedId`, `scrollTo`, `scrollToBottom`).
   Motion? get widgetAutoScrollMotion;
 
-  /// Effective [TurnAnchorConfig] used when computing [pinTargetOffset].
+  /// Effective [TurnAnchorConfig] used when computing where a pinned item
+  /// rests.
   TurnAnchorConfig get effectiveAnchorConfig =>
       activeTurnStage?.anchorConfig ?? TurnAnchorConfig.standard;
 
@@ -376,11 +377,6 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     }
   }
 
-  /// The scroll offset of item [id]'s top: as laid out when it is, as
-  /// estimated from the measured extents when it is not, or `null` when the
-  /// view cannot tell.
-  double? itemTopOffset(Object id) => itemPlacement(id)?.top;
-
   /// Where item [id] is: its top in scroll offset and its extent, as laid
   /// out (with its box) or, unless [laidOutOnly], as estimated from the
   /// extents measured so far (without one); `null` when the view cannot tell.
@@ -478,18 +474,40 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }) {
     final item = itemPlacement(id, laidOutOnly: laidOutOnly);
     if (item == null) return null;
-    final obstruction = switch (item.box) {
-      final box? => pinnedObstructionFor(box),
-      null => 0.0,
-    };
-    final topInset = math.max(effectiveTop + extraTopObstruction, obstruction);
+    return offsetShowing(
+      top: item.top,
+      extent: item.extent,
+      alignment: alignment,
+      viewportDimension: viewportDimension,
+      obstruction: switch (item.box) {
+        final box? => pinnedObstructionFor(box),
+        null => 0.0,
+      },
+    );
+  }
+
+  /// The scroll offset that shows an item at [top], [extent] tall, at
+  /// [alignment] (`0.0` top .. `1.0` bottom) in the usable viewport, below
+  /// the view's clearance or below [obstruction] (pinned slivers above it)
+  /// where that is more. Not clamped.
+  double offsetShowing({
+    required double top,
+    required double extent,
+    required double alignment,
+    required double viewportDimension,
+    double? obstruction,
+  }) {
+    final clearance = effectiveTop + extraTopObstruction;
+    final topInset = obstruction == null
+        ? clearance
+        : math.max(clearance, obstruction);
     final usable = math.max<double>(
       0,
       viewportDimension - topInset - effectiveBottom,
     );
-    return item.top -
+    return top -
         topInset -
-        alignmentInset(alignment, usable: usable, extent: item.extent);
+        alignmentInset(alignment, usable: usable, extent: extent);
   }
 
   /// The item a navigation (`scrollTo`, an item the view opened on) went to:
@@ -619,22 +637,18 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   Widget wrapWithTurnNotification(Widget child) =>
       NotificationListener<Notification>(
         onNotification: (notification) {
-          final ScrollMetrics metrics;
-          switch (notification) {
-            case ScrollUpdateNotification(depth: 0):
-              metrics = notification.metrics;
-            case OverscrollNotification(depth: 0):
-              metrics = notification.metrics;
-            case ScrollMetricsNotification(depth: 0):
-              metrics = notification.metrics;
-            default:
-              return false;
-          }
+          final metrics = switch (notification) {
+            ScrollUpdateNotification(depth: 0, :final metrics) ||
+            OverscrollNotification(depth: 0, :final metrics) ||
+            ScrollMetricsNotification(depth: 0, :final metrics) => metrics,
+            _ => null,
+          };
+          if (metrics == null) return false;
           TurnScrollNotification(
             metrics: metrics,
             context: context,
-            leadingExtent: math.max<double>(0, metrics.extentBefore),
-            trailingExtent: math.max<double>(0, metrics.extentAfter),
+            leadingExtent: metrics.extentBefore,
+            trailingExtent: metrics.extentAfter,
             isProgrammatic: isProgrammaticScroll,
             isPinActive: pinnedActive,
           ).dispatch(context);
@@ -674,14 +688,13 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// mounted (or only kept alive offscreen, where its offsets are stale).
   RenderBox? mountedBoxFor(Object id) {
     final box = mountedBoxes[id];
-    if (box == null ||
-        !box.attached ||
-        !box.hasSize ||
-        isKeptAliveOffscreen(box)) {
-      return null;
-    }
-    return box;
+    return box != null && isLaidOut(box) ? box : null;
   }
+
+  /// Whether [box] is laid out where it shows: attached, sized, and not only
+  /// kept alive offscreen (where its offsets are stale).
+  bool isLaidOut(RenderBox box) =>
+      box.attached && box.hasSize && !isKeptAliveOffscreen(box);
 
   /// Where the pinned item is laid out in [viewport], for
   /// [RenderSliverTurnStage.anchorOf].
@@ -758,7 +771,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     pin
       ..flightPending = false
       ..retries = 0;
-    final target = pinTargetOffset() ?? pos.maxScrollExtent;
+    final target = _pinTarget(pin, pos);
     final animate = !MediaQuery.disableAnimationsOf(context);
     if (!animate) {
       if ((pos.pixels - target).abs() > 0.5) programmaticJumpTo(pos, target);
@@ -773,7 +786,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
           if (!mounted) return null;
           final current = _anchor;
           if (identical(current, pin)) {
-            return pinTargetOffset() ?? pos.maxScrollExtent;
+            return _pinTarget(pin, pos);
           }
           // The turn outgrew the viewport mid-flight: carry on to the bottom
           // with the velocity the flight already has.
@@ -816,7 +829,7 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   }
 
   /// The offset at which the pinned item [pinnedId] rests, from where its
-  /// top is ([itemTopOffset]: laid out, or estimated when an item above it
+  /// top is ([itemPlacement]: laid out, or estimated when an item above it
   /// grew by more than the cache in one frame, say), or `null` when the view
   /// cannot tell.
   ///
@@ -851,19 +864,13 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
         : target;
   }
 
-  /// Computes the ideal scroll offset to pin [widgetPinnedId] inside the usable
-  /// viewport.
-  double? pinTargetOffset() {
-    final pinnedId = widgetPinnedId;
-    final pos = turnPosition;
-    if (pinnedId == null ||
-        pos == null ||
-        !pos.hasViewportDimension ||
-        !pos.hasContentDimensions) {
-      return null;
-    }
-    return _pinRestOffset(pinnedId, pos);
-  }
+  /// Where [pin] flies to: where it rests, or the bottom while that is not
+  /// known.
+  double _pinTarget(PinAnchor pin, TurnScrollPosition pos) =>
+      (pos.hasViewportDimension && pos.hasContentDimensions
+          ? _pinRestOffset(pin.id, pos)
+          : null) ??
+      pos.maxScrollExtent;
 
   /// Whether [box] is kept alive offscreen in a sliver adaptor's keep-alive
   /// bucket (where its layout offset is stale).
@@ -1094,6 +1101,29 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       }
       syncAutoScrolling();
     });
+  }
+
+  /// Flies after the bottom of a view that follows it, for `scrollToBottom`:
+  /// the bottom it lands on is wherever the content has grown to by then.
+  /// Ends navigation [epoch] once the flight is under way.
+  Future<bool> followToBottom(
+    TurnScrollPosition pos,
+    int epoch, {
+    required Motion motion,
+    double Function()? estimate,
+  }) async {
+    final bottom = BottomAnchor(settling: false);
+    setAnchor(bottom);
+    final future = followBottomFlight(
+      pos,
+      bottom,
+      motion: motion,
+      estimate: estimate,
+    );
+    endNavigation(epoch);
+    syncAutoScrolling();
+    final arrived = await future;
+    return arrived && mounted && identical(anchor, bottom);
   }
 
   /// Flies to the bottom and keeps flying after it while [bottom] is the
