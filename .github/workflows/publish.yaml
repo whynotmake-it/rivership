@@ -1,0 +1,44 @@
+name: Publish to pub.dev
+
+# Started by tag-release.yaml on each `<package>-v<version>` tag it creates.
+# pub.dev only accepts a publish from a run on a tag that matches the package's
+# tag pattern, and a tag pushed with GITHUB_TOKEN can't start a workflow, so
+# this runs on workflow_dispatch instead of on the tag push.
+#
+# To retry a failed publish, run this workflow by hand and pick the tag as ref.
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Publish ${{ github.ref_name }}
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: read
+      id-token: write # pub.dev authenticates the run through OIDC
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 📚 Checkout
+        uses: actions/checkout@v5
+
+      # Requests the OIDC token and registers it with pub. Flutter is set up
+      # after it, so the pinned Flutter's Dart is the one that publishes.
+      - name: 🎯 Authenticate with pub.dev
+        uses: dart-lang/setup-dart@v1
+
+      - uses: ./.github/actions/setup-flutter
+
+      - name: 📦 Publish
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          package="${TAG%-v*}"
+          version="${TAG##*-v}"
+          cd "packages/$package"
+          if ! grep -qxF "version: $version" pubspec.yaml; then
+            echo "::error::$TAG does not match the version in packages/$package/pubspec.yaml"
+            exit 1
+          fi
+          flutter pub get
+          dart pub publish --force
