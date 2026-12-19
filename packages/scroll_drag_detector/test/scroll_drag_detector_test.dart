@@ -563,6 +563,63 @@ void main() {
     },
   );
 
+  testWidgets(
+    'gestureStart takes over from a scrollable at rest while a sibling is '
+    'still flinging',
+    (tester) async {
+      final starts = <bool>[];
+      final flung = ScrollController(initialScrollOffset: 1000);
+      addTearDown(flung.dispose);
+      Widget list(Key key, [ScrollController? controller]) {
+        return Expanded(
+          child: ListView.builder(
+            key: key,
+            controller: controller,
+            itemExtent: 40,
+            itemCount: 100,
+            itemBuilder: (context, index) => const SizedBox(),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollDragDetector(
+            down: ScrollDragHandoff.gestureStart,
+            onVerticalDragStart: (details, didScroll) => starts.add(didScroll),
+            child: Column(
+              children: [
+                list(const Key('flung'), flung),
+                list(const Key('resting')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.fling(
+        find.byKey(const Key('flung')),
+        const Offset(0, -200),
+        3000,
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('resting'))),
+      );
+      expect(flung.position.isScrollingNotifier.value, isTrue);
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(starts, isNotEmpty);
+    },
+  );
+
   testWidgets('a direction without a handoff stays with the child',
       (tester) async {
     final starts = <bool>[];
