@@ -510,10 +510,22 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
 
     switch (notification) {
       case ScrollStartNotification(:final dragDetails, :final metrics):
-        _axisStates[metrics.axis]!
-          ..scrollStartedAtLeadingEdge = metrics.extentBefore <= kTouchSlop
-          ..scrollStartedAtTrailingEdge = metrics.extentAfter <= kTouchSlop
+        final state = _axisStates[metrics.axis]!
+          ..scrolling.removeWhere((context) => !context.mounted);
+        final leading = metrics.extentBefore <= kTouchSlop;
+        final trailing = metrics.extentAfter <= kTouchSlop;
+        // Nested scrollables (a NestedScrollView's outer and inner ones)
+        // start together: the gesture is at an edge only if all of them are.
+        final joining = state.scrolling.isNotEmpty;
+        state
+          ..scrollStartedAtLeadingEdge =
+              leading && (!joining || state.scrollStartedAtLeadingEdge)
+          ..scrollStartedAtTrailingEdge =
+              trailing && (!joining || state.scrollStartedAtTrailingEdge)
           ..dragStartDetails = dragDetails;
+        if (notification.context case final context?) {
+          state.scrolling.add(context);
+        }
       case ScrollUpdateNotification(
           :final metrics,
           :final dragDetails,
@@ -564,6 +576,7 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
 
       case final ScrollEndNotification n:
         final axis = n.metrics.axis;
+        _axisStates[axis]!.scrolling.remove(n.context);
         if (_axisStates[axis]!.isDragging) {
           _endDrag(axis);
           final state = _axisStates[axis]!;
@@ -779,6 +792,9 @@ class _AxisDragState {
   double travel = 0;
   int dragSegment = 0;
   DragStartDetails? dragStartDetails;
+
+  /// The scrollables on this axis that have started and not yet ended.
+  final scrolling = <BuildContext>{};
 }
 
 /// Preserves [ScrollDragDetector] handoff when overriding scroll behavior.
