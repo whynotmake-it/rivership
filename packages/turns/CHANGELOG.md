@@ -1,3 +1,7 @@
+## 0.1.1+2
+
+ - **FIX**(turns): close star-led markdown blocks, aim bottom flights past sticky headers, and simplify internals (#488).
+
 ## 0.1.1+1
 
  - **FIX**(turns): hold the reading position through every layout (#482).
