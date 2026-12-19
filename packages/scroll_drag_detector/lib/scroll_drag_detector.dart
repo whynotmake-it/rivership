@@ -501,7 +501,8 @@ class _ScrollDragDetectorState extends State<ScrollDragDetector> {
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
-    if (!dragAxes.contains(notification.metrics.axis)) return true;
+    // Another axis is for detectors above, if any.
+    if (!dragAxes.contains(notification.metrics.axis)) return false;
     // A scrollable inside an ExcludeScrollDrag never hands off to us.
     if (_ScrollDragExclusionScope.excludedAxes(notification.context, this)
         .contains(notification.metrics.axis)) {
