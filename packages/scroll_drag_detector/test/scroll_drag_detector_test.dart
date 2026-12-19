@@ -479,6 +479,43 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a detector on another axis lets an ancestor take a drag from a '
+    'scrollable it wraps',
+    (tester) async {
+      final starts = <bool>[];
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollDragDetector(
+            down: ScrollDragHandoff.gestureStart,
+            onVerticalDragStart: (details, didScroll) => starts.add(didScroll),
+            child: ScrollDragDetector(
+              left: ScrollDragHandoff.gestureStart,
+              right: ScrollDragHandoff.gestureStart,
+              onHorizontalDragStart: (details, didScroll) {},
+              child: ListView.builder(
+                itemExtent: 40,
+                itemCount: 100,
+                itemBuilder: (context, index) => const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.byType(ListView)));
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(starts, [true]);
+    },
+  );
   testWidgets('a direction without a handoff stays with the child',
       (tester) async {
     final starts = <bool>[];
