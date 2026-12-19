@@ -516,6 +516,53 @@ void main() {
       expect(starts, [true]);
     },
   );
+
+  testWidgets(
+    'gestureStart does not take over while an outer nested scrollable is '
+    'away from rest',
+    (tester) async {
+      final starts = <bool>[];
+      final outer = ScrollController();
+      addTearDown(outer.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ScrollDragDetector(
+            down: ScrollDragHandoff.gestureStart,
+            onVerticalDragStart: (details, didScroll) => starts.add(didScroll),
+            child: NestedScrollView(
+              controller: outer,
+              headerSliverBuilder: (context, innerBoxIsScrolled) => const [
+                SliverToBoxAdapter(child: SizedBox(height: 300)),
+              ],
+              body: ListView.builder(
+                itemExtent: 40,
+                itemCount: 100,
+                itemBuilder: (context, index) => const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      outer.jumpTo(200);
+      await tester.pump();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(NestedScrollView)),
+      );
+      for (var i = 0; i < 15; i++) {
+        await gesture.moveBy(const Offset(0, 30));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(starts, isEmpty);
+      expect(outer.offset, 0);
+    },
+  );
+
   testWidgets('a direction without a handoff stays with the child',
       (tester) async {
     final starts = <bool>[];
