@@ -1,3 +1,9 @@
+## 1.0.0-dev.6
+
+ - **FIX**(scroll_drag_detector): take over from a scrollable at rest while a sibling is still scrolling (#492).
+ - **FIX**(scroll_drag_detector): don't let a nested scrollable at rest override an outer one that isn't (#489).
+ - **FIX**(scroll_drag_detector): let notifications on another axis reach detectors above (#490).
+
 ## 1.0.0-dev.5
 
 > Note: This release has breaking changes.

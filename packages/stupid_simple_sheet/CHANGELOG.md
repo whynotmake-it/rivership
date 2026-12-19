@@ -1,3 +1,7 @@
+## 1.0.0-dev.13
+
+ - Update a dependency to the latest release.
+
 ## 1.0.0-dev.12
 
  - **REFACTOR**(stupid_simple_sheet): drop the motor_widgets dependency (#476).

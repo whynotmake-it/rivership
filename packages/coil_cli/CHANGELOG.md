@@ -1,3 +1,7 @@
+## 0.1.0-dev.8
+
+ - Update a dependency to the latest release.
+
 ## 0.1.0-dev.7
 
  - **FIX**(coil_cli): retain removed ejections and reject conflicting exports before writes.
