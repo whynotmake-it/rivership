@@ -310,18 +310,18 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// content around it resizes, comes or goes.
   ///
   /// An alignment in the usable viewport, from `0.0` (top) to `1.0`
-  /// (bottom). Away from the bottom, every layout holds the item at that
-  /// line where it is, whatever the view is doing: at rest, under a finger,
-  /// in a fling or an animation. What changes above the line grows upward,
-  /// and what changes below it grows downward. After
+  /// (bottom). The item at that line stays in place at rest, under a
+  /// finger, in a fling or during an animation. Changes above the line
+  /// grow upward and changes below it grow downward. After
   /// [TurnScrollController.scrollTo], the item held is its target, until
   /// another scroll starts. An item cut off at the top is held only when no
   /// item starts on screen, so a photo loading there does not push
   /// everything under it down.
   ///
   /// With `null` the line is the top edge: only what changes off screen is
-  /// made up for. At the bottom, the newest item stays put; see also
-  /// [followBottom]. Defaults to `0.5`, the middle of the screen.
+  /// made up for. The line applies even when all items fit on screen.
+  /// At the bottom, [followBottom] takes precedence when enabled.
+  /// Defaults to `0.5`, the middle of the screen.
   final double? holdReadingAt;
 
   /// The farthest an animated [TurnScrollController.scrollTo] or

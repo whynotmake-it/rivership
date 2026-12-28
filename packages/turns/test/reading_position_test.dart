@@ -27,6 +27,7 @@ class _Thread {
   Future<void> pump(
     List<String> initial, {
     Object? initialItemId,
+    bool initialAtBottom = true,
     double? holdReadingAt = 0,
   }) async {
     tester.view
@@ -47,6 +48,7 @@ class _Thread {
               itemCount: ids.value.length,
               itemId: (i) => ids.value[i],
               initialItemId: initialItemId,
+              initialAtBottom: initialAtBottom,
               initialAlignment: 0.25,
               holdReadingAt: holdReadingAt,
               autoScrollMotion: const Motion.instant(),
@@ -67,6 +69,44 @@ class _Thread {
 }
 
 void main() {
+  testWidgets(
+    'the reading line can hold an expandable row even when the list fits',
+    (tester) async {
+      final thread = _Thread(tester);
+      const before = ['a', 'b', 'c', 'branch'];
+      const after = ['d', 'e', 'f'];
+      const folded = [...before, ...after];
+      await thread.pump(
+        folded,
+        initialAtBottom: false,
+        holdReadingAt: 0.44,
+      );
+      final top = thread.topOf('branch');
+      thread.ids.value = [
+        ...before,
+        for (var i = 0; i < 5; i++) 'child$i',
+        ...after,
+      ];
+      await tester.pump();
+      expect(thread.topOf('branch'), closeTo(top, 1));
+      await tester.pumpAndSettle();
+      expect(thread.topOf('branch'), closeTo(top, 1));
+
+      // Now the list scrolls. Expand another row below the reading line.
+      thread.controller.jumpTo(thread.controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final childTop = thread.topOf('child3');
+      thread.resize('e', 200);
+      await tester.pumpAndSettle();
+      expect(thread.topOf('child3'), closeTo(childTop, 1));
+
+      thread.resize('e', 80);
+      thread.ids.value = folded;
+      await tester.pumpAndSettle();
+      expect(thread.topOf('branch'), closeTo(top, 1));
+    },
+  );
+
   testWidgets(
     'scrolled up, what the reader is looking at stays put while messages '
     'around it resize, on either side of the split',

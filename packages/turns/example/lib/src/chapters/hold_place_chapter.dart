@@ -72,9 +72,12 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
   var _chats = [GlobalKey<_PhotoChatState>(), GlobalKey<_PhotoChatState>()];
 
   /// The message you are reading in each pane: the one it opened on, until
-  /// you scroll it; then the one in the middle of the screen, which is what
-  /// turns holds, or the newest one while the pane rests at the bottom.
+  /// you scroll it; then the one at the reading line, which is what turns
+  /// holds.
   final _reading = <int>[_startReading, _startReading];
+
+  /// Which panes you have scrolled since they opened.
+  final _scrolled = <bool>[false, false];
 
   late final List<ChatLine> _messages = [
     for (final (i, (text, mine, _)) in _chat.indexed)
@@ -85,9 +88,10 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
     if (_busy || _loaded) return;
     _busy = true;
     for (final (i, chat) in _chats.indexed) {
-      if (chat.currentState?.atBottom ?? false) {
-        _reading[i] = _messages.last.id;
-      }
+      // A fling carries on after the last drag that was reported.
+      if (!_scrolled[i]) continue;
+      final reading = chat.currentState?.readingCandidate(_messages);
+      if (reading != null) _reading[i] = reading;
     }
     final moves = await measureReadingMoves(
       reading: _reading,
@@ -125,6 +129,7 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
   void _onUserScroll(int pane) {
     final reading = _chats[pane].currentState?.readingCandidate(_messages);
     setState(() {
+      _scrolled[pane] = true;
       _moves[pane] = null;
       if (reading != null) _reading[pane] = reading;
     });
@@ -134,6 +139,7 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
     _loaded = false;
     _moves.fillRange(0, _moves.length, null);
     _reading.fillRange(0, _reading.length, _startReading);
+    _scrolled.fillRange(0, _scrolled.length, false);
     _chats = [GlobalKey<_PhotoChatState>(), GlobalKey<_PhotoChatState>()];
     for (final probe in _probes) {
       probe.clear();
@@ -204,8 +210,9 @@ class _HoldPlaceChapterState extends State<HoldPlaceChapter> {
             'TurnScrollView holds the message at the reading line, the middle '
             'of the screen by default (holdReadingAt: 0.5): photos above it '
             'grow upward and photos below it grow downward. Move the line to '
-            'where your readers read. At the very bottom, it holds the newest '
-            'message instead and lets photos above grow upward.',
+            'where your readers read. It applies at the very bottom too: a '
+            'chat that should stay with its newest message sets '
+            'followBottom: true.',
       ),
       code: ValueNotifier(_codeFor(_readingAt)),
     );
@@ -277,20 +284,9 @@ class _PhotoChatState extends State<_PhotoChat> {
   final _controller = TurnScrollController();
   final _scroll = ScrollController();
 
-  /// Whether the list rests at its newest message.
-  bool get atBottom => switch (widget.kind) {
-    _ListKind.reversed => _scroll.hasClients && _scroll.position.pixels <= 1,
-    _ListKind.turns =>
-      _controller.hasClients &&
-          _controller.position.maxScrollExtent - _controller.position.pixels <=
-              1,
-  };
-
-  /// The message you read now: the newest one at the bottom, otherwise the
-  /// one turns holds: of those whose top is on screen, the one across the
-  /// reading line, or else the nearest to it.
+  /// The message you read now, the one turns holds: of those whose top is on
+  /// screen, the one across the reading line, or else the nearest to it.
   int? readingCandidate(List<ChatLine> messages) {
-    if (atBottom) return messages.last.id;
     final padding = _padding;
     final clearance = padding.top;
     final bottom = widget.probe.height - padding.bottom;

@@ -164,8 +164,8 @@ void main() {
   );
 
   testWidgets(
-    'at the bottom of TurnScrollView, the newest message stays put while '
-    'the photos above it load',
+    'at the bottom of TurnScrollView, the message you read stays put while '
+    'the photos around it load',
     (tester) async {
       await _pumpChapter(tester, const Size(390, 844));
       await tester.ensureVisible(find.byType(TurnScrollView<Object>));
@@ -174,18 +174,30 @@ void main() {
 
       await tester.drag(find.byType(turns), const Offset(0, -2000));
       await _settle(tester);
-      final newest = find.descendant(
-        of: find.byType(turns),
-        matching: find.text('I fell asleep at nine'),
-      );
-      final before = _topIn(tester, turns, newest);
+      final position = tester
+          .widget<TurnScrollView<Object>>(find.byType(turns))
+          .controller!
+          .position;
+      expect(position.pixels, closeTo(position.maxScrollExtent, 1));
+      final before = {
+        for (final bubble
+            in find
+                .descendant(
+                  of: find.byType(turns),
+                  matching: find.byType(ChatBubble),
+                )
+                .evaluate()
+                .map((e) => e.widget as ChatBubble))
+          bubble.line.id: _topIn(tester, turns, find.byWidget(bubble)),
+      };
 
       await _loadPhotos(tester);
 
-      expect((_topIn(tester, turns, newest) - before).abs(), lessThan(0.5));
+      final reading = _reading(turns);
+      final id = tester.widget<ChatBubble>(reading).line.id;
       expect(
-        tester.widget<ChatBubble>(_reading(turns)).line.text,
-        'I fell asleep at nine',
+        (_topIn(tester, turns, reading) - before[id]!).abs(),
+        lessThan(0.5),
       );
     },
   );

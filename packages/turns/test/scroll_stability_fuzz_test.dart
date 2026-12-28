@@ -451,8 +451,8 @@ void main() {
             final after = world.onScreen();
             final clamped = world.fromTop <= 0.5 || world.fromBottom <= 0.5;
 
-            if (atBottom) {
-              // At the very bottom, the newest message stays in place.
+            if (atBottom && config.followBottom) {
+              // Only a following view gives priority to the newest message.
               if (!touchedNewest && !held) {
                 await tester.pumpAndSettle();
                 expect(
