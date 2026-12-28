@@ -348,6 +348,8 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
     if (hasExactBottomExtent() &&
         (pos.maxScrollExtent - pos.pixels).abs() <= 0.5) {
       syncAutoScrolling();
+      // Already there: at rest at the bottom, which the view may follow.
+      onScrollIdle();
       return true;
     }
 
