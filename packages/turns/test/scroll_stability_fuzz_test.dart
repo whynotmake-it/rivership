@@ -334,6 +334,81 @@ void main() {
     }
   });
 
+  group('a held row stays where it is until the next scroll', () {
+    for (var seed = _first; seed < _first + _seeds; seed++) {
+      testWidgets('seed $seed', (tester) async {
+        final world = World(tester, seed);
+        final script = Random(seed * 19 + 5);
+        await world.open();
+        final position = world.position;
+        for (var step = 0; step < 6; step++) {
+          // Hold a row at rest somewhere, or on the way there.
+          final extent = position.maxScrollExtent - position.minScrollExtent;
+          switch (script.nextInt(3)) {
+            case 0:
+              world.controller.jumpTo(position.maxScrollExtent);
+            case 1:
+              world.controller.jumpTo(
+                position.minScrollExtent + script.nextDouble() * extent,
+              );
+            case 2:
+              final to = world.ids[script.nextInt(world.ids.length)];
+              unawaited(world.controller.scrollTo(to));
+              await tester.pump(frame);
+              await tester.pump(frame * 5);
+          }
+          // A hold stops a flight, but lets a spring back into range run.
+          if (!position.isScrollingNotifier.value ||
+              !world.controller.isAutoScrolling.value ||
+              script.nextBool()) {
+            await tester.pumpAndSettle();
+          }
+          final shown = [
+            for (final MapEntry(key: id, value: row)
+                in world.onScreen().entries)
+              if (row.height > 0) id,
+          ];
+          if (shown.isEmpty) continue;
+          final held = shown[script.nextInt(shown.length)];
+          world.controller.hold(held);
+          var top = world.rectOf(held)!.top;
+          final mark = world.log.length;
+          for (var change = 0; change < 5; change++) {
+            world.mutate(Side.values[script.nextInt(3)]);
+            if (!world.ids.contains(held)) break;
+            await tester.pump(frame);
+            expect(tester.takeException(), isNull);
+            // The row itself may shrink until nothing of it is on screen.
+            if (top + world.heights[held]! <= 0) break;
+            if (world.fromTop <= 0.5 ||
+                world.fromBottom <= 0.5 ||
+                world.ids.last == held) {
+              // At either end, or with nothing below the row any more, there
+              // may be too little left to keep it there. It is held where the
+              // view comes to rest.
+              await tester.pumpAndSettle();
+            } else {
+              expect(
+                world.rectOf(held)?.top,
+                closeTo(top, _tolerance),
+                reason:
+                    'step $step, holding $held, ${world.config}\n'
+                    '${world.log.skip(mark).join('\n')}',
+              );
+            }
+            final row = world.rectOf(held);
+            if (row == null || row.bottom <= 0 || row.top >= viewport.height) {
+              break;
+            }
+            top = row.top;
+          }
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
+  });
+
   for (final underFinger in [false, true]) {
     final when = underFinger ? 'under a resting finger' : 'at rest';
     group('$when, the row at the reading line stays where it is', () {

@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart';
 import 'package:motor/motor.dart';
+import 'package:turns/src/scroll/seeking_sliver_list.dart';
 import 'package:turns/src/scroll/turn_scroll_controller.dart';
 import 'package:turns/src/scroll/turn_scroll_motion.dart';
 import 'package:turns/src/scroll/turn_scroll_notification.dart';
@@ -95,6 +96,21 @@ final class ItemAnchor extends TurnViewAnchor {
   /// after a teleport: the flight lets go of it, rather than it being held
   /// as what the reader is looking at once it is laid out.
   final bool startsFlight;
+}
+
+/// An item the app asked to hold where it is on screen
+/// ([TurnScrollController.hold]), until the next scroll or until it leaves
+/// the screen.
+///
+/// The lists hold it as they lay out, in place of the row at the reading
+/// line (see [TurnScrollEngineMixin.readingHold]).
+@internal
+final class HeldAnchor extends TurnViewAnchor {
+  /// Creates a held anchor for the item [id].
+  const HeldAnchor(this.id);
+
+  /// Identity of the held item.
+  final Object id;
 }
 
 /// Shared scroll engine mixin backing `TurnScrollView` and
@@ -343,9 +359,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     if (pin != null && canPinId(pin)) {
       setAnchor(PinAnchor(pin));
       schedulePinScroll();
-    } else if (_anchor case BottomAnchor(settling: false)) {
+    } else if (_anchor case BottomAnchor(settling: false) || HeldAnchor()) {
       // The pinned turn had outgrown the viewport and the view follows the
-      // bottom: clearing the pin does not change that.
+      // bottom, or the app holds an item: clearing the pin does not change
+      // that.
       navEpoch++;
     } else {
       final pos = turnPosition;
@@ -520,7 +537,13 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     if (pos == null || !pos.hasViewportDimension) return null;
     final top = effectiveTop + extraTopObstruction;
     final bottom = math.max(top, pos.viewportDimension - effectiveBottom);
-    if (widgetFollowBottom &&
+    // An item the app holds comes before the bottom and the reading line.
+    final held = switch (_anchor) {
+      HeldAnchor(:final id) => mountedBoxFor(id),
+      _ => null,
+    };
+    if (held == null &&
+        widgetFollowBottom &&
         fromBottom != null &&
         fromBottom <= bottomTolerance) {
       return (top: top, bottom: bottom, line: bottom, item: null);
@@ -531,11 +554,40 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
       top: top,
       bottom: bottom,
       line: top + (widgetHoldReadingAt ?? 0) * (bottom - top),
-      item: switch (navigationTarget) {
-        final target? => mountedBoxFor(target),
-        null => null,
-      },
+      item:
+          held ??
+          switch (navigationTarget) {
+            final target? => mountedBoxFor(target),
+            null => null,
+          },
     );
+  }
+
+  @override
+  void hold(Object itemId) {
+    final pos = turnPosition;
+    if (pos == null || !pos.hasContentDimensions) return;
+    if (!_canHold(itemId, pos.pixels, pos.viewportDimension)) return;
+    resetAutoScrollState();
+    setAnchor(HeldAnchor(itemId));
+    pos.cancelTargetTracking();
+  }
+
+  /// Whether item [id] is one the lists can hold where it is: laid out by
+  /// one of them, and at least partly inside the usable viewport.
+  bool _canHold(Object id, double pixels, double viewportDimension) {
+    final item = laidOutItem(id);
+    if (item == null) return false;
+    final top = item.top - pixels;
+    if (top + item.extent <= effectiveTop + extraTopObstruction ||
+        top >= viewportDimension - effectiveBottom) {
+      return false;
+    }
+    RenderObject? list = item.box;
+    while (list != null && list is! RenderSliver) {
+      list = list.parent;
+    }
+    return list is RenderSeekingSliverList;
   }
 
   void _armFollowBottomIfAtBottom() {
@@ -1003,6 +1055,17 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
           // accepted; the caller clamps to the new one.
           final target = _pinRestOffset(pin.id, pos, clamp: false);
           if (target != null) return target;
+        }
+      case HeldAnchor(:final id):
+        // The lists held it as they laid out. Off screen it would hold the
+        // rows on screen by something the reader can't see.
+        if (!_canHold(id, pixels, viewportDimension)) {
+          setAnchor(const FreeAnchor(), sync: false);
+          // With nothing held at the bottom, a view that follows it does so
+          // again.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _armFollowBottomIfAtBottom();
+          });
         }
       case FreeAnchor():
         break;

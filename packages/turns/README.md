@@ -72,6 +72,17 @@ made up for. The reading line applies even at the bottom and when the
 whole list fits on screen. For chats that should stay at the bottom as
 content changes, set `followBottom: true`.
 
+When a tap changes the layout, hold what was tapped instead of what is on the
+line. `controller.hold(id)` keeps that item in place until the next scroll,
+wherever it is on screen, and pauses `followBottom` like a scroll does:
+
+```dart
+onTap: () {
+  controller.hold(item.id);
+  setState(() => expanded = !expanded);
+},
+```
+
 ### Jump anywhere
 
 `controller.scrollTo(id)` flies to any message by id, even thousands of rows

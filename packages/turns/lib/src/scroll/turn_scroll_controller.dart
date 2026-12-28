@@ -103,6 +103,10 @@ abstract interface class TurnScrollDelegate {
     Motion? motion,
   });
 
+  /// Holds the item identified by [itemId] where it is on screen (see
+  /// [TurnScrollController.hold]).
+  void hold(Object itemId);
+
   /// Called immediately whenever the user initiates any scroll gesture
   /// (touch drag, mouse wheel, trackpad, scrollbar, or keyboard).
   void onUserScroll();
@@ -401,6 +405,36 @@ class TurnScrollController extends ScrollController {
     ),
   );
 
+  /// Holds the item with [itemId] where it is on screen while content changes,
+  /// until the next scroll.
+  ///
+  /// Call it as the user acts on an item that is about to change the layout,
+  /// such as expanding or collapsing it, so what they tapped stays under
+  /// their finger:
+  ///
+  /// ```dart
+  /// onTap: () {
+  ///   controller.hold(item.id);
+  ///   setState(() => expanded = !expanded);
+  /// }
+  /// ```
+  ///
+  /// The item is held by its top: it grows and shrinks downward. It takes the
+  /// place of the item at the view's `holdReadingAt` line, and like a user
+  /// scroll it stops a running flight and lets go of `pinnedId` and
+  /// `followBottom`. The view follows the bottom again once a scroll comes to
+  /// rest there, or after [scrollToBottom].
+  ///
+  /// Any scroll, by the user or the app, ends the hold, as do
+  /// [cancelAutoScroll] and the item leaving the screen. A fling or a bounce
+  /// that is already running carries on. Near either end of the list the item
+  /// can still move, when there is not enough content left to keep it in
+  /// place.
+  ///
+  /// Does nothing when the item is not on screen, or not in a
+  /// `TurnScrollView` or `SliverTurnList`.
+  void hold(Object itemId) => _delegate?.hold(itemId);
+
   /// Runs one navigation and collects the `ended` of whichever motion the
   /// view starts for it (possibly frames later, after a recenter).
   TurnScrollFuture _fly(Future<bool>? Function() start) {
@@ -431,7 +465,7 @@ class TurnScrollController extends ScrollController {
     return TurnScrollFuture(result, ended: ended.future);
   }
 
-  /// Immediately cancels any active pin or programmatic scroll flight.
+  /// Immediately cancels any active pin, [hold] or programmatic scroll flight.
   void cancelAutoScroll() {
     _delegate?.onUserScroll();
     for (final pos in positions) {
