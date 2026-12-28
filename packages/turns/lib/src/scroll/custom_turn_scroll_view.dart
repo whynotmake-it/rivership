@@ -37,7 +37,6 @@ class CustomTurnScrollView extends StatefulWidget {
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
     this.holdReadingAt = 0.5,
-    this.holdReadingAtBottom = false,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
@@ -128,27 +127,19 @@ class CustomTurnScrollView extends StatefulWidget {
   /// content around it resizes, comes or goes.
   ///
   /// An alignment in the usable viewport, from `0.0` (top) to `1.0`
-  /// (bottom). Away from the bottom, every layout holds the item at that
-  /// line where it is, whatever the view is doing: at rest, under a finger,
-  /// in a fling or an animation. What changes above the line grows upward,
-  /// and what changes below it grows downward. After
+  /// (bottom). The item at that line stays in place at rest, under a
+  /// finger, in a fling or during an animation. Changes above the line
+  /// grow upward and changes below it grow downward. After
   /// [TurnScrollController.scrollTo], the item held is its target, until
   /// another scroll starts. An item cut off at the top is held only when no
   /// item starts on screen, so a photo loading there does not push
   /// everything under it down.
   ///
   /// With `null` the line is the top edge: only what changes off screen is
-  /// made up for. At the bottom, the newest item stays put unless
-  /// [holdReadingAtBottom] is true. Defaults to `0.5` (the middle).
+  /// made up for. The line applies even when all items fit on screen.
+  /// At the bottom, [followBottom] takes precedence when enabled.
+  /// Defaults to `0.5`, the middle of the screen.
   final double? holdReadingAt;
-
-  /// Whether [holdReadingAt] also applies at the bottom, including when
-  /// all items fit in the viewport.
-  ///
-  /// Set this to `true` to keep an expandable row at the reading line while
-  /// its children appear below it. Defaults to `false` so the newest message
-  /// stays in place. [followBottom] takes precedence.
-  final bool holdReadingAtBottom;
 
   /// How the viewport clips its content (see [CustomScrollView.clipBehavior]).
   final Clip clipBehavior;
@@ -190,9 +181,6 @@ class CustomTurnScrollViewState extends State<CustomTurnScrollView>
 
   @override
   double? get widgetHoldReadingAt => widget.holdReadingAt;
-
-  @override
-  bool get widgetHoldReadingAtBottom => widget.holdReadingAtBottom;
 
   @override
   int get maxBottomSettlePasses => _maxInitialPasses;

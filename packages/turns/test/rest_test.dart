@@ -79,10 +79,12 @@ void main() {
     ('on a message in the middle', 'm20'),
   ]) {
     testWidgets(
-      'at the bottom of a thread opened $opening, a message on screen that '
-      'grows leaves the newest where it is',
+      'following the bottom of a thread opened $opening keeps the newest '
+      'message in place when an earlier one grows',
       (tester) async {
-        final chat = _Chat(tester)..show(0, 40);
+        final chat = _Chat(tester)
+          ..followBottom = true
+          ..show(0, 40);
         await chat.pump(openAt: openAt);
         if (openAt != null) {
           unawaited(chat.controller.scrollToBottom(animate: false));

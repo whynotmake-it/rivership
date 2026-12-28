@@ -28,7 +28,6 @@ class _Thread {
     List<String> initial, {
     Object? initialItemId,
     bool initialAtBottom = true,
-    bool holdReadingAtBottom = false,
     double? holdReadingAt = 0,
   }) async {
     tester.view
@@ -50,7 +49,6 @@ class _Thread {
               itemId: (i) => ids.value[i],
               initialItemId: initialItemId,
               initialAtBottom: initialAtBottom,
-              holdReadingAtBottom: holdReadingAtBottom,
               initialAlignment: 0.25,
               holdReadingAt: holdReadingAt,
               autoScrollMotion: const Motion.instant(),
@@ -81,7 +79,6 @@ void main() {
       await thread.pump(
         folded,
         initialAtBottom: false,
-        holdReadingAtBottom: true,
         holdReadingAt: 0.44,
       );
       final top = thread.topOf('branch');

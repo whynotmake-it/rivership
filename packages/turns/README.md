@@ -62,17 +62,15 @@ rest at the bottom (or calling `scrollToBottom`) re-arms it.
 
 ### Hold your place
 
-Scrolled up, the message in the middle of the screen stays put when images
+The message in the middle of the screen stays put when images
 load, link previews expand, or other messages change size, come or go: what
 changes above it grows upward, and what changes below it grows downward. That
 holds at rest and under a finger, in a fling, a bounce or an animation. Move
 the line with `holdReadingAt` (`0.0` is the top of the screen, `1.0` the
 bottom). With `null` the line is the top edge: only what changes off screen is
-made up for. At the very bottom, the newest message stays in place by default.
-
-For an expandable list, set `holdReadingAtBottom: true` to keep the row at
-the reading line steady even when all rows fit on screen. Leave `followBottom`
-off, since following the bottom takes precedence.
+made up for. The reading line applies even at the bottom and when the
+whole list fits on screen. For chats that should stay at the bottom as
+content changes, set `followBottom: true`.
 
 ### Jump anywhere
 
