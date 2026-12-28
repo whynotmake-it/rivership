@@ -161,6 +161,12 @@ class _HeroineState extends State<Heroine> with TickerProviderStateMixin {
   /// Controller for animating the center position.
   MotionController<HeroineLocation>? _motionController;
 
+  /// The flight this heroine takes part in, if any.
+  ///
+  /// Set by the [_FlightController] while the flight runs, so that disposing
+  /// this heroine can end it.
+  _FlightController? _flight;
+
   /// Initializes motion controllers for this hero's flight.
   ///
   /// Called on the [_FlightSpec.controllingHero]'s state when a flight starts.
@@ -258,7 +264,23 @@ class _HeroineState extends State<Heroine> with TickerProviderStateMixin {
 
   /// Ends the flight for this heroine.
   void _endFlight() {
-    if (!mounted) return;
+    // While this heroine is being disposed, it is still mounted, but its
+    // element no longer is.
+    if (!mounted || !context.mounted) return;
+
+    // The flight also ends when the other heroine is disposed, while the tree
+    // is being finalized and this one can't be marked for a rebuild yet.
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      _status = const _Idle();
+      binding.addPostFrameCallback(
+        (_) {
+          if (mounted) setState(() {});
+        },
+        debugLabel: 'Heroine.endFlight',
+      );
+      return;
+    }
 
     setState(() {
       _status = const _Idle();
@@ -352,6 +374,7 @@ class _HeroineState extends State<Heroine> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _flight?._onHeroineDisposed(this);
     _disposeMotionController();
     super.dispose();
   }

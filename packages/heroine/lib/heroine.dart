@@ -19,5 +19,6 @@ export 'src/heroines.dart'
         DuplicateHeroinePolicy,
         Heroine,
         HeroineController,
+        HeroineMode,
         HeroineTransitionDetails;
 export 'src/shuttle_builders.dart';
