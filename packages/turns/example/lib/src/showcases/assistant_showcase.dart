@@ -800,7 +800,12 @@ class _AssistantShowcaseState extends State<AssistantShowcase> {
                     : 'Thinking…',
               ),
               expanded: _expanded[message.id] ?? false,
-              onChanged: (open) => setState(() => _expanded[message.id] = open),
+              onChanged: (open) {
+                // The steps open and close below what was tapped, even while
+                // the view follows the reply.
+                _controller.hold(message.id);
+                setState(() => _expanded[message.id] = open);
+              },
               steps: [
                 for (final (i, step) in thinking.indexed)
                   if (i <= message.thinkingDone)
