@@ -214,6 +214,9 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
   /// usable viewport, or `null` when it holds nothing.
   double? get widgetHoldReadingAt;
 
+  /// Whether the reading line also applies at the bottom.
+  bool get widgetHoldReadingAtBottom;
+
   /// Whether the content moves with the bottom edge of the view when that
   /// edge moves (a keyboard, the view's own height, the safe area, padding).
   bool get widgetShiftWithBottomEdge;
@@ -521,8 +524,10 @@ mixin TurnScrollEngineMixin<T extends StatefulWidget>
     if (pos == null || !pos.hasViewportDimension) return null;
     final top = effectiveTop + extraTopObstruction;
     final bottom = math.max(top, pos.viewportDimension - effectiveBottom);
-    // At the very bottom, the newest message stays in place.
-    if (fromBottom != null && fromBottom <= bottomTolerance) {
+    // By default the newest message stays in place at the bottom.
+    if (fromBottom != null &&
+        fromBottom <= bottomTolerance &&
+        (widgetFollowBottom || !widgetHoldReadingAtBottom)) {
       return (top: top, bottom: bottom, line: bottom, item: null);
     }
     // With no reading line, only what changes off screen is made up for:

@@ -61,6 +61,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
     this.holdReadingAt = 0.5,
+    this.holdReadingAtBottom = false,
     this.maxAnimatedViewports = 3,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
@@ -126,6 +127,7 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
     this.followBottom = false,
     this.shiftWithBottomEdge = false,
     this.holdReadingAt = 0.5,
+    this.holdReadingAtBottom = false,
     this.maxAnimatedViewports = 3,
     this.clipBehavior = Clip.hardEdge,
     this.keyboardDismissBehavior,
@@ -320,9 +322,17 @@ class TurnScrollView<S extends Object> extends StatefulWidget {
   /// everything under it down.
   ///
   /// With `null` the line is the top edge: only what changes off screen is
-  /// made up for. At the bottom, the newest item stays put; see also
-  /// [followBottom]. Defaults to `0.5`, the middle of the screen.
+  /// made up for. At the bottom, the newest item stays put unless
+  /// [holdReadingAtBottom] is true. Defaults to `0.5` (the middle).
   final double? holdReadingAt;
+
+  /// Whether [holdReadingAt] also applies at the bottom, including when
+  /// all items fit in the viewport.
+  ///
+  /// Set this to `true` to keep an expandable row at the reading line while
+  /// its children appear below it. Defaults to `false` so the newest message
+  /// stays in place. [followBottom] takes precedence.
+  final bool holdReadingAtBottom;
 
   /// The farthest an animated [TurnScrollController.scrollTo] or
   /// [TurnScrollController.scrollToBottom] visibly travels, in viewport
@@ -491,6 +501,9 @@ class TurnScrollViewState<S extends Object> extends State<TurnScrollView<S>>
 
   @override
   double? get widgetHoldReadingAt => widget.holdReadingAt;
+
+  @override
+  bool get widgetHoldReadingAtBottom => widget.holdReadingAtBottom;
 
   @override
   int get maxBottomSettlePasses => _maxInitialPasses;

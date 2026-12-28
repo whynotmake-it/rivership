@@ -68,7 +68,11 @@ changes above it grows upward, and what changes below it grows downward. That
 holds at rest and under a finger, in a fling, a bounce or an animation. Move
 the line with `holdReadingAt` (`0.0` is the top of the screen, `1.0` the
 bottom). With `null` the line is the top edge: only what changes off screen is
-made up for. At the very bottom, the newest message stays in place.
+made up for. At the very bottom, the newest message stays in place by default.
+
+For an expandable list, set `holdReadingAtBottom: true` to keep the row at
+the reading line steady even when all rows fit on screen. Leave `followBottom`
+off, since following the bottom takes precedence.
 
 ### Jump anywhere
 
