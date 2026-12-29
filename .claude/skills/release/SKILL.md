@@ -41,7 +41,10 @@ Stop. Show the user the versions and changelog entries, and wait for their expli
 
 ## 5. Publish
 
-1. Check pub auth with `dart pub token list` and by looking for `~/Library/Application Support/dart/pub-credentials.json` (on Linux: `~/.config/dart/pub-credentials.json`). If you're not logged in, stop and ask the user to run `dart pub login`.
-2. Merge the PR: `gh pr merge <n> --squash`. Keep `chore(release)` in the squash title. The **Tag release** workflow (`tag-release.yaml`) creates the git tags from it.
-3. Check out the updated main, then run `fvm exec dart run melos publish --no-dry-run --yes`.
-4. Confirm the new versions on pub.dev.
+1. Merge the PR: `gh pr merge <n> --squash`. Keep `chore(release)` in the squash title.
+2. CI does the rest. **Tag release** (`tag-release.yaml`) creates a `<package>-v<version>` tag per bumped package and starts **Publish to pub.dev** (`publish.yaml`) on each tag. Watch them with `gh run list --workflow publish.yaml`.
+3. Confirm the new versions on pub.dev.
+
+Never publish from a local machine. If a publish run fails, fix the cause and rerun it: `gh workflow run publish.yaml --ref <tag>`.
+
+A new package can't use this path for its first version. Publish that one by hand with `dart pub publish`, then on its pub.dev admin page enable publishing from GitHub Actions for `whynotmake-it/rivership` with the tag pattern `<package>-v{{version}}`, and enable publishing from `workflow_dispatch` events.

@@ -4,10 +4,11 @@ on:
     branches: [main, dev]
 
 jobs:
-  publish-packages:
-    name: Create tag for a release
+  tag-release:
+    name: Tag and publish a release
     permissions:
       contents: write
+      actions: write # starts publish.yaml on each new tag
     runs-on: [ ubuntu-latest ]
     if: contains(github.event.head_commit.message, 'chore(release)')
     steps:
@@ -25,3 +26,19 @@ jobs:
         uses: bluefireteam/melos-action@v3
         with:
           tag: true
+
+      # A tag pushed with GITHUB_TOKEN can't start a workflow, but a dispatch
+      # can, so publish.yaml is started on each tag melos just created.
+      - name: 🚀 Publish the tagged packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(git tag --points-at HEAD)
+          if [ -z "$tags" ]; then
+            echo "::error::Melos created no tags for this release commit."
+            exit 1
+          fi
+          for tag in $tags; do
+            echo "Publishing $tag"
+            gh workflow run publish.yaml --ref "$tag"
+          done
