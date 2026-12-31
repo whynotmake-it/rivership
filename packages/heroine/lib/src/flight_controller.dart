@@ -31,7 +31,8 @@ class _FlightController {
   /// during the animation (e.g., keyboard appears/disappears).
   HeroineLocation? _currentTargetLocation;
 
-  /// Called when the flight ends (both animations complete).
+  /// Called when the flight ends (both animations complete), or is cut short
+  /// because a heroine it needs was disposed.
   final VoidCallback onEnd;
 
   /// The overlay entry displaying the flying hero.
@@ -55,6 +56,7 @@ class _FlightController {
   /// This is useful when diverting a flight in certain cases, see
   /// [_FlightController.divert].
   void startFlight({bool resetBoundingBox = false}) {
+    _attachTo(_spec);
     _spec.toHero._startFlight(_spec);
 
     // For user gesture transitions, we don't show the overlay yet
@@ -133,6 +135,7 @@ class _FlightController {
     // Reset the tracked target location for the new flight
     _currentTargetLocation = null;
 
+    _detachFrom(fromSpec);
     fromSpec.dispose();
     fromSpec.routeAnimation
         .removeStatusListener(_onRouteAnimationStatusChanged);
@@ -155,6 +158,13 @@ class _FlightController {
     startFlight(
       resetBoundingBox: fromChanged,
     );
+
+    // A flight that turns around keeps its shuttle, which plays backwards with
+    // the route animation. A flight between other heroines needs a new one:
+    // until the overlay entry rebuilds, it draws the previous flight's.
+    final turnsAround = toSpec.fromHero == fromSpec.toHero &&
+        toSpec.toHero == fromSpec.fromHero;
+    if (!turnsAround) overlayEntry?.markNeedsBuild();
   }
 
   /// Transfers motion controller ownership between hero states.
@@ -246,6 +256,35 @@ class _FlightController {
   }
 
   // ---------------------------------------------------------------------------
+  // Heroine Disposal
+  // ---------------------------------------------------------------------------
+
+  /// Lets the heroines of [spec] report to this flight when they are disposed.
+  void _attachTo(_FlightSpec spec) {
+    spec.fromHero._flight = this;
+    spec.toHero._flight = this;
+  }
+
+  void _detachFrom(_FlightSpec spec) {
+    for (final heroine in [spec.fromHero, spec.toHero]) {
+      if (heroine._flight == this) heroine._flight = null;
+    }
+  }
+
+  /// Called as one of this flight's heroines is disposed, for example a list
+  /// item scrolled away while the flight back to it is still landing.
+  ///
+  /// Cuts the flight short if it still needs [heroine]: the shuttle builds
+  /// from both heroines until the route animation completes, and the spring
+  /// runs on the controlling heroine's ticker until it has landed. Disposing
+  /// that ticker never reports the spring as done, so the flight would never
+  /// end, and the next flight with its tag would try to divert it.
+  void _onHeroineDisposed(_HeroineState heroine) {
+    if (_routeAnimationComplete && heroine != _spec.controllingHero) return;
+    onEnd();
+  }
+
+  // ---------------------------------------------------------------------------
   // Overlay Building
   // ---------------------------------------------------------------------------
 
@@ -293,6 +332,10 @@ class _FlightController {
       _spec.controllingHero._motionController
           ?.removeListener(_onMotionControllerUpdate);
     }
+
+    // A flight cut short must not hand off once its route animation ends.
+    _spec.routeAnimation.removeStatusListener(_onRouteAnimationStatusChanged);
+    _detachFrom(_spec);
 
     _spec.toHero._endFlight();
     _spec.controllingHero._disposeMotionController();
