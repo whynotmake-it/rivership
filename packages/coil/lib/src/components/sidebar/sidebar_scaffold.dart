@@ -750,12 +750,8 @@ class _CoilSidebarScaffoldState extends State<CoilSidebarScaffold> {
               key: _peekCardKey,
               offset: 1,
               shadowLevel: 3,
-              child: ClipRSuperellipse(
-                borderRadius: BorderRadius.circular(
-                  CoilTheme.radiiOf(context).container,
-                ),
-                child: sidebar ?? const SizedBox.expand(),
-              ),
+              clip: true,
+              child: sidebar ?? const SizedBox.expand(),
             ),
           ),
         ),
@@ -887,12 +883,8 @@ class _Panel extends StatelessWidget {
         child: CoilSurface(
           offset: 1,
           shadowLevel: 3,
-          child: ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(
-              CoilTheme.radiiOf(context).container,
-            ),
-            child: content,
-          ),
+          clip: true,
+          child: content,
         ),
       ),
       CoilSidebarVariant.inset => Padding(
@@ -934,7 +926,8 @@ class _Card extends StatelessWidget {
     return CoilSurface(
       offset: 1,
       borderRadius: radius,
-      child: ClipRSuperellipse(borderRadius: radius, child: child),
+      clip: true,
+      child: child,
     );
   }
 }

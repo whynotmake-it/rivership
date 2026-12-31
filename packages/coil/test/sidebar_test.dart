@@ -672,4 +672,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(page), const Rect.fromLTRB(8, 8, 1192, 792));
   });
+
+  testWidgets(
+    'the inset page fills its card with one rectangle inside its clip',
+    (
+      tester,
+    ) async {
+      _useWide(tester);
+      final controller = CoilSidebarController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        testApp(
+          tier: CoilTier.pointer,
+          home: CoilSidebarScaffold(
+            controller: controller,
+            variant: CoilSidebarVariant.inset,
+            sidebar: const CoilSidebar(children: [Text('Nav')]),
+            body: const SizedBox.expand(key: ValueKey('page')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final page = find.byKey(const ValueKey('page'));
+      final card = find.ancestor(of: page, matching: find.byType(CoilSurface));
+      final shapes = find.descendant(
+        of: card.first,
+        matching: find.byType(DecoratedBox),
+      );
+      for (final box in tester.widgetList<DecoratedBox>(shapes)) {
+        if (box.decoration case final ShapeDecoration shape) {
+          expect(shape.color, isNull);
+        }
+      }
+      final fill = tester.widget<ColoredBox>(
+        find.ancestor(of: page, matching: find.byType(ColoredBox)).first,
+      );
+      expect(fill.color, CoilColors.light.surface(2));
+      expect(
+        find.ancestor(of: page, matching: find.byType(ClipRSuperellipse)),
+        findsWidgets,
+      );
+    },
+  );
 }

@@ -20,8 +20,8 @@ import 'package:flutter/widgets.dart';
 /// Pass [shadowLevel] to keep one shadow weight wherever the surface opens
 /// while its fill follows the level, and [color] to replace the fill.
 ///
-/// The surface doesn't clip: clip [child] with [ClipRSuperellipse] when it
-/// has its own backgrounds.
+/// The surface doesn't clip unless [clip] is set: clip [child] with
+/// [ClipRSuperellipse] when it has its own backgrounds, or set [clip].
 class CoilSurface extends StatelessWidget {
   /// Creates a surface [offset] steps above the one it sits on.
   const CoilSurface({
@@ -31,6 +31,7 @@ class CoilSurface extends StatelessWidget {
     this.borderRadius,
     this.shadowLevel,
     this.color,
+    this.clip = false,
   }) : _paints = true,
        assert(offset >= 0, 'a surface sits at or above its substrate');
 
@@ -46,6 +47,7 @@ class CoilSurface extends StatelessWidget {
   }) : borderRadius = null,
        shadowLevel = null,
        color = null,
+       clip = false,
        _paints = false,
        assert(offset >= 0, 'a surface sits at or above its substrate');
 
@@ -73,6 +75,14 @@ class CoilSurface extends StatelessWidget {
   /// Null uses the color of the surface's level.
   final Color? color;
 
+  /// Whether [child] is clipped to the surface's shape.
+  ///
+  /// A clipped surface fills a rectangle inside the clip instead of filling
+  /// its shape. The pixels are the same, and a large surface, such as a page,
+  /// costs the GPU far less in every frame: a superellipse fill the size of a
+  /// window takes it several milliseconds.
+  final bool clip;
+
   /// The content, which sits on this surface's level.
   final Widget child;
 
@@ -98,24 +108,31 @@ class CoilSurface extends StatelessWidget {
         borderRadius ??
         BorderRadius.circular(CoilTheme.radiiOf(context).container);
     final weight = shadowLevel ?? level;
+    final fill = color ?? colors.surface(level);
+    // Between the fill and the content, as inset shadows are.
+    final edged = CustomPaint(
+      painter: _EdgePainter(
+        borderRadius: radius,
+        ring: colors.insetRing(weight),
+        highlight: colors.topHighlight(weight),
+        textDirection: Directionality.of(context),
+      ),
+      child: content,
+    );
     return _SurfaceLevel(
       level: level,
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: color ?? colors.surface(level),
+          color: clip ? null : fill,
           shadows: colors.shadow(weight),
           shape: RoundedSuperellipseBorder(borderRadius: radius),
         ),
-        // Between the fill and the content, as inset shadows are.
-        child: CustomPaint(
-          painter: _EdgePainter(
-            borderRadius: radius,
-            ring: colors.insetRing(weight),
-            highlight: colors.topHighlight(weight),
-            textDirection: Directionality.of(context),
-          ),
-          child: content,
-        ),
+        child: clip
+            ? ClipRSuperellipse(
+                borderRadius: radius,
+                child: ColoredBox(color: fill, child: edged),
+              )
+            : edged,
       ),
     );
   }
