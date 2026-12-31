@@ -16,6 +16,7 @@ class CoilSidebarStyle extends CoilComponentStyle<CoilSidebarStyle> {
   /// Creates a sidebar style.
   const CoilSidebarStyle({
     this.background,
+    this.pageColor,
     this.edgeColor,
     this.railColor,
     this.inset,
@@ -66,6 +67,14 @@ class CoilSidebarStyle extends CoilComponentStyle<CoilSidebarStyle> {
   ///
   /// When null, leaves it transparent on whatever is behind the scaffold.
   final Color? background;
+
+  /// The [CoilSidebarVariant.inset] page card's fill.
+  ///
+  /// When null, uses the theme's surface one level up from the scaffold.
+  /// Set it to the page's own color rather than painting the page again
+  /// over the card: a page fills most of the window, and each fill that
+  /// large costs the GPU in every frame.
+  final Color? pageColor;
 
   /// The [CoilSidebarVariant.sidebar] variant's hairline at its inner edge.
   ///
@@ -150,6 +159,7 @@ class CoilSidebarStyle extends CoilComponentStyle<CoilSidebarStyle> {
       ? this
       : CoilSidebarStyle(
           background: other.background ?? background,
+          pageColor: other.pageColor ?? pageColor,
           edgeColor: other.edgeColor ?? edgeColor,
           railColor: other.railColor ?? railColor,
           inset: other.inset ?? inset,
@@ -175,6 +185,7 @@ class CoilSidebarStyle extends CoilComponentStyle<CoilSidebarStyle> {
   @override
   List<Object?> get props => [
     background,
+    pageColor,
     edgeColor,
     railColor,
     inset,

@@ -714,4 +714,35 @@ void main() {
       );
     },
   );
+
+  testWidgets('the inset page card fills with the style page color', (
+    tester,
+  ) async {
+    _useWide(tester);
+    final controller = CoilSidebarController();
+    addTearDown(controller.dispose);
+    const paper = Color(0xfff8f8f8);
+    await tester.pumpWidget(
+      testApp(
+        tier: CoilTier.pointer,
+        home: CoilSidebarScaffold(
+          controller: controller,
+          variant: CoilSidebarVariant.inset,
+          style: const CoilSidebarStyle(pageColor: paper),
+          sidebar: const CoilSidebar(children: [Text('Nav')]),
+          body: const SizedBox.expand(key: ValueKey('page')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final fill = tester.widget<ColoredBox>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('page')),
+            matching: find.byType(ColoredBox),
+          )
+          .first,
+    );
+    expect(fill.color, paper);
+  });
 }
