@@ -618,7 +618,7 @@ class _CoilSidebarScaffoldState extends State<CoilSidebarScaffold> {
         _physicalLeft ? inset : near,
         inset,
       ),
-      child: _Card(child: body),
+      child: _Card(color: look.pageColor, child: body),
     );
   }
 
@@ -916,8 +916,9 @@ class _Panel extends StatelessWidget {
 
 /// The inset variant's page card.
 class _Card extends StatelessWidget {
-  const _Card({required this.child});
+  const _Card({required this.color, required this.child});
 
+  final Color? color;
   final Widget child;
 
   @override
@@ -925,6 +926,7 @@ class _Card extends StatelessWidget {
     final radius = BorderRadius.circular(CoilTheme.radiiOf(context).container);
     return CoilSurface(
       offset: 1,
+      color: color,
       borderRadius: radius,
       clip: true,
       child: child,
